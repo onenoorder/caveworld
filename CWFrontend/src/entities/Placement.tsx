@@ -272,6 +272,21 @@ class Placement implements IEntity, IWithTextureService {
           this.texture.offset.y = 1 / this.textureHeight * ((this.textureUnitSize * 20) + 6);
         }
       break;
+      case BuildingIds.CoalMine:
+      case BuildingIds.CrystalMine:
+      case BuildingIds.GoldMine:
+      case BuildingIds.IronMine:
+      case BuildingIds.MithrilMine:
+        this.height = 1;
+        this.width = 1;
+        if (this.canPlace) {
+          this.texture.offset.x = 1 / this.textureWidth * ((this.textureUnitSize * 13) + 3);
+          this.texture.offset.y = 1 / this.textureHeight * ((this.textureUnitSize * 26) + 9);
+        } else {
+          this.texture.offset.x = 1 / this.textureWidth * ((this.textureUnitSize * 12) + 4);
+          this.texture.offset.y = 1 / this.textureHeight * ((this.textureUnitSize * 26) + 8);
+        }
+      break;
     }
 
     this.texture.repeat.x = 1 / this.textureWidth * (this.textureUnitSize * this.width);

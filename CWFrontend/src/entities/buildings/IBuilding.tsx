@@ -8,6 +8,7 @@ export interface IBuilding extends ITickableEntity, IWithTextureService {
   buildProgress: number;
   state: number;
   inventory: IInventory;
+  isMine?: boolean;
 
   GetDoorPosition(): Vector3;
   GetLeftCorner(): Vector3;

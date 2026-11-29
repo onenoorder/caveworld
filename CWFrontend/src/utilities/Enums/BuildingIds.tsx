@@ -19,5 +19,10 @@ export enum BuildingIds {
     FoodFactory,
   CrystalLoadingstation,
   Bamboo,
-  Tree
+  Tree,
+  CoalMine,
+  CrystalMine,
+  GoldMine,
+  IronMine,
+  MithrilMine
 }

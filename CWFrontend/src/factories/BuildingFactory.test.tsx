@@ -3,6 +3,9 @@ import { BuildingFactory } from '_factories/BuildingFactory';
 import { BuildingIds } from '_utilities/Enums';
 import { Bamboo, Tree, GetSlotCount, BUILDING_SLOT_COUNTS } from '_buildings/index';
 import { TinyHouse } from '_houses/index';
+import {
+  CoalMine, CrystalMine, GoldMine, IronMine, MithrilMine
+} from '_buildings/index';
 
 // CAV-004 F1/F2 (test design 0f67245b): factory mapping for the two plant
 // types and identifier/exports — guards the verified `default:` fallthrough
@@ -52,6 +55,30 @@ describe('BuildingIds plant exports (CAV-004 F2)', () => {
     expect(BuildingIds).toHaveProperty('Tree');
     expect(typeof BuildingIds.Bamboo).toBe('number');
     expect(typeof BuildingIds.Tree).toBe('number');
+  });
+
+  describe('BuildingFactory mine mapping', () => {
+    const position = new Vector3(5, 5, 0);
+
+    it.each([
+      [BuildingIds.CoalMine, CoalMine, 'Coalmine'],
+      [BuildingIds.CrystalMine, CrystalMine, 'Crystalmine'],
+      [BuildingIds.GoldMine, GoldMine, 'Goldmine'],
+      [BuildingIds.IronMine, IronMine, 'Ironmine'],
+      [BuildingIds.MithrilMine, MithrilMine, 'Mithrilmine'],
+    ])('builds the corresponding mine for id %s', (id, MineType, name) => {
+      const mine = BuildingFactory.Build(id as BuildingIds, position);
+
+      expect(mine).toBeInstanceOf(MineType as any);
+      expect(mine.name).toBe(name);
+      expect(mine.width).toBe(1);
+      expect(mine.height).toBe(1);
+      expect(mine.door).toBe(0.5);
+    });
+
+    it('appends distinct mine ids after existing building ids', () => {
+      expect(BuildingIds.MithrilMine).toBeGreaterThan(BuildingIds.Tree);
+    });
   });
 });
 

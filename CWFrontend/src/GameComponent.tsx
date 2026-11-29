@@ -27,6 +27,13 @@ class GameComponent extends Component {
       <div style={{width:"80%", height:"calc(100% - 40px)", position:"absolute"}} 
         ref={thisNode => this.container=thisNode}
       />
+      <div style={{width:"20%", height:"32px", position:"absolute", right:0, bottom:"72px"}}>
+        <img style={{width:"32px", height:"32px", float:"left", objectFit:"scale-down"}} alt="Coal Mine" src={"textures/buildings/mines/coalmine/Coalmine.png"} onClick={() => PlacementService.Instance.PlaceBuilding(BuildingIds.CoalMine)} />
+        <img style={{width:"32px", height:"32px", float:"left", objectFit:"scale-down"}} alt="Crystal Mine" src={"textures/buildings/mines/crystalmine/Crystalmine.png"} onClick={() => PlacementService.Instance.PlaceBuilding(BuildingIds.CrystalMine)} />
+        <img style={{width:"32px", height:"32px", float:"left", objectFit:"scale-down"}} alt="Gold Mine" src={"textures/buildings/mines/goldmine/Goldmine.png"} onClick={() => PlacementService.Instance.PlaceBuilding(BuildingIds.GoldMine)} />
+        <img style={{width:"32px", height:"32px", float:"left", objectFit:"scale-down"}} alt="Iron Mine" src={"textures/buildings/mines/ironmine/Ironmine.png"} onClick={() => PlacementService.Instance.PlaceBuilding(BuildingIds.IronMine)} />
+        <img style={{width:"32px", height:"32px", float:"left", objectFit:"scale-down"}} alt="Mithril Mine" src={"textures/buildings/mines/mithrilmine/Mithrilmine.png"} onClick={() => PlacementService.Instance.PlaceBuilding(BuildingIds.MithrilMine)} />
+      </div>
       <div style={{width:"20%", height:"32px", position:"absolute", right:0, bottom:"40px"}}>
         <img style={{width:"32px", height:"32px", float:"left", objectFit:"scale-down"}} alt="Dig" src={"textures/Dig.png"} onClick={() => PlacementService.Instance.PlaceJob(JobIds.Dig)} />
         <img style={{width:"32px", height:"32px", float:"left", objectFit:"scale-down"}} alt="Stair" src={"textures/Stair.png"} onClick={() => PlacementService.Instance.PlaceJob(JobIds.Stair)} />

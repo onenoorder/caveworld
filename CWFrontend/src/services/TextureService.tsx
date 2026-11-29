@@ -8,6 +8,8 @@ class TextureService {
   buildingsMap: string = 'buildings/';
   bambooMap: string = 'plants/bamboo/';
   treeMap: string = 'plants/tree/';
+  minesMap: string = 'buildings/mines/';
+  mineConstructionMap: string = 'construction/mines/';
   excavationMaskTexturePrefix: string = 'excavation/ExcavationMask';
   scaffoldTexturePrefix: string = 'construction/Scaffold';
   dwarfsMap: string = 'dwarf/';
@@ -69,6 +71,24 @@ class TextureService {
         ? this.treeMap
         : this.buildingsMap;
     return this.GetTexture(map + name);
+  }
+
+  GetMineTexture(name: string): Texture {
+    const folders: { [name: string]: string } = {
+      Coalmine: 'coalmine',
+      Crystalmine: 'crystalmine',
+      Goldmine: 'goldmine',
+      Ironmine: 'ironmine',
+      Mithrilmine: 'mithrilmine'
+    };
+    const folder = folders[name];
+    if (!folder)
+      return this.GetBuildingTexture(name);
+    return this.GetTexture(this.minesMap + folder + '/' + name);
+  }
+
+  GetMineConstructionTexture(stage: number): Texture {
+    return this.GetTexture(this.mineConstructionMap + 'Mine' + stage.toString());
   }
 
   GetBuildingTextureWithState(name: string, state: number, stateCount: number = 4): Texture {

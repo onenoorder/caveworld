@@ -13,6 +13,9 @@ import {
 } from '_buildings/factories/index';
 import { BUILDING_SLOT_COUNTS, GetSlotCount } from '_buildings/index';
 import { ItemIds } from '_utilities/Enums';
+import { CoalMine, CrystalMine, GoldMine, IronMine, MithrilMine } from '_buildings/index';
+import { BuildingConstructionJob } from '_jobs/index';
+import { ConstructScaffoldTask, DeconstructScaffoldTask } from '_tasks/index';
 
 // CAV-022 test design suite D (BLD-01..BLD-06): the Building base constructor
 // inventory attach point + full base-class method coverage (the file joins the
@@ -27,6 +30,14 @@ function setupTextureDouble() {
     GetBuildingTexture: jest.fn(() => fakeTexture),
     GetBuildingTextureWithState: jest.fn((name: string, state: number) => {
       calls.push({ name, state });
+      return fakeTexture;
+    }),
+    GetMineConstructionTexture: jest.fn((stage: number) => {
+      calls.push({ name: 'Mine' + stage, state: stage });
+      return fakeTexture;
+    }),
+    GetMineTexture: jest.fn((name: string) => {
+      calls.push({ name, state: 6 });
       return fakeTexture;
     }),
   };
@@ -207,5 +218,51 @@ describe('Building base methods (coverage gate)', () => {
     building.Tick(1);
     building.Destroy();
     expect(true).toBe(true);
+  });
+});
+
+describe('Mine build progress', () => {
+  beforeEach(() => {
+    setupTextureDouble();
+  });
+
+  it.each([
+    [CoalMine, 'Coalmine'],
+    [CrystalMine, 'Crystalmine'],
+    [GoldMine, 'Goldmine'],
+    [IronMine, 'Ironmine'],
+    [MithrilMine, 'Mithrilmine'],
+  ])('uses the start mine frame, then the completed mine texture', (MineType, name) => {
+    const mine = new (MineType as any)(new Vector3(0, 0, 0)) as Building;
+    mine.BuildObject();
+
+    for (let stage = 1; stage <= 6; stage++)
+      mine.Build(mine.buildTotal / 6);
+
+    expect(mine.state).toBe(6);
+    expect(TextureService.Instance.GetMineConstructionTexture).toHaveBeenCalledWith(0);
+    expect(TextureService.Instance.GetMineConstructionTexture).toHaveBeenCalledWith(1);
+    expect(TextureService.Instance.GetMineConstructionTexture).toHaveBeenCalledWith(2);
+    expect(TextureService.Instance.GetMineConstructionTexture).toHaveBeenCalledWith(3);
+    expect(TextureService.Instance.GetMineConstructionTexture).toHaveBeenCalledWith(4);
+    expect(TextureService.Instance.GetMineConstructionTexture).toHaveBeenCalledWith(5);
+    expect(TextureService.Instance.GetMineTexture).toHaveBeenCalledWith(name);
+  });
+
+  it('excludes scaffold construction and deconstruction tasks for mines', () => {
+    const mine = new CoalMine(new Vector3(0, 0, 0));
+    const job = new BuildingConstructionJob(mine);
+
+    expect(job.tasks.Size()).toBe(2);
+    expect(job.constructScaffoldTask).toBeUndefined();
+    expect(job.deconstructScaffoldTask).toBeUndefined();
+  });
+
+  it('keeps scaffold tasks for ordinary buildings', () => {
+    const house = new TinyHouse(new Vector3(0, 0, 0));
+    const job = new BuildingConstructionJob(house);
+
+    expect(job.constructScaffoldTask).toBeInstanceOf(ConstructScaffoldTask);
+    expect(job.deconstructScaffoldTask).toBeInstanceOf(DeconstructScaffoldTask);
   });
 });

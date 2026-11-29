@@ -18,6 +18,8 @@ function makeRecordedService(): { svc: any, requested: string[] } {
   inst.buildingsMap = 'buildings/';
   inst.bambooMap = 'plants/bamboo/';
   inst.treeMap = 'plants/tree/';
+  inst.minesMap = 'buildings/mines/';
+  inst.mineConstructionMap = 'construction/mines/';
   inst.GetTexture = (name: string) => {
     requested.push(name);
     return { dispose: jest.fn() } as any;
@@ -70,6 +72,42 @@ describe('GetBuildingTextureWithState naming (CAV-004 T1)', () => {
       'plants/tree/Tree0',
       'plants/tree/Tree14',
       'plants/tree/Tree',
+    ]);
+  });
+});
+
+describe('mine texture naming', () => {
+  it('resolves every mine folder and the final type-specific texture', () => {
+    const { svc, requested } = makeRecordedService();
+
+    svc.GetMineTexture('Coalmine');
+    svc.GetMineTexture('Crystalmine');
+    svc.GetMineTexture('Goldmine');
+    svc.GetMineTexture('Ironmine');
+    svc.GetMineTexture('Mithrilmine');
+
+    expect(requested).toEqual([
+      'buildings/mines/coalmine/Coalmine',
+      'buildings/mines/crystalmine/Crystalmine',
+      'buildings/mines/goldmine/Goldmine',
+      'buildings/mines/ironmine/Ironmine',
+      'buildings/mines/mithrilmine/Mithrilmine',
+    ]);
+  });
+
+  it('resolves shared Mine0 through Mine5 construction frames', () => {
+    const { svc, requested } = makeRecordedService();
+
+    for (let stage = 0; stage <= 5; stage++)
+      svc.GetMineConstructionTexture(stage);
+
+    expect(requested).toEqual([
+      'construction/mines/Mine0',
+      'construction/mines/Mine1',
+      'construction/mines/Mine2',
+      'construction/mines/Mine3',
+      'construction/mines/Mine4',
+      'construction/mines/Mine5',
     ]);
   });
 });
