@@ -1,4 +1,4 @@
-import { IBuilding, Slot } from '_buildings/index';
+import { IBuilding, GetSlotStatus, SlotView } from '_buildings/index';
 import { ItemIds } from '_utilities/Enums';
 
 // CAV-022 (architecture D1/D5/D7/D9): inventory controller. Repurposed from
@@ -69,8 +69,20 @@ class InventoryService {
   }
 
   // Read API for the selection panel (CAV-021) — always works, built or not.
-  GetBuildingStock(building: IBuilding): Slot[] {
-    return building.inventory.GetSlots();
+  GetBuildingStock(building: IBuilding): SlotView[] {
+    // CAV-020 (architecture S1): the slot snapshot mapped through
+    // GetSlotStatus so the panel gets { itemType, count, status } in one call
+    // and never derives stacking rules itself. Views are fresh objects per
+    // call (snapshot semantics preserved); the stored Slot[] stays
+    // serializable and is never handed out directly.
+    return building.inventory.GetSlots().map(slot => {
+      const view: SlotView = {
+        itemType: slot.itemType,
+        count: slot.count,
+        status: GetSlotStatus(slot),
+      };
+      return view;
+    });
   }
 
   Destroy() {

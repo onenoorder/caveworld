@@ -25,6 +25,36 @@ export interface TransferResult {
 
 export const STACK_SIZE_LIMIT = 64;
 
+// CAV-020 (architecture S1): per-slot status is derived at the read boundary
+// from (itemType, count) — never stored on Slot, so it cannot drift from the
+// count. String values keep the projection render-friendly for CAV-021.
+export enum SlotStatus {
+  Empty = 'empty',
+  Partial = 'partial',
+  Full = 'full',
+}
+
+// CAV-020 (architecture S1): read-time projection for the selection panel
+// (CAV-021). Never serialized — phase-2 persistence keeps the plain Slot[].
+export interface SlotView {
+  itemType: ItemIds | null;
+  count: number;
+  status: SlotStatus;
+}
+
+// CAV-020 (architecture S1): pure derivation — count drives. null/0 is an
+// empty slot, count >= STACK_SIZE_LIMIT is full, 1..63 partial. Illegal
+// states fail safe ({Stone,0} → Empty, {Stone,65} → Full), never an exception.
+export function GetSlotStatus(slot: Slot): SlotStatus {
+  if (slot.itemType === null || slot.count <= 0) {
+    return SlotStatus.Empty;
+  }
+  if (slot.count >= STACK_SIZE_LIMIT) {
+    return SlotStatus.Full;
+  }
+  return SlotStatus.Partial;
+}
+
 export interface IInventory {
   readonly slotCount: number;
 

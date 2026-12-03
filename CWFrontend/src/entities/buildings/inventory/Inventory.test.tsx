@@ -267,10 +267,244 @@ describe('Inventory slot model (CAV-022 INV)', () => {
     const round = JSON.parse(JSON.stringify(inventory.GetSlots()));
 
     // Assert — plain ids/counts, no Three.js references (phase-2 persistence).
-    expect(round).toEqual([
+        expect(round).toEqual([
       { itemType: ItemIds.Wood, count: 5 },
       { itemType: ItemIds.Stone, count: 30 },
     ]);
     expect(() => JSON.stringify(inventory.GetSlots())).not.toThrow();
+  });
+});
+
+// CAV-020 test design suite A (STK-01..STK-12): the formalized stacking
+// contracts on the delivered slot model — boundary sweep 0/1/63/64/65,
+// overflow split policy (Q1 resolved), allocation-order pins, clamped
+// over-removal (S3/S4). Pure module — no doubles needed. Every arrangement is
+// built through the public API (the partials-first/ascending rules make some
+// literal slot layouts unreachable; each case documents its construction).
+describe('Inventory stacking contracts (CAV-020 STK)', () => {
+  it('STK-01: boundary sweep 0/1/63/64/65 on a 1-slot inventory (AC-1, AC-2, AC-6)', () => {
+    // Arrange + Act + Assert — table-driven; the loss-free invariant holds at
+    // every boundary and the 64th item fills the slot exactly.
+    const cases = [0, 1, 63, 64, 65];
+    for (const n of cases) {
+      const inventory = new Inventory(1);
+      const result = inventory.Add(ItemIds.Stone, n);
+
+      expect(result).toEqual({ accepted: Math.min(n, 64), rejected: Math.max(0, n - 64) });
+      expect(result.accepted + result.rejected).toBe(n);
+      expect(inventory.GetSlots()[0].count).toBe(Math.min(n, 64));
+    }
+  });
+
+  it('STK-02: the 64th item fills the slot exactly; the 65th is reported, never thrown (AC-1, AC-2)', () => {
+    // Arrange
+    const inventory = new Inventory(1);
+    inventory.Add(ItemIds.Stone, 63);
+
+    // Act — one item fits exactly, the next has no room anywhere.
+    const fillsExactly = inventory.Add(ItemIds.Stone, 1);
+    const overflow = inventory.Add(ItemIds.Stone, 1);
+
+    // Assert
+    expect(fillsExactly).toEqual({ accepted: 1, rejected: 0 });
+    expect(inventory.GetSlots()[0].count).toBe(64);
+    expect(() => inventory.Add(ItemIds.Stone, 1)).not.toThrow();
+    expect(overflow).toEqual({ accepted: 0, rejected: 1 });
+  });
+
+  it('STK-03: overflow splits partial → empty across slots (Q1 resolved policy)', () => {
+    // Arrange — slot0 partial 63, slot1 empty.
+    const inventory = new Inventory(2);
+    inventory.Add(ItemIds.Stone, 63);
+
+    // Act — 3 more: 1 tops the partial to 64, 2 open the empty slot.
+    const result = inventory.Add(ItemIds.Stone, 3);
+
+    // Assert
+    expect(result).toEqual({ accepted: 3, rejected: 0 });
+    const slots = inventory.GetSlots();
+    expect(slots[0]).toEqual({ itemType: ItemIds.Stone, count: 64 });
+    expect(slots[1]).toEqual({ itemType: ItemIds.Stone, count: 2 });
+  });
+
+  it('STK-04: partials-before-empties dominates index order; full foreign slots are skipped in both passes', () => {
+    // Arrange — reachable [Wood 64, Stone 30, empty]: Wood fills s0 (64),
+    // Stone opens s1 as a partial, s2 stays empty.
+    const inventory = new Inventory(3);
+    inventory.Add(ItemIds.Wood, 64);   // s0: Wood 64 (full, foreign for Stone)
+    inventory.Add(ItemIds.Stone, 30);  // s1: Stone 30 (partial)
+                                     // s2: empty
+
+    // Act — 40 Stone: the partial s1 (higher index) fills to 64 FIRST (+34),
+    // then the empty s2 (+6); the full foreign Wood slot is skipped.
+    const result = inventory.Add(ItemIds.Stone, 40);
+
+    // Assert — if empties came first or index order dominated, s2 would hold
+    // 40; instead the partial absorbed the bulk: ordering pinned.
+    expect(result).toEqual({ accepted: 40, rejected: 0 });
+    const slots = inventory.GetSlots();
+    expect(slots[0]).toEqual({ itemType: ItemIds.Wood, count: 64 });
+    expect(slots[1]).toEqual({ itemType: ItemIds.Stone, count: 64 });
+    expect(slots[2]).toEqual({ itemType: ItemIds.Stone, count: 6 });
+  });
+
+  it('STK-05: multi-partial ascending fill, then the lowest empty (reachable equivalent)', () => {
+    // Arrange — the literal [empty, 60, empty, 62] layout is unreachable via
+    // the public API (a same-type add always tops the single partial first;
+    // removal drains ascending). Reachable equivalent with two partials and
+    // empties on both sides: fill three slots, then drain the lowest.
+    const inventory = new Inventory(4);
+    inventory.Add(ItemIds.Stone, 64);     // s0: Stone 64
+    inventory.Add(ItemIds.Stone, 64);     // s1: Stone 64
+    inventory.Add(ItemIds.Stone, 62);     // s2: Stone 62
+    inventory.Remove(ItemIds.Stone, 104); // s0 fully drained, s1 → 24
+    // State: [empty, Stone 24, Stone 62, empty].
+
+    // Act — 80 Stone: s1 +40 → 64 (ascending partial pass), s2 +2 → 64, then
+    // the lowest empty s0 takes the remaining 38 (empties pass, ascending).
+    const result = inventory.Add(ItemIds.Stone, 80);
+
+    // Assert — the ordering guarantees STK-05 pins: ascending within the
+    // partial pass, partials before empties, lowest empty first.
+    expect(result).toEqual({ accepted: 80, rejected: 0 });
+    const slots = inventory.GetSlots();
+    expect(slots[0]).toEqual({ itemType: ItemIds.Stone, count: 38 });
+    expect(slots[1]).toEqual({ itemType: ItemIds.Stone, count: 64 });
+    expect(slots[2]).toEqual({ itemType: ItemIds.Stone, count: 64 });
+    expect(slots[3]).toEqual({ itemType: null, count: 0 });
+  });
+
+  it('STK-06: zero remaining capacity — reported, never thrown, counts unchanged', () => {
+    // Arrange — [full Stone 64, partial Wood 10]: no Stone capacity anywhere.
+    const inventory = new Inventory(2);
+    inventory.Add(ItemIds.Stone, 64);
+    inventory.Add(ItemIds.Wood, 10);
+
+    // Act
+    const result = inventory.Add(ItemIds.Stone, 5);
+
+    // Assert — the full same-type slot and the foreign partial are both
+    // skipped; the remainder is reported.
+    expect(result).toEqual({ accepted: 0, rejected: 5 });
+    expect(inventory.GetSlots()).toEqual([
+      { itemType: ItemIds.Stone, count: 64 },
+      { itemType: ItemIds.Wood, count: 10 },
+    ]);
+  });
+
+  it('STK-07: overflow never enters a foreign partial slot', () => {
+    // Arrange — [full Stone 64, partial Wood 10, empty].
+    const inventory = new Inventory(3);
+    inventory.Add(ItemIds.Stone, 64);
+    inventory.Add(ItemIds.Wood, 10);
+
+    // Act
+    const result = inventory.Add(ItemIds.Stone, 5);
+
+    // Assert — lands only in the empty slot; the Wood slot is untouched.
+    expect(result).toEqual({ accepted: 5, rejected: 0 });
+    const slots = inventory.GetSlots();
+    expect(slots[0]).toEqual({ itemType: ItemIds.Stone, count: 64 });
+    expect(slots[1]).toEqual({ itemType: ItemIds.Wood, count: 10 });
+    expect(slots[2]).toEqual({ itemType: ItemIds.Stone, count: 5 });
+  });
+
+  it('STK-08: removing exactly the stack clears the slot — decremented to zero, never implicitly whole-removed', () => {
+    // Arrange
+    const inventory = new Inventory(1);
+    inventory.Add(ItemIds.Stone, 64);
+
+    // Act
+    const result = inventory.Remove(ItemIds.Stone, 64);
+
+    // Assert — the slot emptied because its count reached 0.
+    expect(result).toEqual({ removed: 64, missing: 0 });
+    expect(inventory.GetSlots()[0]).toEqual({ itemType: null, count: 0 });
+  });
+
+  it('STK-09: over-removal clamps to the available count — never negative, never thrown (AC-3)', () => {
+    // Arrange
+    const inventory = new Inventory(1);
+    inventory.Add(ItemIds.Stone, 64);
+
+    // Act
+    const result = inventory.Remove(ItemIds.Stone, 65);
+
+    // Assert
+    expect(result).toEqual({ removed: 64, missing: 1 });
+    expect(inventory.GetSlots()[0]).toEqual({ itemType: null, count: 0 });
+  });
+
+  it('STK-10: over-removal across slots reports the shortage; every matching slot drains', () => {
+    // Arrange — [Stone 64, Stone 30] (the second add opens a new stack).
+    const inventory = new Inventory(2);
+    inventory.Add(ItemIds.Stone, 64);
+    inventory.Add(ItemIds.Stone, 30);
+
+    // Act
+    const result = inventory.Remove(ItemIds.Stone, 100);
+
+    // Assert — 94 available, 6 reported missing.
+    expect(result).toEqual({ removed: 94, missing: 6 });
+    expect(inventory.GetSlots()).toEqual([
+      { itemType: null, count: 0 },
+      { itemType: null, count: 0 },
+    ]);
+  });
+
+  it('STK-10b: multi-slot removal drains in ascending index order (observability pin)', () => {
+    // Arrange — [Stone 64, Stone 30].
+    const inventory = new Inventory(2);
+    inventory.Add(ItemIds.Stone, 64);
+    inventory.Add(ItemIds.Stone, 30);
+
+    // Act — 70: s0 gives its full 64 and clears, s1 gives 6.
+    const result = inventory.Remove(ItemIds.Stone, 70);
+
+    // Assert — the lower index drained first (INV-11 heritage, CAV-020 pin).
+    expect(result).toEqual({ removed: 70, missing: 0 });
+    expect(inventory.GetSlots()).toEqual([
+      { itemType: null, count: 0 },
+      { itemType: ItemIds.Stone, count: 24 },
+    ]);
+  });
+
+  it('STK-11: remove boundary sweep on a 64-stack — qty 0/1/63/64/65 (AC-3, AC-6)', () => {
+    // Arrange + Act + Assert — table-driven; every row starts from a full
+    // 64-stack, so removed is clamped at 64 and missing carries the excess.
+    const cases = [0, 1, 63, 64, 65];
+    for (const qty of cases) {
+      const inventory = new Inventory(1);
+      inventory.Add(ItemIds.Stone, 64);
+      const result = inventory.Remove(ItemIds.Stone, qty);
+
+      expect(result).toEqual({ removed: Math.min(qty, 64), missing: Math.max(0, qty - 64) });
+      expect(result.removed + result.missing).toBe(qty);
+      expect(inventory.GetSlots()[0].count).toBe(64 - Math.min(qty, 64));
+    }
+
+    // qty 1 leaves 63 with the type retained; qty 0 is a no-op returning zeros.
+    const survivor = new Inventory(1);
+    survivor.Add(ItemIds.Stone, 64);
+    survivor.Remove(ItemIds.Stone, 1);
+    expect(survivor.GetSlots()[0]).toEqual({ itemType: ItemIds.Stone, count: 63 });
+
+    const noop = new Inventory(1);
+    noop.Add(ItemIds.Stone, 64);
+    expect(noop.Remove(ItemIds.Stone, 0)).toEqual({ removed: 0, missing: 0 });
+    expect(noop.GetSlots()[0].count).toBe(64);
+  });
+
+  it('STK-12: slot survival at the boundary — removing 5 from 64 leaves 59 with the type retained (AC-3)', () => {
+    // Arrange
+    const inventory = new Inventory(1);
+    inventory.Add(ItemIds.Stone, 64);
+
+    // Act
+    const result = inventory.Remove(ItemIds.Stone, 5);
+
+    // Assert — a whole stack is never implicitly removed.
+    expect(result).toEqual({ removed: 5, missing: 0 });
+    expect(inventory.GetSlots()[0]).toEqual({ itemType: ItemIds.Stone, count: 59 });
   });
 });
