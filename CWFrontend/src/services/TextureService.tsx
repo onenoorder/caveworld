@@ -6,6 +6,38 @@ class TextureService {
   loaded: Map<string, boolean>;
   texturesMap: string = 'textures/';
   buildingsMap: string = 'buildings/';
+  housesMap: string = 'buildings/houses/';
+  storagesMap: string = 'buildings/storages/';
+  shopsMap: string = 'buildings/shops/';
+  entertainmentsMap: string = 'buildings/entertainments/';
+  factoriesMap: string = 'buildings/factories/';
+  houseNames: string[] = [
+    'MainHouse',
+    'TinyHouse',
+    'SmallHouse',
+    'MediumHouse',
+    'BigHouse',
+    'HugeHouse'
+  ];
+  storageNames: string[] = [
+    'SmallStorageHouse',
+    'MediumStorageHouse',
+    'BigStorageHouse'
+  ];
+  shopNames: string[] = ['Supermarket', 'Drugstore'];
+  entertainmentNames: string[] = ['Pub', 'Snackbar'];
+  factoryNames: string[] = [
+    'CharcoalBurner',
+    'CogwheelFactory',
+    'CrystalLoadingstation',
+    'FoodFactory',
+    'Laboratory',
+    'Steelworks',
+    'Stoneworks',
+    'ToolFactory',
+    'Waterworks',
+    'Woodworks'
+  ];
   bambooMap: string = 'plants/bamboo/';
   treeMap: string = 'plants/tree/';
   minesMap: string = 'buildings/mines/';
@@ -65,6 +97,48 @@ class TextureService {
   }
 
   GetBuildingTexture(name: string): Texture {
+    const factoryNames = this.factoryNames || [
+      'CharcoalBurner',
+      'CogwheelFactory',
+      'CrystalLoadingstation',
+      'FoodFactory',
+      'Laboratory',
+      'Steelworks',
+      'Stoneworks',
+      'ToolFactory',
+      'Waterworks',
+      'Woodworks'
+    ];
+    const factoryName = factoryNames.find(factoryName => name === factoryName || name.startsWith(factoryName));
+    if (factoryName)
+      return this.GetTexture((this.factoriesMap || 'buildings/factories/') + factoryName + '/' + name);
+    const shopNames = this.shopNames || ['Supermarket', 'Drugstore'];
+    const shopName = shopNames.find(shopName => name === shopName || name.startsWith(shopName));
+    if (shopName)
+      return this.GetTexture((this.shopsMap || 'buildings/shops/') + shopName + '/' + name);
+    const entertainmentNames = this.entertainmentNames || ['Pub', 'Snackbar'];
+    const entertainmentName = entertainmentNames.find(entertainmentName => name === entertainmentName || name.startsWith(entertainmentName));
+    if (entertainmentName)
+      return this.GetTexture((this.entertainmentsMap || 'buildings/entertainments/') + entertainmentName + '/' + name);
+    const storageNames = this.storageNames || [
+      'SmallStorageHouse',
+      'MediumStorageHouse',
+      'BigStorageHouse'
+    ];
+    const storageName = storageNames.find(storageName => name === storageName || name.startsWith(storageName));
+    if (storageName)
+      return this.GetTexture((this.storagesMap || 'buildings/storages/') + storageName + '/' + name);
+    const houseNames = this.houseNames || [
+      'MainHouse',
+      'TinyHouse',
+      'SmallHouse',
+      'MediumHouse',
+      'BigHouse',
+      'HugeHouse'
+    ];
+    const houseName = houseNames.find(houseName => name === houseName || name.startsWith(houseName));
+    if (houseName)
+      return this.GetTexture((this.housesMap || 'buildings/houses/') + houseName + '/' + name);
     const map = name === 'Bamboo' || name.startsWith('Bamboo')
       ? this.bambooMap
       : name === 'Tree' || name.startsWith('Tree')

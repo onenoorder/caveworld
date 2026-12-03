@@ -16,6 +16,38 @@ function makeRecordedService(): { svc: any, requested: string[] } {
   inst.textures = new Map();
   inst.loaded = new Map();
   inst.buildingsMap = 'buildings/';
+  inst.housesMap = 'buildings/houses/';
+  inst.storagesMap = 'buildings/storages/';
+  inst.shopsMap = 'buildings/shops/';
+  inst.entertainmentsMap = 'buildings/entertainments/';
+  inst.factoriesMap = 'buildings/factories/';
+  inst.houseNames = [
+    'MainHouse',
+    'TinyHouse',
+    'SmallHouse',
+    'MediumHouse',
+    'BigHouse',
+    'HugeHouse'
+  ];
+  inst.storageNames = [
+    'SmallStorageHouse',
+    'MediumStorageHouse',
+    'BigStorageHouse'
+  ];
+  inst.shopNames = ['Supermarket', 'Drugstore'];
+  inst.entertainmentNames = ['Pub', 'Snackbar'];
+  inst.factoryNames = [
+    'CharcoalBurner',
+    'CogwheelFactory',
+    'CrystalLoadingstation',
+    'FoodFactory',
+    'Laboratory',
+    'Steelworks',
+    'Stoneworks',
+    'ToolFactory',
+    'Waterworks',
+    'Woodworks'
+  ];
   inst.bambooMap = 'plants/bamboo/';
   inst.treeMap = 'plants/tree/';
   inst.minesMap = 'buildings/mines/';
@@ -41,11 +73,49 @@ describe('GetBuildingTextureWithState naming (CAV-004 T1)', () => {
 
     // Assert
     expect(requested).toEqual([
-      'buildings/TinyHouse0',
-      'buildings/TinyHouse1',
-      'buildings/TinyHouse2',
-      'buildings/TinyHouse3',
-      'buildings/TinyHouse',
+      'buildings/houses/TinyHouse/TinyHouse0',
+      'buildings/houses/TinyHouse/TinyHouse1',
+      'buildings/houses/TinyHouse/TinyHouse2',
+      'buildings/houses/TinyHouse/TinyHouse3',
+      'buildings/houses/TinyHouse/TinyHouse',
+    ]);
+  });
+
+  it('storage houses resolve under the storages folder', () => {
+    const { svc, requested } = makeRecordedService();
+
+    svc.GetBuildingTextureWithState('SmallStorageHouse', 0);
+    svc.GetBuildingTextureWithState('MediumStorageHouse', 3);
+    svc.GetBuildingTextureWithState('BigStorageHouse', 4);
+    svc.GetBuildingTextureWithState('Pub', 3);
+    svc.GetBuildingTextureWithState('Supermarket', 14);
+    svc.GetBuildingTextureWithState('Drugstore', 3);
+    svc.GetBuildingTextureWithState('Snackbar', 3);
+
+    expect(requested).toEqual([
+      'buildings/storages/SmallStorageHouse/SmallStorageHouse0',
+      'buildings/storages/MediumStorageHouse/MediumStorageHouse3',
+      'buildings/storages/BigStorageHouse/BigStorageHouse',
+      'buildings/entertainments/Pub/Pub3',
+      'buildings/shops/Supermarket/Supermarket14',
+      'buildings/shops/Drugstore/Drugstore3',
+      'buildings/entertainments/Snackbar/Snackbar3',
+    ]);
+  });
+
+  it('factories resolve under the factories folder', () => {
+    const { svc, requested } = makeRecordedService();
+
+    svc.GetBuildingTextureWithState('CharcoalBurner', 15, 15);
+    svc.GetBuildingTextureWithState('CogwheelFactory', 0, 15);
+    svc.GetBuildingTextureWithState('CrystalLoadingstation', 15, 15);
+    svc.GetBuildingTextureWithState('Woodworks', 15, 15);
+
+    expect(requested).toEqual([
+      'buildings/factories/CharcoalBurner/CharcoalBurner',
+      'buildings/factories/CogwheelFactory/CogwheelFactory0',
+      'buildings/factories/CrystalLoadingstation/CrystalLoadingstation',
+      'buildings/factories/Woodworks/Woodworks',
     ]);
   });
 
