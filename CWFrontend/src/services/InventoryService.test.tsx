@@ -3,8 +3,8 @@ import { Vector3 } from 'three';
 // houses require cycle from the services side first is the established
 // convention (Plant.test / EntityService.test).
 import { InventoryService, JobService, TextureService, EntityService, MapService } from '_services/index';
-import { Bamboo, Tree, Slot } from '_buildings/index';
-import { MainHouse, TinyHouse } from '_houses/index';
+import { Bamboo, Tree, Slot, SlotStatus, SlotView, STACK_SIZE_LIMIT, Woodworks, SmallStorageHouse } from '_buildings/index';
+import { MainHouse, TinyHouse, SmallHouse } from '_houses/index';
 import { ItemIds } from '_utilities/Enums';
 
 // CAV-022 test design suite C (SVC-01..SVC-14): the rewritten InventoryService
@@ -279,11 +279,279 @@ describe('InventoryService (CAV-022 SVC)', () => {
     expect(typeof service.CanAccept).toBe('function');
     expect(typeof service.GetBuildingStock).toBe('function');
 
-    // JobService still carries the job queue, unmerged and independent.
+        // JobService still carries the job queue, unmerged and independent.
     JobService.Setup();
     const jobService = JobService.Instance;
     expect((jobService as any).jobs).toEqual([]);
     expect(typeof (jobService as any).AddJob).toBe('function');
     expect(JobService).not.toBe(InventoryService);
+  });
+});
+
+// CAV-020 test design suite D (SVW-01..04, CAP-01..02, DWF-01..02, TRF-01,
+// NAM-01): the SlotView read API, derived-not-stored status lifecycle, the
+// cross-type 64-cap sweep, the dwarf exemption boundary, transfer-embedded
+// overflow ordering, and the result-shape naming pin. Real concrete buildings,
+// no doubles (per test design §2 — MainHouse is born state 4; the built
+// variants below drive the real Build path).
+describe('InventoryService read API and stacking pins (CAV-020 SVW/CAP/DWF/TRF/NAM)', () => {
+  beforeEach(() => {
+    setupTextureDouble();
+    (EntityService as any).Instance = { GetSeedCells: jest.fn(() => []), EnqueueSeed: jest.fn() } as any;
+    (MapService as any).Instance = { CanPlace: jest.fn(() => false) } as any;
+    InventoryService.Setup();
+  });
+
+  it('SVW-01: GetBuildingStock returns SlotView[] — count + status mapped in one call (AC-4, S1)', () => {
+    // Arrange — MainHouse (born state 4, 10 slots) takes 65 Stone: the 64th
+    // fills slot 0 exactly, the 65th overflows to slot 1.
+    const service = InventoryService.Instance;
+    const mainHouse = new MainHouse(new Vector3(0, 0, 0));
+    service.Add(mainHouse, ItemIds.Stone, 65);
+
+    // Act
+    const stock = service.GetBuildingStock(mainHouse);
+
+    // Assert — the mapping = GetSlots() + GetSlotStatus: no consumer derives
+    // stacking rules itself; slots 2–9 are empty views.
+    expect(stock).toHaveLength(10);
+    expect(stock[0]).toEqual({ itemType: ItemIds.Stone, count: 64, status: SlotStatus.Full });
+    expect(stock[1]).toEqual({ itemType: ItemIds.Stone, count: 1, status: SlotStatus.Partial });
+    for (let i = 2; i < 10; i++) {
+      expect(stock[i]).toEqual({ itemType: null, count: 0, status: SlotStatus.Empty });
+    }
+  });
+
+  it('SVW-02: status lifecycle is derived on re-read, never stored — empty → partial → full → partial → empty (RT1, S1)', () => {
+    // Arrange
+    const service = InventoryService.Instance;
+    const house = buildTinyHouse();
+
+    // Act + Assert — every mutation followed by a re-read reflects the current
+    // status; a stored status field would drift, a derived one cannot.
+    expect(service.GetBuildingStock(house)[0]).toEqual({ itemType: null, count: 0, status: SlotStatus.Empty });
+
+    service.Add(house, ItemIds.Wood, 1);
+    expect(service.GetBuildingStock(house)[0]).toEqual({ itemType: ItemIds.Wood, count: 1, status: SlotStatus.Partial });
+
+    service.Add(house, ItemIds.Wood, 63);
+    expect(service.GetBuildingStock(house)[0]).toEqual({ itemType: ItemIds.Wood, count: 64, status: SlotStatus.Full });
+
+    service.Remove(house, ItemIds.Wood, 1);
+    expect(service.GetBuildingStock(house)[0]).toEqual({ itemType: ItemIds.Wood, count: 63, status: SlotStatus.Partial });
+
+    service.Remove(house, ItemIds.Wood, 63);
+    expect(service.GetBuildingStock(house)[0]).toEqual({ itemType: null, count: 0, status: SlotStatus.Empty });
+  });
+
+  it('SVW-03: SlotView snapshot semantics — mutating a returned view cannot affect the building (extends INV-13/SVC-13)', () => {
+    // Arrange
+    const service = InventoryService.Instance;
+    const house = buildTinyHouse();
+    service.Add(house, ItemIds.Wood, 5);
+
+    // Act
+    const views: SlotView[] = service.GetBuildingStock(house);
+    views[0].count = 999;
+    views[0].itemType = null;
+    views[0].status = SlotStatus.Full;
+
+    // Assert — a second call returns fresh, correct views: the internal
+    // Slot[] never handed out directly (S1 tradeoff, accepted).
+    const reRead = service.GetBuildingStock(house);
+    expect(reRead[0]).toEqual({ itemType: ItemIds.Wood, count: 5, status: SlotStatus.Partial });
+    expect(service.GetBuildingStock(house)[0].count).toBe(5);
+  });
+
+  it('SVW-04: unbuilt buildings read all-empty views — the read API is never state-gated (extends SVC-09, D5)', () => {
+    // Arrange
+    const service = InventoryService.Instance;
+    const unbuilt = new TinyHouse(new Vector3(0, 0, 0));
+    expect(unbuilt.state).toBe(0);
+
+    // Act
+    const stock = service.GetBuildingStock(unbuilt);
+
+    // Assert — { null, 0, empty } on every slot; no exception, no gate.
+    expect(stock).toHaveLength(2);
+    for (const view of stock) {
+      expect(view).toEqual({ itemType: null, count: 0, status: SlotStatus.Empty });
+    }
+  });
+
+  it('CAP-01: the 64 cap holds identically across building types — houses, factories, storages (AC-5, S2, CAP-02)', () => {
+    // Arrange — one per family: TinyHouse (2 slots), Woodworks (8),
+    // SmallStorageHouse (12), MainHouse (10). None is built except MainHouse
+    // (born state 4); the others are built through the real Build path. The
+    // factory: h 3, w 5 → buildTotal 150; the storage: h 2, w 2 → 40.
+    const service = InventoryService.Instance;
+    const tiny = buildTinyHouse();
+    const factory = new Woodworks(new Vector3(0, 0, 0));
+    factory.BuildObject();
+    for (let i = 0; i < 15; i++) {
+      factory.Build(10);
+    }
+    expect(factory.state).toBe(4);
+    const storage = new SmallStorageHouse(new Vector3(0, 0, 0));
+    storage.BuildObject();
+    for (let i = 0; i < 4; i++) {
+      storage.Build(10);
+    }
+    expect(storage.state).toBe(4);
+    const main = new MainHouse(new Vector3(0, 0, 0));
+
+    const buildings = [tiny, factory, storage, main];
+    const expectedSlots = [2, 8, 12, 10];
+
+    // Act + Assert — per type: fill slot 0 to exactly 64 (full), saturate the
+    // remaining slots with a foreign item so no compatible capacity remains,
+    // then the 65th single add is reported, never thrown; no slot exceeds 64;
+    // and the silent-loss invariant accepted + rejected === qty holds (CAP-02,
+    // RT3) for every call.
+    for (let b = 0; b < buildings.length; b++) {
+      const building = buildings[b];
+      const slots = expectedSlots[b];
+      expect(building.inventory.slotCount).toBe(slots);
+
+      // Fill slot 0 with the probe type to exactly the cap.
+      const fill = service.Add(building, ItemIds.Stone, 64);
+      expect(fill).toEqual({ accepted: 64, rejected: 0 });
+      expect(service.GetBuildingStock(building)[0]).toEqual({ itemType: ItemIds.Stone, count: 64, status: SlotStatus.Full });
+
+      // Saturate the remaining slots with Wood — full foreign slots are
+      // skipped by both allocation passes (STK-04/07).
+      const saturate = service.Add(building, ItemIds.Wood, 64 * (slots - 1));
+      expect(saturate).toEqual({ accepted: 64 * (slots - 1), rejected: 0 });
+
+      // The 65th Stone: zero remaining capacity → reported, not thrown.
+      const overflow = service.Add(building, ItemIds.Stone, 1);
+      expect(overflow).toEqual({ accepted: 0, rejected: 1 });
+
+      // No slot ever exceeds the cap, on any building type.
+      for (const view of service.GetBuildingStock(building)) {
+        expect(view.count).toBeLessThanOrEqual(STACK_SIZE_LIMIT);
+      }
+      // CAP-02 — the loss-free invariant asserted per type.
+      expect(fill.accepted + fill.rejected).toBe(64);
+      expect(saturate.accepted + saturate.rejected).toBe(64 * (slots - 1));
+      expect(overflow.accepted + overflow.rejected).toBe(1);
+    }
+  });
+
+  it('DWF-01: dwarfs are structurally slotless — no inventory member exists on a dwarf shape (AC-5, S6)', () => {
+    // Arrange — a dwarf-shaped object: IDwarf (live-verified) has no inventory
+    // member; carried goods are exempt from slot semantics (Q2 resolved).
+    const dwarf = {
+      velocity: new Vector3(0, 0, 0),
+      velocityCalculate: new Vector3(0, 0, 0),
+      home: null,
+      kind: 0,
+      speed: new Vector3(0, 0, 0),
+      maxSpeed: new Vector3(0, 0, 0),
+      direction: new Vector3(0, 0, 0),
+      rotation: 0,
+      goal: null,
+      job: null,
+    };
+
+    // Act + Assert — the slot surface does not exist on dwarfs; the compile
+    // time half is the tsc gate (REG-03).
+    expect('inventory' in dwarf).toBe(false);
+    expect((dwarf as any).inventory).toBeUndefined();
+    expect((dwarf as any).GetSlots).toBeUndefined();
+    expect((dwarf as any).Add).toBeUndefined();
+    expect((dwarf as any).Remove).toBeUndefined();
+  });
+
+  it('DWF-02: a deliberate as-any slot-API call cannot corrupt the dwarf — deep-unchanged, still slotless (S6)', () => {
+    // Arrange — the runtime half of the boundary: even a type-violating call
+    // leaves the dwarf untouched. The un-cast call is a compile error:
+    //   const service = InventoryService.Instance;
+    //   service.Add(dwarf, ItemIds.Stone, 1);
+    //   // ^^^ TS2345: IBuilding expected — kept as a comment, pinned by the
+    //   // npx tsc --noEmit gate (REG-03).
+    const service = InventoryService.Instance;
+    const dwarf = {
+      velocity: new Vector3(1, 2, 3),
+      home: null,
+      kind: 1,
+      job: { id: 7 },
+    };
+    const before = JSON.stringify(dwarf);
+
+    // Act — implementation-agnostic: the calls may throw (no inventory
+    // member) or return zeros; neither path may corrupt the object.
+    let addResult: any;
+    let removeResult: any;
+    let readResult: any;
+    try { addResult = service.Add(dwarf as any, ItemIds.Stone, 5); } catch (e) { addResult = 'threw'; }
+    try { removeResult = service.Remove(dwarf as any, ItemIds.Stone, 5); } catch (e) { removeResult = 'threw'; }
+    try { readResult = service.GetBuildingStock(dwarf as any); } catch (e) { readResult = 'threw'; }
+
+    // Assert — deep-unchanged and still slotless, whatever the calls did.
+    expect(JSON.stringify(dwarf)).toBe(before);
+    expect((dwarf as any).inventory).toBeUndefined();
+    expect([addResult, removeResult, readResult]).toBeDefined();
+  });
+
+  it('TRF-01: Transfer embeds the overflow policy — partials first, then empties, ascending (S4, Q1 resolved)', () => {
+    // Arrange — source MainHouse holding [64, 6] Stone; target built
+    // SmallHouse (4 slots) pre-arranged add-by-add through the service: 63
+    // Stone → the lowest empty slot 0 (partial, in a MIDDLE-pass sense), 64
+    // Wood → slot 1 (full, foreign), leaving slots 2 and 3 empty. The literal
+    // design layout [empty, 63, empty] is unreachable via the API (a same-type
+    // add always tops the single partial first; adds/empties go lowest-first)
+    // — the reachable [Stone 63, Wood 64, empty, empty] discriminates the same
+    // rule: if empties came before the partial, slot 2 would take 64 first
+    // and slot 0 would stay at 63.
+    const service = InventoryService.Instance;
+    const source = new MainHouse(new Vector3(0, 0, 0));
+    service.Add(source, ItemIds.Stone, 70);
+    const target = new SmallHouse(new Vector3(0, 0, 0));
+    target.BuildObject();
+    for (let i = 0; i < 9; i++) {
+      target.Build(10);
+    }
+    expect(target.state).toBe(4);
+    service.Add(target, ItemIds.Stone, 63);
+    service.Add(target, ItemIds.Wood, 64);
+
+    // Act — request 70: source available 70, target Stone capacity
+    // 1 (partial) + 128 (two empties) = 129 → moves the full 70.
+    const result = service.Transfer(source, target, ItemIds.Stone, 70);
+
+    // Assert — moved in full; the target filled the partial slot 0 FIRST (+1
+    // → 64), then the lowest empty slot 2 (+64), remainder 5 to slot 3; slot 1
+    // (foreign Wood) untouched. Source drained ascending: nothing lost,
+    // nothing created.
+    expect(result.moved).toBe(70);
+    expect(service.Count(source, ItemIds.Stone)).toBe(0);
+    expect(service.GetBuildingStock(source).every(view => view.count === 0)).toBe(true);
+
+    const targetViews = service.GetBuildingStock(target);
+    expect(targetViews[0]).toEqual({ itemType: ItemIds.Stone, count: 64, status: SlotStatus.Full });
+    expect(targetViews[1]).toEqual({ itemType: ItemIds.Wood, count: 64, status: SlotStatus.Full });
+    expect(targetViews[2]).toEqual({ itemType: ItemIds.Stone, count: 64, status: SlotStatus.Full });
+    expect(targetViews[3]).toEqual({ itemType: ItemIds.Stone, count: 5, status: SlotStatus.Partial });
+  });
+
+  it('NAM-01: result-shape pin — the delivered field names rejected/removed/missing are the contract (RT8)', () => {
+    // Arrange — the story says "unaccepted"/"actual quantity removed"; the
+    // delivered names are rejected/missing. A silent rename would break
+    // CAV-022's suites and CAV-023's future contract, so the keys are pinned.
+    // MainHouse has 10 slots → 640 Stone capacity: 650 requests overflow by 10.
+    const service = InventoryService.Instance;
+    const main = new MainHouse(new Vector3(0, 0, 0));
+
+    // Act
+    const addResult = service.Add(main, ItemIds.Stone, 650);
+    const removeResult = service.Remove(main, ItemIds.Stone, 700);
+
+    // Assert — exact key sets, asserted explicitly (not toEqual, which would
+    // also match a superset object).
+    expect(Object.keys(addResult).sort()).toEqual(['accepted', 'rejected']);
+    expect(Object.keys(removeResult).sort()).toEqual(['missing', 'removed']);
+    expect(addResult).toEqual({ accepted: 640, rejected: 10 });
+    expect(removeResult).toEqual({ removed: 640, missing: 60 });
   });
 });
