@@ -139,8 +139,16 @@ class PlacementService {
         }
       }
       else if (this.placementPreview.buildingId > 0)
-        this.placementPreview.SetCanPlace(MapService.Instance.CanPlace(position, this.placementPreview.height, this.placementPreview.width));
+        this.placementPreview.SetCanPlace(
+          MapService.Instance.CanPlace(position, this.placementPreview.height, this.placementPreview.width) &&
+          (!this.IsMineBuilding(this.placementPreview.buildingId) ||
+            EntityService.Instance.CanPlaceMine(position))
+        );
     }
+  }
+
+  IsMineBuilding(buildingId: BuildingIds): boolean {
+    return buildingId >= BuildingIds.CoalMine && buildingId <= BuildingIds.MithrilMine;
   }
 
   TryPlace(position: Vector3) {
