@@ -16,14 +16,19 @@ class BuildingConstructionJob extends Job {
     this.building = building;
     this.isMine = building.isMine === true;
 
+    let deconstructScaffoldTask: DeconstructScaffoldTask | undefined;
+    if (!this.isMine) {
+      deconstructScaffoldTask = new DeconstructScaffoldTask(this.building);
+      this.deconstructScaffoldTask = deconstructScaffoldTask;
+      this.tasks.Push(deconstructScaffoldTask);
+    }
+
     for (let count = 0; count <= building.height * building.width; count++) {
       this.tasks.Push(new ConstructBuildingTask(this.building));
     }
 
-    if (!this.isMine) {
-      this.deconstructScaffoldTask = new DeconstructScaffoldTask(this.building);
-      this.tasks.Push(this.deconstructScaffoldTask);
-      this.constructScaffoldTask = new ConstructScaffoldTask(this.building, this.deconstructScaffoldTask);
+    if (deconstructScaffoldTask) {
+      this.constructScaffoldTask = new ConstructScaffoldTask(this.building, deconstructScaffoldTask);
       this.tasks.Push(this.constructScaffoldTask);
     }
   }

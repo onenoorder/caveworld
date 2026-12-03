@@ -15,7 +15,7 @@ import { BUILDING_SLOT_COUNTS, GetSlotCount } from '_buildings/index';
 import { ItemIds } from '_utilities/Enums';
 import { CoalMine, CrystalMine, GoldMine, IronMine, MithrilMine } from '_buildings/index';
 import { BuildingConstructionJob } from '_jobs/index';
-import { ConstructScaffoldTask, DeconstructScaffoldTask } from '_tasks/index';
+import { ConstructBuildingTask, ConstructScaffoldTask, DeconstructScaffoldTask } from '_tasks/index';
 
 // CAV-022 test design suite D (BLD-01..BLD-06): the Building base constructor
 // inventory attach point + full base-class method coverage (the file joins the
@@ -264,5 +264,16 @@ describe('Mine build progress', () => {
 
     expect(job.constructScaffoldTask).toBeInstanceOf(ConstructScaffoldTask);
     expect(job.deconstructScaffoldTask).toBeInstanceOf(DeconstructScaffoldTask);
+  });
+
+  it('runs building work between scaffold construction and deconstruction', () => {
+    const house = new TinyHouse(new Vector3(0, 0, 0));
+    const job = new BuildingConstructionJob(house);
+
+    expect(job.tasks.Pop()).toBe(job.constructScaffoldTask);
+    for (let count = 0; count <= house.height * house.width; count++) {
+      expect(job.tasks.Pop()).toBeInstanceOf(ConstructBuildingTask);
+    }
+    expect(job.tasks.Pop()).toBe(job.deconstructScaffoldTask);
   });
 });
