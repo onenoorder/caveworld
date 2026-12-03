@@ -3,7 +3,7 @@ import { Vector3 } from 'three';
 // houses require cycle from the services side first is the established
 // convention (Plant.test / EntityService.test).
 import { InventoryService, JobService, TextureService, EntityService, MapService } from '_services/index';
-import { Bamboo, Tree, Slot } from '_buildings/index';
+import { Bamboo, Tree, Slot, STARTING_GOODS, StartingGoodsEntry } from '_buildings/index';
 import { MainHouse, TinyHouse } from '_houses/index';
 import { ItemIds } from '_utilities/Enums';
 
@@ -279,11 +279,183 @@ describe('InventoryService (CAV-022 SVC)', () => {
     expect(typeof service.CanAccept).toBe('function');
     expect(typeof service.GetBuildingStock).toBe('function');
 
-    // JobService still carries the job queue, unmerged and independent.
+        // JobService still carries the job queue, unmerged and independent.
     JobService.Setup();
     const jobService = JobService.Instance;
     expect((jobService as any).jobs).toEqual([]);
     expect(typeof (jobService as any).AddJob).toBe('function');
     expect(JobService).not.toBe(InventoryService);
+  });
+});
+
+// CAV-024 test design suite B (SVC-15..SVC-21): ApplyStartingGoods — the
+// single write surface (architecture D3): boot-sequence mirror of the
+// WorldRuntime hook, unconfigured-type no-op, loud failure modes, tripwire,
+// draw-down via standard APIs. Reuses the suite's beforeEach doubles.
+
+describe('InventoryService.ApplyStartingGoods (CAV-024 SVC)', () => {
+  const REAL_MAINHOUSE_GOODS = STARTING_GOODS.MainHouse;
+
+  beforeEach(() => {
+    setupTextureDouble();
+    (EntityService as any).Instance = { GetSeedCells: jest.fn(() => []), EnqueueSeed: jest.fn() } as any;
+    (MapService as any).Instance = { CanPlace: jest.fn(() => false) } as any;
+  });
+
+  afterEach(() => {
+    // Test-only table mutations (SVC-18/SVC-19 fixtures) are always restored —
+    // the production surface stays exactly as architected.
+    (STARTING_GOODS as any).MainHouse = REAL_MAINHOUSE_GOODS;
+  });
+
+  it('SVC-15: boot-sequence mirror — new MainHouse → ApplyStartingGoods → stock readable, Wood 20 and Stone 20 each in its own slot, 8 slots empty (D1/D3, AC-1/AC-2/AC-3, R2)', () => {
+    // Arrange — the exact WorldRuntime boot sequence for the MainHouse:
+    // construct (born state 4) → register → apply.
+    const service = setupService();
+    const mainHouse = new MainHouse(new Vector3(0, 0, 0));
+
+    // Act
+    service.ApplyStartingGoods(mainHouse);
+
+    // Assert — stock values deep-equal the imported table (AC-3: the values
+    // come from data, tuning is a table edit); one type per slot.
+    const stock = service.GetBuildingStock(mainHouse);
+    expect(stock).toHaveLength(10);
+    expect(stock[0]).toEqual({ itemType: ItemIds.Wood, count: 20 });
+    expect(stock[1]).toEqual({ itemType: ItemIds.Stone, count: 20 });
+    for (const slot of stock.slice(2)) {
+      expect(slot).toEqual({ itemType: null, count: 0 });
+    }
+    expect(stock.filter(slot => slot.count > 0)).toHaveLength(2);
+    expect(service.Count(mainHouse, ItemIds.Wood)).toBe(20);
+    expect(service.Count(mainHouse, ItemIds.Stone)).toBe(20);
+    expect(STARTING_GOODS.MainHouse).toEqual(REAL_MAINHOUSE_GOODS);
+  });
+
+  it('SVC-16: unconfigured type no-op — TinyHouse returns normally with empty stock (D3, AC-6)', () => {
+    // Arrange
+    const service = setupService();
+    const tinyHouse = new TinyHouse(new Vector3(0, 0, 0));
+
+    // Act + Assert — no entry in the table → no-op, no error.
+    expect(() => service.ApplyStartingGoods(tinyHouse)).not.toThrow();
+    expect(service.GetBuildingStock(tinyHouse).every(slot => slot.count === 0)).toBe(true);
+  });
+
+  it('SVC-17: plant no-op — Bamboo is untouched, no throw (D3, AC-6 scope guard)', () => {
+    // Arrange
+    const service = setupService();
+    const plant = new Bamboo(new Vector3(0, 0, 0));
+
+    // Act + Assert — 0-slot inventory stays empty.
+    expect(() => service.ApplyStartingGoods(plant)).not.toThrow();
+    expect(service.GetBuildingStock(plant)).toEqual([]);
+  });
+
+  it('SVC-18a: invalid config — duplicate item types throw and nothing is applied (D4/D3, AC-4, R3)', () => {
+    // Arrange — test-only table mutation: two Wood entries.
+    const service = setupService();
+    (STARTING_GOODS as any).MainHouse = [
+      { itemType: ItemIds.Wood, count: 10 },
+      { itemType: ItemIds.Wood, count: 10 },
+    ];
+    const mainHouse = new MainHouse(new Vector3(0, 0, 0));
+
+    // Act + Assert — validation precedes any Add: throw, all-empty stock.
+    expect(() => service.ApplyStartingGoods(mainHouse)).toThrow(/duplicate/i);
+    expect(service.GetBuildingStock(mainHouse).every(slot => slot.count === 0)).toBe(true);
+  });
+
+  it('SVC-18b: invalid config — count 0 throws and nothing is applied (D4/D3, AC-4, R3)', () => {
+    // Arrange
+    const service = setupService();
+    (STARTING_GOODS as any).MainHouse = [
+      { itemType: ItemIds.Wood, count: 0 },
+      { itemType: ItemIds.Stone, count: 10 },
+    ];
+    const mainHouse = new MainHouse(new Vector3(0, 0, 0));
+
+    // Act + Assert
+    expect(() => service.ApplyStartingGoods(mainHouse)).toThrow(/at least 1/i);
+    expect(service.GetBuildingStock(mainHouse).every(slot => slot.count === 0)).toBe(true);
+  });
+
+  it('SVC-18c: invalid config — count 65 (over the 64 cap) throws and nothing is applied (D4/D3, AC-4, R3)', () => {
+    // Arrange
+    const service = setupService();
+    (STARTING_GOODS as any).MainHouse = [
+      { itemType: ItemIds.Wood, count: 65 },
+      { itemType: ItemIds.Stone, count: 10 },
+    ];
+    const mainHouse = new MainHouse(new Vector3(0, 0, 0));
+
+    // Act + Assert
+    expect(() => service.ApplyStartingGoods(mainHouse)).toThrow(/stack size limit/i);
+    expect(service.GetBuildingStock(mainHouse).every(slot => slot.count === 0)).toBe(true);
+  });
+
+  it('SVC-18d: invalid config — 12 entries vs 10 slots throw and nothing is applied (D4/D3, AC-4, R3)', () => {
+    // Arrange — 12 distinct ItemIds members vs the MainHouse's 10 slots.
+    const service = setupService();
+    const itemTypes = [ItemIds.Wood, ItemIds.Stone, ItemIds.Steel, ItemIds.Tool, ItemIds.Cogwheel, ItemIds.Food, ItemIds.Charcoal, ItemIds.Water, ItemIds.Crystal];
+    const entries: StartingGoodsEntry[] = itemTypes.map(itemType => ({ itemType, count: 5 }));
+    (STARTING_GOODS as any).MainHouse = entries.concat([entries[0], entries[1], entries[2]]);
+    const mainHouse = new MainHouse(new Vector3(0, 0, 0));
+
+    // Act + Assert — the cannot-fit guard: throw, all-empty stock.
+    expect(() => service.ApplyStartingGoods(mainHouse)).toThrow(/capacity/i);
+    expect(service.GetBuildingStock(mainHouse).every(slot => slot.count === 0)).toBe(true);
+  });
+
+  it('SVC-19: tripwire — configured-but-unbuilt: validation passes, Add rejects via the state gate, ApplyStartingGoods throws loudly (D3, AC-4, R5)', () => {
+    // Arrange — real (valid) table, but the building is unbuilt: the future
+    // misuse case from the architecture's edge table.
+    const service = setupService();
+    const mainHouse = new MainHouse(new Vector3(0, 0, 0));
+    mainHouse.state = 0;
+
+    // Act + Assert — loud, not silent; stock untouched.
+    expect(() => service.ApplyStartingGoods(mainHouse)).toThrow(/rejected/i);
+    expect(service.GetBuildingStock(mainHouse).every(slot => slot.count === 0)).toBe(true);
+  });
+
+  it('SVC-20: draw-down via standard APIs — Remove decrements and clears at 0; Transfer moves goods out (D3, AC-5)', () => {
+    // Arrange — boot apply, then the CAV-023 day-one source path.
+    const service = setupService();
+    const mainHouse = new MainHouse(new Vector3(0, 0, 0));
+    service.ApplyStartingGoods(mainHouse);
+    const target = buildTinyHouse();
+
+    // Act
+    const partial = service.Remove(mainHouse, ItemIds.Wood, 5);
+    const clear = service.Remove(mainHouse, ItemIds.Wood, 15);
+    const transfer = service.Transfer(mainHouse, target, ItemIds.Stone, 7);
+
+    // Assert — Wood: 20 → 15 → slot cleared; Stone: 20 → 13, target 7.
+    expect(partial).toEqual({ removed: 5, missing: 0 });
+    expect(clear).toEqual({ removed: 15, missing: 0 });
+    expect(service.GetBuildingStock(mainHouse)[0]).toEqual({ itemType: null, count: 0 });
+    expect(service.Count(mainHouse, ItemIds.Wood)).toBe(0);
+    expect(transfer.moved).toBe(7);
+    expect(service.Count(mainHouse, ItemIds.Stone)).toBe(13);
+    expect(service.Count(target, ItemIds.Stone)).toBe(7);
+  });
+
+  it('SVC-21: re-apply semantics — a second ApplyStartingGoods tops up via the standard Add partial-first behavior (D3, documented non-idempotence)', () => {
+    // Arrange — boot apply, then a second call.
+    const service = setupService();
+    const mainHouse = new MainHouse(new Vector3(0, 0, 0));
+    service.ApplyStartingGoods(mainHouse);
+
+    // Act
+    service.ApplyStartingGoods(mainHouse);
+
+    // Assert — Wood 40 in one slot, Stone 40 in one slot: topped up via
+    // partial-matching slots, never a new stack for the same type.
+    expect(service.Count(mainHouse, ItemIds.Wood)).toBe(40);
+    expect(service.Count(mainHouse, ItemIds.Stone)).toBe(40);
+    expect(service.GetBuildingStock(mainHouse).filter(slot => slot.count > 0)).toHaveLength(2);
+    expect(service.GetBuildingStock(mainHouse)[0]).toEqual({ itemType: ItemIds.Wood, count: 40 });
+    expect(service.GetBuildingStock(mainHouse)[1]).toEqual({ itemType: ItemIds.Stone, count: 40 });
   });
 });

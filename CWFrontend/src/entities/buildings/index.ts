@@ -11,6 +11,9 @@ export { Tree } from './Tree';
 export * from './inventory/IInventory';
 export * from './inventory/Inventory';
 export * from './inventory/BuildingInventoryConfig';
+// CAV-024: starting-goods config module — same barrel convention as the
+// inventory domain above.
+export * from './inventory/StartingGoods';
 export * from './houses';
 export * from './storages';
 export * from './factories';
