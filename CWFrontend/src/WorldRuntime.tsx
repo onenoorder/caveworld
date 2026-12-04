@@ -47,6 +47,7 @@ class WorldRuntime {
     // Register + render the main house so it is part of the entity registries
     // (buildings/houses) and the hover lookup, as on master.
     EntityService.Instance.TryAddBuilding(this.mainHouse);
+    InventoryService.Instance.ApplyStartingGoods(this.mainHouse); // CAV-024: boot pre-load (architecture D1)
   }
 }
 

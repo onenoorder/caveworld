@@ -1,4 +1,4 @@
-import { IBuilding, GetSlotStatus, SlotView } from '_buildings/index';
+import { IBuilding, GetSlotStatus, SlotView, GetStartingGoods, ValidateStartingGoods } from '_buildings/index';
 import { ItemIds } from '_utilities/Enums';
 
 // CAV-022 (architecture D1/D5/D7/D9): inventory controller. Repurposed from
@@ -83,6 +83,33 @@ class InventoryService {
       };
       return view;
     });
+  }
+
+  // CAV-024 (architecture D3): world-boot pre-load of a building's configured
+  // starting goods — the single write surface, so the state gate stays the one
+  // policy point. Unconfigured types are a no-op (AC-6). Invalid config throws
+  // (a developer-time error on static data, never runtime input — AC-4) and the
+  // validation runs before any Add, so nothing is applied on failure: no silent
+  // truncation, no partial application. If the gated Add still reports a
+  // remainder (a configured-but-unbuilt type — future misuse), the tripwire
+  // throws loudly instead of silently stocking an unbuilt building.
+  ApplyStartingGoods(building: IBuilding): void {
+    const entries = GetStartingGoods(building.name);
+    if (entries.length === 0) {
+      return;
+    }
+
+    const error = ValidateStartingGoods(entries, building.inventory.slotCount);
+    if (error) {
+      throw new Error(`StartingGoods config invalid for ${building.name}: ${error}`);
+    }
+
+    for (const entry of entries) {
+      const result = this.Add(building, entry.itemType, entry.count);
+      if (result.rejected > 0) {
+        throw new Error(`StartingGoods for ${building.name}: Add rejected ${result.rejected} of ${entry.count} ${ItemIds[entry.itemType]} — check the built-state gate and slot capacity`);
+      }
+    }
   }
 
   Destroy() {

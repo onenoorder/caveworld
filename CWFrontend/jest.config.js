@@ -48,8 +48,13 @@ module.exports = {
     'src/entities/buildings/Building.tsx',
     'src/entities/buildings/IBuilding.tsx',
     'src/entities/buildings/index.ts',
-    'src/services/InventoryService.tsx',
+        'src/services/InventoryService.tsx',
     'src/services/index.ts',
+    // Gated files (CAV-024, starting goods): the pure config module joins the
+    // pool (the story's single pool addition — test design §6). Apply logic
+    // lives in the already-gated InventoryService; the WorldRuntime hook line
+    // stays allow-listed.
+    'src/entities/buildings/inventory/StartingGoods.tsx',
     // Test-strategy allow-list: excluded from the gate entirely.
     '!src/services/TextureService.tsx',
     '!src/entities/Cave.tsx',
