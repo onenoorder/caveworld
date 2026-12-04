@@ -38,13 +38,25 @@ class EntityService {
   }
 
   TryAddBuilding(building: IBuilding) {
-    let canPlace = MapService.Instance.CanPlace(building.position, building.height, building.width);
+    let canPlace = MapService.Instance.CanPlace(building.position, building.height, building.width) &&
+      (!building.isMine || this.CanPlaceMine(building.position));
 
     if (canPlace) {
       this.AddBuilding(building);
     }
 
     return canPlace;
+  }
+
+  CanPlaceMine(position: THREE.Vector3): boolean {
+    return !this.buildings.some((building) => {
+      if (!building.isMine)
+        return false;
+
+      const deltaX = building.position.x - position.x;
+      const deltaY = building.position.y - position.y;
+      return deltaX * deltaX + deltaY * deltaY <= 4;
+    });
   }
 
     AddBuilding(building: IBuilding) {

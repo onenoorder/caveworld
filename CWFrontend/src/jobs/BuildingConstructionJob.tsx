@@ -6,29 +6,40 @@ import { IGoal } from '_goals/index';
 
 class BuildingConstructionJob extends Job {
   building: IBuilding;
-  constructScaffoldTask: ConstructScaffoldTask;
-  deconstructScaffoldTask: DeconstructScaffoldTask;
+  constructScaffoldTask?: ConstructScaffoldTask;
+  deconstructScaffoldTask?: DeconstructScaffoldTask;
+  isMine: boolean;
   
   constructor(building: IBuilding) {
     super(building.position, building.height, building.width, building.name, 0, (building.height * building.width) / 2);
 
     this.building = building;
+    this.isMine = building.isMine === true;
 
-    this.deconstructScaffoldTask = new DeconstructScaffoldTask(this.building);
-    this.tasks.Push(this.deconstructScaffoldTask);
+    let deconstructScaffoldTask: DeconstructScaffoldTask | undefined;
+    if (!this.isMine) {
+      deconstructScaffoldTask = new DeconstructScaffoldTask(this.building);
+      this.deconstructScaffoldTask = deconstructScaffoldTask;
+      this.tasks.Push(deconstructScaffoldTask);
+    }
 
     for (let count = 0; count <= building.height * building.width; count++) {
       this.tasks.Push(new ConstructBuildingTask(this.building));
     }
 
-    this.constructScaffoldTask = new ConstructScaffoldTask(this.building, this.deconstructScaffoldTask);
-    this.tasks.Push(this.constructScaffoldTask);
+    if (deconstructScaffoldTask) {
+      this.constructScaffoldTask = new ConstructScaffoldTask(this.building, deconstructScaffoldTask);
+      this.tasks.Push(this.constructScaffoldTask);
+    }
   }
 
   Work(dwarf: IDwarf): IGoal | null {
-    if (this.constructScaffoldTask.IsCompleted()) {
+    if (this.isMine)
       return super.Work(dwarf);
-    } else if (!this.constructScaffoldTask.IsActivate()) {
+
+    if (this.constructScaffoldTask?.IsCompleted()) {
+      return super.Work(dwarf);
+    } else if (!this.constructScaffoldTask?.IsActivate()) {
       return super.Work(dwarf);
     }
 
@@ -36,11 +47,17 @@ class BuildingConstructionJob extends Job {
   }
 
   IsCompleted(): boolean {
-    return this.deconstructScaffoldTask.IsCompleted();
+    if (this.isMine)
+      return super.IsCompleted();
+    return this.deconstructScaffoldTask?.IsCompleted() === true;
   }
 
   IsFull(): boolean {
-    return this.constructScaffoldTask.IsActivate() || this.deconstructScaffoldTask.IsActivate() || super.IsFull();
+    if (this.isMine)
+      return super.IsFull();
+    return this.constructScaffoldTask?.IsActivate() === true
+      || this.deconstructScaffoldTask?.IsActivate() === true
+      || super.IsFull();
   }
 }
 

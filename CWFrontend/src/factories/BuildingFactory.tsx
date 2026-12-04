@@ -4,6 +4,7 @@ import { IBuilding, Bamboo, Tree } from '_buildings/index';
 import { MediumStorageHouse, SmallStorageHouse, BigStorageHouse } from '_storages/index';
 import { Woodworks, Stoneworks, Steelworks, Waterworks, ToolFactory, CogwheelFactory, FoodFactory, CharcoalBurner, Laboratory, CrystalLoadingstation } from '_buildings/factories/index';
 import { BuildingIds } from '_utilities/Enums';
+import { CoalMine, CrystalMine, GoldMine, IronMine, MithrilMine } from '_buildings/mines';
 
 class BuildingFactory {
   public static Build(buildingId: BuildingIds, position: Vector3): IBuilding {
@@ -73,6 +74,21 @@ class BuildingFactory {
       break;
       case BuildingIds.Tree:
         building = new Tree(position);
+      break;
+      case BuildingIds.CoalMine:
+        building = new CoalMine(position);
+      break;
+      case BuildingIds.CrystalMine:
+        building = new CrystalMine(position);
+      break;
+      case BuildingIds.GoldMine:
+        building = new GoldMine(position);
+      break;
+      case BuildingIds.IronMine:
+        building = new IronMine(position);
+      break;
+      case BuildingIds.MithrilMine:
+        building = new MithrilMine(position);
       break;
     }
 

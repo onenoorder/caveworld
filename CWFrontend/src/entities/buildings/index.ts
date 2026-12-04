@@ -5,6 +5,7 @@ export { Plant, GROWTH_FRAME_SECONDS, SEED_ROLL_SECONDS } from './Plant';
 export type { SeedCellSource } from './Plant';
 export { Bamboo } from './Bamboo';
 export { Tree } from './Tree';
+export * from './mines';
 // CAV-022: inventory domain module — re-exported for external consumers
 // (InventoryService, tests). Building.tsx imports it relatively, never through
 // this barrel (architecture import-direction rules).
