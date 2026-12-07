@@ -270,7 +270,7 @@ describe('EntityService (CAV-002)', () => {
       expect(service.buildings).not.toContain(nearbyMine);
     });
 
-    it('allows mines outside the 2-cell radius and does not apply the restriction to other buildings', () => {
+        it('allows mines outside the 2-cell radius and does not apply the restriction to other buildings', () => {
       const firstMine = new CoalMine(new Vector3(10, 10, 0));
       const distantMine = new CrystalMine(new Vector3(13, 10, 0));
       const nearbyHouse = new TinyHouse(new Vector3(11, 10, 0));
@@ -278,6 +278,22 @@ describe('EntityService (CAV-002)', () => {
       expect(service.TryAddBuilding(firstMine)).toBe(true);
       expect(service.TryAddBuilding(distantMine)).toBe(true);
       expect(service.TryAddBuilding(nearbyHouse)).toBe(true);
+    });
+
+    it('a non-mine building inside the 2-cell radius does not block a mine — the early return skips it', () => {
+      // Arrange — a house already registered 2 cells from where the mine
+      // goes: the radius sweep must iterate past the non-mine (early return)
+      // without treating it as a colliding mine.
+      const house = new TinyHouse(new Vector3(10, 10, 0));
+      const mine = new CoalMine(new Vector3(12, 10, 0));
+      service.TryAddBuilding(house);
+
+      // Act — (12,10) is within 2 cells of the HOUSE, but no mine is nearby.
+      const placed = service.TryAddBuilding(mine);
+
+      // Assert — the house is not a mine: the placement goes through.
+      expect(placed).toBe(true);
+      expect(service.buildings).toContain(mine);
     });
 
     it('AddBuilding keeps houses out of the houses registry only when they are not residences', () => {
