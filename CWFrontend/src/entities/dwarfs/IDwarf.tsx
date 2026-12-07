@@ -4,8 +4,9 @@ import { IHouse } from '_buildings/houses';
 import { IGoal } from '_goals/index';
 import { IJob } from '_jobs/index';
 import { DwarfKind } from '_utilities/Enums';
+import { CarriedGoods } from './CarriedGoods';
 
-export interface IDwarf extends ITickableEntity, IWithTextureService {
+export interface IDwarf extends ITickableEntity, IWithTextureService, CarriedGoods {
   velocity: Vector3;
   velocityCalculate: Vector3;
 	home: IHouse | null;

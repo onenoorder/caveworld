@@ -6,6 +6,12 @@ import { InventoryService, JobService, TextureService, EntityService, MapService
 import { Bamboo, Tree, Slot, SlotStatus, SlotView, STACK_SIZE_LIMIT, Woodworks, SmallStorageHouse, STARTING_GOODS, StartingGoodsEntry } from '_buildings/index';
 import { MainHouse, TinyHouse, SmallHouse } from '_houses/index';
 import { ItemIds } from '_utilities/Enums';
+import { RedDwarf, DWARF_CARRY_LIMIT, GiveCarried, TakeCarried } from '_dwarfs/index';
+
+// CAV-022 test design suite C (SVC-01..SVC-14): the rewritten InventoryService
+// — stateless controller facade, state === 4 acceptance gate (the R1 trap:
+// MainHouse is born built with IsBuild() false forever), capacity-first
+// transfer, read API, repurpose regression.
 
 // CAV-022 test design suite C (SVC-01..SVC-14): the rewritten InventoryService
 // — stateless controller facade, state === 4 acceptance gate (the R1 trap:
@@ -19,6 +25,9 @@ function setupTextureDouble() {
     GetTexture: jest.fn(() => fakeTexture),
     GetBuildingTexture: jest.fn(() => fakeTexture),
     GetBuildingTextureWithState: jest.fn(() => fakeTexture),
+    // CAV-019 (test design §2): extended for dwarf construction — Dwarf's
+    // material path calls GetDwarfTexture during BuildObject/Tick.
+    GetDwarfTexture: jest.fn(() => fakeTexture),
   };
 }
 
@@ -723,6 +732,354 @@ describe('InventoryService.ApplyStartingGoods (CAV-024 SVC)', () => {
     expect(service.Count(mainHouse, ItemIds.Stone)).toBe(40);
     expect(service.GetBuildingStock(mainHouse).filter(slot => slot.count > 0)).toHaveLength(2);
     expect(service.GetBuildingStock(mainHouse)[0]).toEqual({ itemType: ItemIds.Wood, count: 40, status: SlotStatus.Partial });
-    expect(service.GetBuildingStock(mainHouse)[1]).toEqual({ itemType: ItemIds.Stone, count: 40, status: SlotStatus.Partial });
+        expect(service.GetBuildingStock(mainHouse)[1]).toEqual({ itemType: ItemIds.Stone, count: 40, status: SlotStatus.Partial });
+  });
+});
+
+// CAV-019 test design suite B (DWF-10..DWF-24): the dwarf-carrying service ops
+// (architecture D2/D5/D6) — Give/Take delegation to the pure rules, Deposit
+// clamp-to-carried-first + Add through the existing built-state gate (no
+// duplication, no loss), Withdraw kind-rule + capacity-clamp composition.
+// Dwarfs are constructed for real (JobService.Setup() first, per the
+// EntityService.test precedent); buildings go through the real Build path
+// (buildTinyHouse) so the seam's gate is exercised exactly as production runs
+// it — never re-implemented in the test.
+describe('InventoryService dwarf ops (CAV-019 DWF)', () => {
+  // jsdom provides no 2D canvas context (test design fact 6); the badge glyph
+  // pipeline needs one at dwarf construction. Stub at the DOM boundary.
+  const anyHTMLCanvasElement: any = (global as any).HTMLCanvasElement;
+  const originalGetContext: any = anyHTMLCanvasElement
+    ? anyHTMLCanvasElement.prototype.getContext
+    : undefined;
+  const fake2dContext: any = new Proxy({}, {
+    get: (_target: unknown, prop: string | symbol) => {
+      if (prop === 'canvas') {
+        return { width: 48, height: 48 };
+      }
+      return () => undefined;
+    },
+    set: () => true,
+  });
+
+  beforeEach(() => {
+    setupTextureDouble();
+    (EntityService as any).Instance = { GetSeedCells: jest.fn(() => []), EnqueueSeed: jest.fn() } as any;
+    (MapService as any).Instance = { CanPlace: jest.fn(() => false) } as any;
+    JobService.Setup();
+    InventoryService.Setup();
+    if (anyHTMLCanvasElement) {
+      anyHTMLCanvasElement.prototype.getContext = jest.fn(() => fake2dContext);
+    }
+  });
+
+  afterEach(() => {
+    if (anyHTMLCanvasElement && originalGetContext) {
+      anyHTMLCanvasElement.prototype.getContext = originalGetContext;
+    }
+  });
+
+  // A freshly spawned dwarf: real entity, carried state { null, 0 }.
+  function spawnDwarf(): RedDwarf {
+    return new RedDwarf(new Vector3(1, 1, 0), null);
+  }
+
+  it('DWF-10: Give boundary matrix on a real spawned dwarf — qty 0/1/6/7, dwarf stays slotless (AC-1/AC-4, R2)', () => {
+    // Arrange
+    const service = InventoryService.Instance;
+
+    const cases: Array<{ qty: number; accepted: number; rejected: number; count: number; kind: ItemIds | null }> = [
+      { qty: 0, accepted: 0, rejected: 0, count: 0, kind: null },
+      { qty: 1, accepted: 1, rejected: 0, count: 1, kind: ItemIds.Wood },
+      { qty: 6, accepted: 6, rejected: 0, count: 6, kind: ItemIds.Wood },
+      { qty: 7, accepted: 6, rejected: 1, count: 6, kind: ItemIds.Wood },
+    ];
+
+    for (const c of cases) {
+      // Act
+      const dwarf = spawnDwarf();
+      const result = service.Give(dwarf, ItemIds.Wood, c.qty);
+
+      // Assert — identical to the pure-rule matrix (CGD-03); the dwarf shape
+      // gains carriedItem/carriedCount but stays slotless (REG-02).
+      expect(result).toEqual({ accepted: c.accepted, rejected: c.rejected });
+      expect(dwarf.carriedItem).toBe(c.kind);
+      expect(dwarf.carriedCount).toBe(c.count);
+      expect((dwarf as any).inventory).toBeUndefined();
+      expect((dwarf as any).GetSlots).toBeUndefined();
+      expect((dwarf as any).Add).toBeUndefined();
+      expect((dwarf as any).Remove).toBeUndefined();
+    }
+  });
+
+  it('DWF-11: Give a different kind while carrying — rejected whole, state unchanged (AC-1, R3)', () => {
+    // Arrange
+    const service = InventoryService.Instance;
+    const dwarf = spawnDwarf();
+    service.Give(dwarf, ItemIds.Wood, 3);
+
+    // Act
+    const result = service.Give(dwarf, ItemIds.Stone, 2);
+
+    // Assert
+    expect(result).toEqual({ accepted: 0, rejected: 2 });
+    expect(dwarf.carriedItem).toBe(ItemIds.Wood);
+    expect(dwarf.carriedCount).toBe(3);
+  });
+
+  it('DWF-12: Take decrements, clamps to carried, clears the kind at 0 (AC-1/AC-3)', () => {
+    // Arrange
+    const service = InventoryService.Instance;
+    const dwarf = spawnDwarf();
+    service.Give(dwarf, ItemIds.Wood, 6);
+
+    // Act
+    const partial = service.Take(dwarf, ItemIds.Wood, 2);
+    const over = service.Take(dwarf, ItemIds.Wood, 10);
+
+    // Assert — 4 left, then the over-request clamps to 4 and clears.
+    expect(partial).toEqual({ removed: 2, missing: 0 });
+    expect(over).toEqual({ removed: 4, missing: 6 });
+    expect(dwarf.carriedItem).toBeNull();
+    expect(dwarf.carriedCount).toBe(0);
+  });
+
+  it('DWF-13: Deposit happy path — counts reflect on BOTH sides (AC-2, D5)', () => {
+    // Arrange — dwarf carrying Wood 6, a built house.
+    const service = InventoryService.Instance;
+    const dwarf = spawnDwarf();
+    service.Give(dwarf, ItemIds.Wood, 6);
+    const house = buildTinyHouse();
+
+    // Act
+    const result = service.Deposit(dwarf, house, 6);
+
+    // Assert
+    expect(result).toEqual({ moved: 6 });
+    expect(dwarf.carriedItem).toBeNull();
+    expect(dwarf.carriedCount).toBe(0);
+    expect(service.Count(house, ItemIds.Wood)).toBe(6);
+    expect(service.GetBuildingStock(house)[0]).toEqual({ itemType: ItemIds.Wood, count: 6, status: SlotStatus.Partial });
+  });
+
+  it('DWF-14: Deposit duplication guard — over-request clamps to carried; the building never receives more than the dwarf releases (R1, AC-2)', () => {
+    // Arrange
+    const service = InventoryService.Instance;
+    const dwarf = spawnDwarf();
+    service.Give(dwarf, ItemIds.Wood, 6);
+    const house = buildTinyHouse();
+
+    // Act — request 10 against 6 carried.
+    const result = service.Deposit(dwarf, house, 10);
+
+    // Assert — the building received exactly 6, never more.
+    expect(result).toEqual({ moved: 6 });
+    expect(service.Count(house, ItemIds.Wood)).toBe(6);
+    expect(dwarf.carriedCount).toBe(0);
+    expect(dwarf.carriedItem).toBeNull();
+  });
+
+  it('DWF-15: Deposit no-loss through the seam gate — unbuilt target costs the dwarf nothing (R4, AC-2)', () => {
+    // Arrange — dwarf carrying Wood 4, an UNBUILT TinyHouse (state 0).
+    const service = InventoryService.Instance;
+    const dwarf = spawnDwarf();
+    service.Give(dwarf, ItemIds.Wood, 4);
+    const unbuilt = new TinyHouse(new Vector3(0, 0, 0));
+    expect(unbuilt.state).toBe(0);
+
+    // Act
+    const result = service.Deposit(dwarf, unbuilt, 4);
+
+    // Assert — the state < 4 gate comes from Add, not a dwarf-side copy; the
+    // dwarf keeps everything.
+    expect(result).toEqual({ moved: 0 });
+    expect(dwarf.carriedItem).toBe(ItemIds.Wood);
+    expect(dwarf.carriedCount).toBe(4);
+    expect(service.GetBuildingStock(unbuilt).every(slot => slot.count === 0)).toBe(true);
+  });
+
+  it('DWF-16: Deposit partial room — building capacity clamps the move, dwarf keeps the remainder (AC-2 edge, D5)', () => {
+    // Arrange — a built TinyHouse (2 slots) pre-filled to leave Wood room 4:
+    // slot 0 Wood 60 (partial, 4 room), slot 1 Stone 64 (foreign, full). Wood
+    // can only stack in a Wood slot or an EMPTY slot — the foreign partial
+    // slot gives it nothing, so slot 0's partial room is the whole capacity.
+    const service = InventoryService.Instance;
+    const dwarf = spawnDwarf();
+    service.Give(dwarf, ItemIds.Wood, 6);
+    const house = buildTinyHouse();
+    service.Add(house, ItemIds.Wood, 60);
+    service.Add(house, ItemIds.Stone, 64);
+
+    // Act — carrying 6, depositing 6: the room is 4.
+    const result = service.Deposit(dwarf, house, 6);
+
+    // Assert — no loss on a partial move: the dwarf keeps 2 (kind kept).
+    expect(result).toEqual({ moved: 4 });
+    expect(dwarf.carriedItem).toBe(ItemIds.Wood);
+    expect(dwarf.carriedCount).toBe(2);
+    expect(service.Count(house, ItemIds.Wood)).toBe(64);
+    expect(service.Count(house, ItemIds.Stone)).toBe(64);
+    expect(service.GetBuildingStock(house)[0]).toEqual({ itemType: ItemIds.Wood, count: 64, status: SlotStatus.Full });
+  });
+
+  it('DWF-17: Withdraw happy path — counts reflect on both sides (AC-3, D6)', () => {
+    // Arrange — built house stocked Wood 9, empty dwarf.
+    const service = InventoryService.Instance;
+    const dwarf = spawnDwarf();
+    const house = buildTinyHouse();
+    service.Add(house, ItemIds.Wood, 9);
+
+    // Act
+    const result = service.Withdraw(dwarf, house, ItemIds.Wood, 5);
+
+    // Assert
+    expect(result).toEqual({ moved: 5 });
+    expect(dwarf.carriedItem).toBe(ItemIds.Wood);
+    expect(dwarf.carriedCount).toBe(5);
+    expect(service.Count(house, ItemIds.Wood)).toBe(4);
+  });
+
+  it('DWF-18: Withdraw capacity clamp — a nearly-full dwarf takes only the remaining room (R1, AC-3)', () => {
+    // Arrange — dwarf at 4 of 6; house stocked 9.
+    const service = InventoryService.Instance;
+    const dwarf = spawnDwarf();
+    service.Give(dwarf, ItemIds.Wood, 4);
+    const house = buildTinyHouse();
+    service.Add(house, ItemIds.Wood, 9);
+
+    // Act — request 5: capacity 2 wins over stock 9.
+    const result = service.Withdraw(dwarf, house, ItemIds.Wood, 5);
+
+    // Assert — the dwarf ends AT the limit, never above it.
+    expect(result).toEqual({ moved: 2 });
+    expect(dwarf.carriedCount).toBe(DWARF_CARRY_LIMIT);
+    expect(service.Count(house, ItemIds.Wood)).toBe(7);
+  });
+
+  it('DWF-19: Withdraw stock clamp — over-request clamps to the available stock (AC-3)', () => {
+    // Arrange — built house holding only Wood 3.
+    const service = InventoryService.Instance;
+    const dwarf = spawnDwarf();
+    const house = buildTinyHouse();
+    service.Add(house, ItemIds.Wood, 3);
+
+    // Act
+    const result = service.Withdraw(dwarf, house, ItemIds.Wood, 5);
+
+    // Assert
+    expect(result).toEqual({ moved: 3 });
+    expect(dwarf.carriedCount).toBe(3);
+    expect(service.Count(house, ItemIds.Wood)).toBe(0);
+  });
+
+  it('DWF-20: Withdraw kind rule — a different kind while carrying moves nothing (AC-1/AC-3, R3)', () => {
+    // Arrange
+    const service = InventoryService.Instance;
+    const dwarf = spawnDwarf();
+    service.Give(dwarf, ItemIds.Wood, 2);
+    const house = buildTinyHouse();
+    service.Add(house, ItemIds.Stone, 8);
+
+    // Act
+    const result = service.Withdraw(dwarf, house, ItemIds.Stone, 3);
+
+    // Assert — both sides unchanged.
+    expect(result).toEqual({ moved: 0 });
+    expect(dwarf.carriedItem).toBe(ItemIds.Wood);
+    expect(dwarf.carriedCount).toBe(2);
+    expect(service.Count(house, ItemIds.Stone)).toBe(8);
+  });
+
+  it('DWF-21: Withdraw from an unbuilt building — empty stock reports all missing, moves 0 (D6 documented behavior)', () => {
+    // Arrange — unbuilt TinyHouse: no stock was ever accepted.
+    const service = InventoryService.Instance;
+    const dwarf = spawnDwarf();
+    const unbuilt = new TinyHouse(new Vector3(0, 0, 0));
+
+    // Act
+    const result = service.Withdraw(dwarf, unbuilt, ItemIds.Wood, 5);
+
+    // Assert — the Remove seam reports the shortage; the dwarf stays empty.
+    expect(result).toEqual({ moved: 0 });
+    expect(dwarf.carriedItem).toBeNull();
+    expect(dwarf.carriedCount).toBe(0);
+  });
+
+  it('DWF-22: qty <= 0 no-ops — Deposit and Withdraw with 0 and negative move nothing (AC-1/AC-3)', () => {
+    // Arrange — a built house with stock and a carrying dwarf.
+    const service = InventoryService.Instance;
+    const dwarf = spawnDwarf();
+    service.Give(dwarf, ItemIds.Wood, 3);
+    const house = buildTinyHouse();
+    service.Add(house, ItemIds.Stone, 5);
+
+    // Act + Assert
+    expect(service.Deposit(dwarf, house, 0)).toEqual({ moved: 0 });
+    expect(service.Deposit(dwarf, house, -4)).toEqual({ moved: 0 });
+    expect(service.Withdraw(dwarf, house, ItemIds.Stone, 0)).toEqual({ moved: 0 });
+    expect(service.Withdraw(dwarf, house, ItemIds.Stone, -2)).toEqual({ moved: 0 });
+    expect(dwarf.carriedItem).toBe(ItemIds.Wood);
+    expect(dwarf.carriedCount).toBe(3);
+    expect(service.Count(house, ItemIds.Stone)).toBe(5);
+    expect(service.Count(house, ItemIds.Wood)).toBe(0);
+  });
+
+  it('DWF-23: Deposit while carrying nothing — { moved: 0 } (early return)', () => {
+    // Arrange
+    const service = InventoryService.Instance;
+    const dwarf = spawnDwarf();
+    const house = buildTinyHouse();
+
+    // Act + Assert
+    expect(service.Deposit(dwarf, house, 5)).toEqual({ moved: 0 });
+    expect(dwarf.carriedItem).toBeNull();
+    expect(dwarf.carriedCount).toBe(0);
+    expect(service.Count(house, ItemIds.Wood)).toBe(0);
+  });
+
+  it('DWF-24: never-throws sweep — every op against empty/full/unbuilt/wrong-kind/qty-0 combinations (AC-1/AC-3)', () => {
+    // Arrange — the op × state sweep from the risk register.
+    const service = InventoryService.Instance;
+    const built = buildTinyHouse();
+    const unbuilt = new TinyHouse(new Vector3(5, 5, 0));
+    const kinds = [ItemIds.Wood, ItemIds.Stone, ItemIds.Food];
+    const qtys = [0, 1, 5, 7, 12];
+
+    // Act + Assert — no combination may throw; every result is the plain
+    // report shape.
+    for (const building of [built, unbuilt]) {
+      for (const kind of kinds) {
+        for (const qty of qtys) {
+          const emptyDwarf = spawnDwarf();
+          expect(() => service.Give(emptyDwarf, kind, qty)).not.toThrow();
+          expect(() => service.Take(emptyDwarf, kind, qty)).not.toThrow();
+          expect(() => service.Deposit(emptyDwarf, building, qty)).not.toThrow();
+          expect(() => service.Withdraw(emptyDwarf, building, kind, qty)).not.toThrow();
+
+          const fullDwarf = spawnDwarf();
+          service.Give(fullDwarf, ItemIds.Wood, DWARF_CARRY_LIMIT);
+          expect(() => service.Give(fullDwarf, kind, qty)).not.toThrow();
+          expect(() => service.Withdraw(fullDwarf, building, kind, qty)).not.toThrow();
+          expect(() => service.Deposit(fullDwarf, building, qty)).not.toThrow();
+          expect(fullDwarf.carriedCount).toBeLessThanOrEqual(DWARF_CARRY_LIMIT);
+          expect((fullDwarf.carriedCount === 0) === (fullDwarf.carriedItem === null)).toBe(true);
+        }
+      }
+    }
+  });
+});
+
+// CAV-019 REG-05: barrel wiring — the dwarfs barrel re-exports the pure
+// carried-goods contract (public API for InventoryService and future CAV-023
+// hauling jobs); CarriedBadge stays render-internal (architecture D8/D9).
+describe('dwarfs barrel (CAV-019 REG-05)', () => {
+  it('REG-05: DWARF_CARRY_LIMIT/GiveCarried/TakeCarried resolve from the barrel; CarriedBadge is NOT exported (D8/D9)', () => {
+    // Arrange
+    const barrel = require('_dwarfs/index');
+
+    // Act + Assert
+    expect(barrel.DWARF_CARRY_LIMIT).toBe(6);
+    expect(typeof barrel.GiveCarried).toBe('function');
+    expect(typeof barrel.TakeCarried).toBe('function');
+    expect(barrel.CarriedBadge).toBeUndefined();
   });
 });

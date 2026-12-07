@@ -1,5 +1,8 @@
 import { IBuilding, GetSlotStatus, SlotView, GetStartingGoods, ValidateStartingGoods } from '_buildings/index';
 import { ItemIds } from '_utilities/Enums';
+import { IDwarf } from '_dwarfs/index';
+import { AddResult, RemoveResult, TransferResult } from '_buildings/inventory/IInventory';
+import { GiveCarried, TakeCarried, DWARF_CARRY_LIMIT } from '_dwarfs/CarriedGoods';
 
 // CAV-022 (architecture D1/D5/D7/D9): inventory controller. Repurposed from
 // the dead JobService duplicate (zero callers, verified) — the stale job-queue
@@ -110,6 +113,58 @@ class InventoryService {
         throw new Error(`StartingGoods for ${building.name}: Add rejected ${result.rejected} of ${entry.count} ${ItemIds[entry.itemType]} — check the built-state gate and slot capacity`);
       }
     }
+  }
+
+  // CAV-019 (architecture D2/D3): grants items to a dwarf. Pure rules in
+  // GiveCarried reject a second kind and overflow past DWARF_CARRY_LIMIT —
+  // accepted vs rejected is reported, nothing ever throws.
+  Give(dwarf: IDwarf, item: ItemIds, qty: number): AddResult {
+    return GiveCarried(dwarf, item, qty);
+  }
+
+  // CAV-019 (architecture D2/D3): releases items from a dwarf — clamped to
+  // what is carried; the shortage is reported as missing, never thrown.
+  Take(dwarf: IDwarf, item: ItemIds, qty: number): RemoveResult {
+    return TakeCarried(dwarf, item, qty);
+  }
+
+  // CAV-019 (architecture D5): dwarf → building. Clamp-to-carried FIRST (the
+  // duplication guard: the building can never receive more than the dwarf
+  // releases), then Add through the built-state gate and slot/64 rules — the
+  // existing seam, never duplicated here — then take back exactly what the
+  // building accepted (no loss on a partial move).
+  Deposit(dwarf: IDwarf, building: IBuilding, qty: number): TransferResult {
+    if (dwarf.carriedItem === null || qty <= 0) {
+      return { moved: 0 };
+    }
+
+    const requested = Math.min(qty, dwarf.carriedCount);
+    const result = this.Add(building, dwarf.carriedItem, requested);
+    const moved = result.accepted;
+    this.Take(dwarf, dwarf.carriedItem, moved);
+    return { moved };
+  }
+
+  // CAV-019 (architecture D6): building → dwarf. The kind rule first (a
+  // different kind while carrying moves nothing), then the capacity clamp
+  // min(DWARF_CARRY_LIMIT − carriedCount, qty) — over-withdrawal is clamped
+  // and reported, never throws — then Remove from the building and give the
+  // dwarf exactly what the building provided.
+  Withdraw(dwarf: IDwarf, building: IBuilding, item: ItemIds, qty: number): TransferResult {
+    if (dwarf.carriedItem !== null && dwarf.carriedItem !== item) {
+      return { moved: 0 };
+    }
+
+    const capacity = DWARF_CARRY_LIMIT - dwarf.carriedCount;
+    const requested = Math.min(qty, capacity);
+    if (requested <= 0) {
+      return { moved: 0 };
+    }
+
+    const result = this.Remove(building, item, requested);
+    const moved = result.removed;
+    this.Give(dwarf, item, moved);
+    return { moved };
   }
 
   Destroy() {

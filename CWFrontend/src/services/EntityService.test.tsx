@@ -280,6 +280,26 @@ describe('EntityService (CAV-002)', () => {
       expect(service.TryAddBuilding(nearbyHouse)).toBe(true);
     });
 
+    // Mine-radius sweep continuation (unrelated to CAV-019's dwarf carrying;
+    // a gate-only line): non-mine buildings in the registry are skipped by
+    // CanPlaceMine — a mine may be placed right next to a house. Guards the
+    // 2-cell mine rule against ever extending to non-mine neighbors, which
+    // is exactly what the CanPlaceMine some() callback's early return means.
+    it('CanPlaceMine skips non-mine buildings entirely — a mine next to a house is allowed', () => {
+      // Arrange — a house occupies the cell right next to the mine spot.
+      const house = new TinyHouse(new Vector3(10, 10, 0));
+      service.TryAddBuilding(house);
+      const mine = new CoalMine(new Vector3(11, 10, 0));
+
+      // Act — the house is within 1 cell (< 2-cell mine radius), but it is
+      // not a mine: the restriction does not see it.
+      const canPlace = service.TryAddBuilding(mine);
+
+      // Assert
+      expect(canPlace).toBe(true);
+      expect(service.buildings).toContain(mine);
+    });
+
     it('AddBuilding keeps houses out of the houses registry only when they are not residences', () => {
       // Arrange
       const house = new MainHouse(new Vector3(10, 10, 0));

@@ -54,7 +54,15 @@ module.exports = {
     // pool (the story's single pool addition — test design §6). Apply logic
     // lives in the already-gated InventoryService; the WorldRuntime hook line
     // stays allow-listed.
-    'src/entities/buildings/inventory/StartingGoods.tsx',
+            'src/entities/buildings/inventory/StartingGoods.tsx',
+    // Gated files (CAV-019, dwarf carrying): the pure rules module, the
+    // interface, the base entity (constructor init + Tick badge decision
+    // logic), and the dwarfs barrel (0/0 counters — the re-export test + tsc
+    // gate it; same family rule as the buildings barrel, test design §6).
+    'src/entities/dwarfs/CarriedGoods.tsx',
+    'src/entities/dwarfs/IDwarf.tsx',
+    'src/entities/dwarfs/Dwarf.tsx',
+    'src/entities/dwarfs/index.ts',
     // Test-strategy allow-list: excluded from the gate entirely.
     '!src/services/TextureService.tsx',
     '!src/entities/Cave.tsx',
@@ -64,6 +72,11 @@ module.exports = {
     // join the allow-list in the same PR).
     '!src/WorldRuntime.tsx',
     '!src/services/ScaffoldService.tsx',
+    // CAV-019 (architecture D8/D9): in-scene badge mesh/canvas assembly — a
+    // Three.js/CanvasTexture wrapper, logic-free by construction; the badge
+    // decision logic (visibility, dirty-check) lives in the coverage-gated
+    // Dwarf.Tick. Same allow-list family rule as TextureService.
+    '!src/entities/dwarfs/CarriedBadge.tsx',
     '!src/**/*.d.ts',
   ],
   coverageThreshold: {
