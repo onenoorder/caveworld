@@ -54,7 +54,7 @@ module.exports = {
     // pool (the story's single pool addition — test design §6). Apply logic
     // lives in the already-gated InventoryService; the WorldRuntime hook line
     // stays allow-listed.
-            'src/entities/buildings/inventory/StartingGoods.tsx',
+    'src/entities/buildings/inventory/StartingGoods.tsx',
     // Gated files (CAV-019, dwarf carrying): the pure rules module, the
     // interface, the base entity (constructor init + Tick badge decision
     // logic), and the dwarfs barrel (0/0 counters — the re-export test + tsc
@@ -63,6 +63,17 @@ module.exports = {
     'src/entities/dwarfs/IDwarf.tsx',
     'src/entities/dwarfs/Dwarf.tsx',
     'src/entities/dwarfs/index.ts',
+    // Gated files (CAV-018, storage houses): the 5 storages files this story
+    // touches (storageLimit removal ripple) join the pool (ratchet rule —
+    // test design §6). Storage.tsx carries real code (worker methods,
+    // GetLimit, CreateMaterial via the texture boundary double); IStorage.tsx
+    // is a zero-counter interface (compile-time gate); the three subclass
+    // files are ctor-only. storages/index.ts is untouched and stays out.
+    'src/entities/buildings/storages/Storage.tsx',
+    'src/entities/buildings/storages/IStorage.tsx',
+    'src/entities/buildings/storages/SmallStorageHouse.tsx',
+    'src/entities/buildings/storages/MediumStorageHouse.tsx',
+    'src/entities/buildings/storages/BigStorageHouse.tsx',
     // Test-strategy allow-list: excluded from the gate entirely.
     '!src/services/TextureService.tsx',
     '!src/entities/Cave.tsx',
