@@ -42,7 +42,7 @@ export function expectHighlighted(entity: unknown): void {
   cy.window().should((win: any) => {
     const color = (entity as any).object.material.color;
     expect(color.getHex(), 'entity is quarry-blue highlighted').to.eq(0x3a6a8a);
-    expect(win.__cw.world.selectedEntity, 'world tracks the hovered entity').to.eq(entity);
+    expect(win.__cw.world.hoveredEntity, 'world tracks the hovered entity').to.eq(entity);
   });
 }
 
@@ -50,7 +50,7 @@ export function expectReverted(entity: unknown, originalColor: number): void {
   cy.window().should((win: any) => {
     const color = (entity as any).object.material.color;
     expect(color.getHex(), 'entity reverted to its original color').to.eq(originalColor);
-    expect(win.__cw.world.selectedEntity, 'world no longer tracks an entity').to.be.null;
+    expect(win.__cw.world.hoveredEntity, 'world no longer tracks an entity').to.be.null;
   });
 }
 

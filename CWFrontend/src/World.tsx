@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Vector3 } from 'three';
 import { IEntity, Stair } from '_entities/index';
 import WorldRuntime from './WorldRuntime';
-import { TextureService, EntityService, SpawnService, MapService, PlacementService, InteractiontService } from '_services/index';
+import { TextureService, EntityService, SpawnService, MapService, PlacementService, InteractionService } from '_services/index';
 import { RedDwarf } from '_dwarfs/index';
 import { UserInput } from '_controls/index';
 
@@ -18,8 +18,11 @@ class World {
   clock: THREE.Clock;
   userInput: UserInput;
   spawnService: SpawnService;
-  selectedEntity: IEntity | null;
-  selectedEntityOriginalColor: THREE.Color | null;
+    // CAV-021 (architecture D8): renamed from selectedEntity — the *hover*
+  // target, deliberately distinct from InteractionService.selectedEntity
+  // (sticky selection). Hover tint stays in World (render-loop concern).
+  hoveredEntity: IEntity | null;
+  hoveredEntityOriginalColor: THREE.Color | null;
 
   constructor(container: any) {
     this.container = container;
@@ -36,8 +39,8 @@ class World {
 
     this.clock = new THREE.Clock();
 
-    this.selectedEntity = null;
-    this.selectedEntityOriginalColor = null;
+        this.hoveredEntity = null;
+    this.hoveredEntityOriginalColor = null;
 
     this.userInput = new UserInput(this.container, this.camera, this.renderer);
 
@@ -55,7 +58,7 @@ class World {
     (window as any).__cw = {
       world: this,
       container: this.container,
-      services: { EntityService, MapService, PlacementService },
+      services: { EntityService, MapService, PlacementService, InteractionService },
       helpers: {
         // Projected screen (client) position of a grid cell centre, resolved
         // through the live camera — Cypress hovers with document coordinates.
@@ -91,7 +94,7 @@ class World {
     this.clock.stop();
 
     TextureService.Instance.Destroy();
-    InteractiontService.Instance.Destroy();
+    InteractionService.Instance.Destroy();
     MapService.Instance.Destroy();
     EntityService.Instance.Destroy();
     PlacementService.Instance.Destroy();
@@ -128,23 +131,23 @@ class World {
 
     const entity = EntityService.Instance.GetEntityAtPosition(this.userInput.selectedCell);
 
-    if (entity === this.selectedEntity)
+        if (entity === this.hoveredEntity)
       return;
 
     this.clearHover();
 
     if (entity) {
-      this.selectedEntityOriginalColor = this.getMaterial(entity).color.clone();
+      this.hoveredEntityOriginalColor = this.getMaterial(entity).color.clone();
       this.getMaterial(entity).color.setHex(HIGHLIGHT_COLOR);
-      this.selectedEntity = entity;
+      this.hoveredEntity = entity;
     }
   }
 
-  clearHover() {
-    if (this.selectedEntity) {
-      this.getMaterial(this.selectedEntity).color.copy(this.selectedEntityOriginalColor as THREE.Color);
-      this.selectedEntityOriginalColor = null;
-      this.selectedEntity = null;
+    clearHover() {
+    if (this.hoveredEntity) {
+      this.getMaterial(this.hoveredEntity).color.copy(this.hoveredEntityOriginalColor as THREE.Color);
+      this.hoveredEntityOriginalColor = null;
+      this.hoveredEntity = null;
     }
   }
 

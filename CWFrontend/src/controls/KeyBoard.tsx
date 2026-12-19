@@ -1,4 +1,5 @@
 import { Vector3 } from 'three';
+import { InteractionService } from '_services/index';
 
 class KeyBoard {
     moveUp: boolean = false;
@@ -36,7 +37,7 @@ class KeyBoard {
           this.movement.x = -this.cameraSpeed;
       }
     
-      KeyDown(e: any) {
+            KeyDown(e: any) {
         if (e.which === 68 || e.which === 39) // D
           this.moveRight = true;
         else if (e.which === 83 || e.which === 40) // S
@@ -45,7 +46,9 @@ class KeyBoard {
           this.moveLeft = true;
         else if (e.which === 87 || e.which === 38) // W
           this.moveUp = true;
-    
+        else if (e.which === 27) // Esc — CAV-021 (architecture D4)
+          InteractionService.Instance.Deselect();
+
         this.CalculateMovement();
       }
     

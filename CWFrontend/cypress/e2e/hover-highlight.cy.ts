@@ -56,7 +56,7 @@ describe('IT-4: moving the mouse off the canvas clears all highlights', () => {
 // Deterministic rewrite (validate-story 2026-10-31, blocker B1): the previous
 // version seeded a LIVE dwarf (world loop unfrozen) while the boot dwarf still
 // wandered, then misused expectReverted — whose second assertion demands
-// world.selectedEntity === null — for the intermediate building state. Both
+// world.hoveredEntity === null — for the intermediate building state. Both
 // assertions were races on dwarf wander: when the dwarf lingered on its cell
 // the null check failed; when it wandered off, entityAt returned null and
 // expectHighlighted dereferenced it. Neither outcome reflects a product
@@ -95,7 +95,7 @@ describe('IT-5: moving from a building to a dwarf switches the highlight cleanly
     // Assert: the house is highlighted while hovered.
     cy.window().should((win: any) => {
       expect((win.__cw.world.runtime.mainHouse.object.material as any).color.getHex()).to.eq(0x3a6a8a);
-      expect(win.__cw.world.selectedEntity).to.eq(win.__cw.world.runtime.mainHouse);
+      expect(win.__cw.world.hoveredEntity).to.eq(win.__cw.world.runtime.mainHouse);
     });
 
     // Act: move directly to the dwarf cell (staying on the container — no
@@ -109,7 +109,7 @@ describe('IT-5: moving from a building to a dwarf switches the highlight cleanly
       expect(dwarf, 'seeded dwarf present').to.not.be.null;
       expect((win.__cw.world.runtime.mainHouse.object.material as any).color.getHex(), 'house reverted').to.eq(HOUSE_BASE_COLOR);
       expect((dwarf.object.material as any).color.getHex(), 'dwarf is quarry-blue').to.eq(0x3a6a8a);
-      expect(win.__cw.world.selectedEntity, 'dwarf wins the cell after the switch').to.eq(dwarf);
+      expect(win.__cw.world.hoveredEntity, 'dwarf wins the cell after the switch').to.eq(dwarf);
     });
   });
 });
@@ -133,7 +133,7 @@ describe('IT-6: placement keeps working while hover highlighting is active', () 
     // Assert: placement pipeline was invoked; hover state intact.
     cy.window().should((win: any) => {
       expect(win.__cw.services.PlacementService.Instance.PlaceBuilding).to.have.been.called;
-      expect(win.__cw.world.selectedEntity).to.eq(win.__cw.services.EntityService.Instance.GetEntityAtPosition({ x: HOUSE_X, y: HOUSE_Y, z: 0 }));
+      expect(win.__cw.world.hoveredEntity).to.eq(win.__cw.services.EntityService.Instance.GetEntityAtPosition({ x: HOUSE_X, y: HOUSE_Y, z: 0 }));
     });
   });
 });

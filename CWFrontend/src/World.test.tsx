@@ -1,7 +1,7 @@
 import { Mesh, MeshBasicMaterial, PerspectiveCamera, Vector3 } from 'three';
 import World from './World';
 import WorldRuntime from './WorldRuntime';
-import { EntityService, InteractiontService, JobService, MapService, PlacementService, TextureService } from '_services/index';
+import { EntityService, InteractionService, JobService, MapService, PlacementService, TextureService } from '_services/index';
 import { IEntity } from '_entities/index';
 import { MainHouse } from '_houses/index';
 
@@ -53,7 +53,7 @@ function setupWorldServices(): { sceneAdds: any[]; sceneRemoves: any[]; mapFree:
     GetScaffoldTexture: jest.fn(() => ({ dispose: jest.fn() })),
     GetDwarfTexture: jest.fn(() => ({ dispose: jest.fn() })),
   };
-  (InteractiontService as any).Instance = { Destroy: jest.fn() };
+  (InteractionService as any).Instance = { Destroy: jest.fn() };
   (JobService as any).Setup();
   (PlacementService as any).Instance = { Destroy: jest.fn(), SetPosition: jest.fn() };
 
@@ -106,8 +106,8 @@ describe('World (CAV-002)', () => {
       // Assert
       expect(world.renderer).toBe(renderer);
       expect((window as any).__cw.world).toBe(world);
-      expect(world.selectedEntity).toBeNull();
-      expect(world.selectedEntityOriginalColor).toBeNull();
+      expect(world.hoveredEntity).toBeNull();
+      expect(world.hoveredEntityOriginalColor).toBeNull();
       expect(world.camera.position.x).toBe(103);
       expect(world.camera.position.y).toBe(63);
       expect(world.camera.position.z).toBe(10);
@@ -281,7 +281,7 @@ describe('World (CAV-002)', () => {
       const dwarfColor = (dwarf.object.material as MeshBasicMaterial).color.getHex();
       expect(buildingColor).toBe(0xffff00);
       expect(dwarfColor).toBe(HIGHLIGHT_COLOR);
-      expect(world.selectedEntity).toBe(dwarf);
+      expect(world.hoveredEntity).toBe(dwarf);
     });
   });
 
@@ -301,7 +301,7 @@ describe('World (CAV-002)', () => {
 
       // Assert
       expect((entity.object.material as MeshBasicMaterial).color.getHex()).toBe(0xffff00);
-      expect(world.selectedEntity).toBeNull();
+      expect(world.hoveredEntity).toBeNull();
     });
 
     it('reverts the highlight when the mouse leaves the canvas', () => {
@@ -319,7 +319,7 @@ describe('World (CAV-002)', () => {
 
       // Assert
       expect((entity.object.material as MeshBasicMaterial).color.getHex()).toBe(0xffffff);
-      expect(world.selectedEntity).toBeNull();
+      expect(world.hoveredEntity).toBeNull();
     });
   });
 
@@ -359,7 +359,7 @@ describe('World (CAV-002)', () => {
       expect(mapTick).toHaveBeenCalled();
       // Hover outcome flows through the real updateHover: entity is highlighted.
       expect((entity.object.material as MeshBasicMaterial).color.getHex()).toBe(HIGHLIGHT_COLOR);
-      expect(world.selectedEntity).toBe(entity);
+      expect(world.hoveredEntity).toBe(entity);
     });
 
     it('does not modify entity positions', () => {
@@ -393,7 +393,7 @@ describe('World (CAV-002)', () => {
 
       // Assert
       expect((entity.object.material as MeshBasicMaterial).color.getHex()).toBe(HIGHLIGHT_COLOR);
-      expect(world.selectedEntity).toBe(entity);
+      expect(world.hoveredEntity).toBe(entity);
     });
   });
 });

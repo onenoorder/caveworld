@@ -147,6 +147,12 @@ class PlacementService {
     }
   }
 
+  // CAV-021 (architecture D3): intent query for Mouse.Click's routing —
+  // placement wins while a building or job is armed, selection never fires.
+  IsArmed(): boolean {
+    return this.placementPreview.buildingId > 0 || this.placementPreview.jobId > 0;
+  }
+
   IsMineBuilding(buildingId: BuildingIds): boolean {
     return buildingId >= BuildingIds.CoalMine && buildingId <= BuildingIds.MithrilMine;
   }
