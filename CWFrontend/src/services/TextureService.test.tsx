@@ -1,4 +1,5 @@
 import { TextureService } from '_services/index';
+import { Texture, TextureLoader } from 'three';
 
 // CAV-004 T1 (test design 0f67245b): texture naming — the optional
 // stateCount generalization must preserve the existing 4-state contract
@@ -179,5 +180,54 @@ describe('mine texture naming', () => {
       'construction/mines/Mine4',
       'construction/mines/Mine5',
     ]);
+  });
+});
+
+describe('texture preload progress', () => {
+  let requests: Array<{ url: string; succeed: () => void; fail: (error: Error) => void }>;
+  let loaderSpy: jest.SpyInstance;
+
+  beforeEach(() => {
+    requests = [];
+    loaderSpy = jest.spyOn(TextureLoader.prototype, 'load').mockImplementation((url, onLoad, _onProgress, onError) => {
+      requests.push({
+        url,
+        succeed: () => onLoad?.(new Texture()),
+        fail: error => onError?.(new ErrorEvent('error', { message: error.message })),
+      });
+      return new Texture();
+    });
+    TextureService.Setup();
+  });
+
+  afterEach(() => {
+    TextureService.Instance.Destroy();
+    loaderSpy.mockRestore();
+  });
+
+  it('counts unique successful loads and exposes failures until retry succeeds', async () => {
+    const service = TextureService.Instance;
+    const load = service.PreloadTextures(['first', 'first', 'second']);
+
+    expect(requests.map(request => request.url)).toEqual([
+      'textures/first.png',
+      'textures/second.png',
+    ]);
+    expect(service.GetLoadProgress()).toMatchObject({ loaded: 0, total: 2, failures: [] });
+
+    requests[0].succeed();
+    requests[1].fail(new Error('404'));
+    await expect(load).rejects.toThrow('second');
+    expect(service.GetLoadProgress()).toMatchObject({
+      loaded: 1,
+      total: 2,
+      failures: [{ name: 'second', message: 'textures/second.png: 404' }],
+    });
+
+    const retry = service.RetryFailedTextures();
+    expect(requests).toHaveLength(3);
+    requests[2].succeed();
+    await expect(retry).resolves.toBeUndefined();
+    expect(service.GetLoadProgress()).toMatchObject({ loaded: 2, total: 2, failures: [] });
   });
 });

@@ -28,6 +28,51 @@
   color: #61dafb;
 }
 
+.loading-screen {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: #171410;
+  color: #f1e7d2;
+  text-align: center;
+}
+
+.loading-screen__panel {
+  width: min(100%, 520px);
+}
+
+.loading-screen__progress {
+  width: 100%;
+  height: 18px;
+  accent-color: #3a6a8a;
+}
+
+.loading-screen__failures {
+  max-height: 240px;
+  overflow: auto;
+  padding-left: 24px;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+
+.loading-screen__error {
+  color: #ffb4a9;
+}
+
+.loading-screen button {
+  margin-top: 12px;
+  padding: 8px 18px;
+  color: #171410;
+  background: #f1e7d2;
+  border: 0;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
 @keyframes App-logo-spin {
   from {
     transform: rotate(0deg);

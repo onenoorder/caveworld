@@ -22,7 +22,7 @@ class WorldRuntime {
     this.renderer = new THREE.WebGLRenderer();
     this.renderer.setSize(container.offsetWidth, container.offsetHeight);
 
-    TextureService.Setup();
+    TextureService.Setup(true);
     JobService.Setup();
     InventoryService.Setup(); // CAV-022 (architecture D8): goods controller, stateless — order-tolerant, precedes all consumers.
     MapService.Setup(this.scene, this.renderer, 135, 240);

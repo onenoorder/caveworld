@@ -20,8 +20,11 @@
     "web-vitals": "^1.1.2"
   },
   "scripts": {
+    "prestart": "node scripts/generate-texture-manifest.js",
     "start": "react-app-rewired --openssl-legacy-provider start",
+    "prebuild": "node scripts/generate-texture-manifest.js",
     "build": "react-app-rewired build",
+    "pretest": "node scripts/generate-texture-manifest.js",
     "test": "react-app-rewired test",
     "eject": "react-scripts eject"
   },

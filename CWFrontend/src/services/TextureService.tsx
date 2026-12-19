@@ -1,5 +1,15 @@
 import { Texture, TextureLoader } from 'three';
-import { DwarfKind } from '_utilities/Enums';
+
+export interface TextureLoadFailure {
+  name: string;
+  message: string;
+}
+
+export interface TextureLoadProgress {
+  loaded: number;
+  total: number;
+  failures: TextureLoadFailure[];
+}
 
 class TextureService {
   textures: Map<string, Texture>;
@@ -45,55 +55,147 @@ class TextureService {
   excavationMaskTexturePrefix: string = 'excavation/ExcavationMask';
   scaffoldTexturePrefix: string = 'construction/Scaffold';
   dwarfsMap: string = 'dwarf/';
-  dwarfsKinds: DwarfKind[] = [DwarfKind.BLUE, DwarfKind.GREEN, DwarfKind.RED];
-  dwarfsAnimations: { name: string, frames: number }[] = [
-    { name: 'Climb', frames: 4 },
-    { name: 'DigDown', frames: 21 },
-    { name: 'DigLeft', frames: 15 },
-    { name: 'DigRight', frames: 15 },
-    { name: 'DigUp', frames: 20 },
-    { name: 'Idle', frames: 5 },
-    { name: 'Turn', frames: 12 },
-    { name: 'WalkLeft', frames: 12 },
-    { name: 'WalkRight', frames: 12 }
-  ];
-
   public static Instance: TextureService;
+  private failures: Map<string, string>;
+  private pendingLoads: Map<string, Promise<void>>;
+  private preloadNames: string[];
+  private progressListeners: Set<(progress: TextureLoadProgress) => void>;
+  private destroyed: boolean;
 
   private constructor() {
     this.textures = new Map<string, Texture>();
     this.loaded = new Map<string, boolean>();
+    this.failures = new Map<string, string>();
+    this.pendingLoads = new Map<string, Promise<void>>();
+    this.preloadNames = [];
+    this.progressListeners = new Set<(progress: TextureLoadProgress) => void>();
+    this.destroyed = false;
   }
 
-  public static Setup() {
+  public static Setup(reuseExisting: boolean = false) {
+    if (TextureService.Instance && reuseExisting && !TextureService.Instance.destroyed)
+      return;
     if (TextureService.Instance)
       TextureService.Instance.Destroy();
 
     TextureService.Instance = new TextureService();
-    TextureService.Instance.PreloadDwarfTextures();
   }
 
-  PreloadDwarfTextures() {
-    this.dwarfsKinds.forEach(kind => {
-      this.dwarfsAnimations.forEach(animation => {
-        for (let frame = 0; frame < animation.frames; frame++) {
-          this.GetDwarfTexture(kind, animation.name, frame);
-        }
-      });
+  PreloadTextures(names: string[]): Promise<void> {
+    this.preloadNames = Array.from(new Set(names));
+    this.notifyProgressListeners();
+
+    return Promise.all(this.preloadNames.map(name => this.loadTexture(name))).then(() => {
+      const failures = this.GetLoadProgress().failures;
+      if (failures.length > 0) {
+        throw new Error(`Failed to load ${failures.length} image(s): ${failures.map(failure => failure.name).join(', ')}`);
+      }
     });
+  }
+
+  RetryFailedTextures(): Promise<void> {
+    this.GetLoadProgress().failures.forEach(({ name }) => {
+      this.textures.get(name)?.dispose();
+      this.textures.delete(name);
+      this.loaded.delete(name);
+      this.failures.delete(name);
+    });
+    return this.PreloadTextures(this.preloadNames);
+  }
+
+  GetLoadProgress(): TextureLoadProgress {
+    const failures = this.preloadNames
+      .filter(name => this.failures.has(name))
+      .map(name => ({ name, message: this.failures.get(name) as string }));
+    return {
+      loaded: this.preloadNames.filter(name => this.loaded.get(name) === true).length,
+      total: this.preloadNames.length,
+      failures,
+    };
+  }
+
+  SubscribeToLoadProgress(listener: (progress: TextureLoadProgress) => void): () => void {
+    this.progressListeners.add(listener);
+    listener(this.GetLoadProgress());
+    return () => this.progressListeners.delete(listener);
+  }
+
+  private notifyProgressListeners() {
+    const progress = this.GetLoadProgress();
+    this.progressListeners.forEach(listener => listener(progress));
+  }
+
+  private loadTexture(name: string): Promise<void> {
+    if (this.loaded.get(name) === true || this.failures.has(name))
+      return Promise.resolve();
+    const pending = this.pendingLoads.get(name);
+    if (pending)
+      return pending;
+
+    const url = this.texturesMap + name + '.png';
+    this.loaded.set(name, false);
+
+    let resolveLoad: () => void = () => {};
+    const loadPromise = new Promise<void>(resolve => {
+      resolveLoad = resolve;
+    });
+    this.pendingLoads.set(name, loadPromise);
+
+    let texture = new Texture();
+    try {
+      texture = new TextureLoader().load(
+        url,
+        () => {
+          if (this.destroyed) {
+            texture.dispose();
+            resolveLoad();
+            return;
+          }
+          this.loaded.set(name, true);
+          this.failures.delete(name);
+          this.pendingLoads.delete(name);
+          this.notifyProgressListeners();
+          resolveLoad();
+        },
+        undefined,
+        error => {
+          if (!this.destroyed) {
+            this.loaded.set(name, false);
+            this.failures.set(name, this.getLoadError(url, error));
+            this.pendingLoads.delete(name);
+            this.notifyProgressListeners();
+          }
+          resolveLoad();
+        }
+      );
+      this.textures.set(name, texture);
+    } catch (error) {
+      this.textures.set(name, texture);
+      this.loaded.set(name, false);
+      this.failures.set(name, this.getLoadError(url, error));
+      this.pendingLoads.delete(name);
+      this.notifyProgressListeners();
+      resolveLoad();
+    }
+
+    return loadPromise;
+  }
+
+  private getLoadError(url: string, error: unknown): string {
+    const detail = error instanceof Error
+      ? error.message
+      : typeof error === 'object' && error !== null && 'message' in error && typeof error.message === 'string'
+        ? error.message
+        : '';
+    return detail ? `${url}: ${detail}` : `Failed to load ${url}`;
   }
 
   GetTexture(name: string): Texture {
     if (this.textures.has(name)) {
       return this.textures.get(name) as Texture;
-    } else {
-      this.loaded.set(name, false);
-      let texture = new TextureLoader().load(this.texturesMap + name + '.png', () => {
-        this.loaded.set(name, true);
-      });
-      this.textures.set(name, texture);
-      return texture;
     }
+    void this.loadTexture(name);
+    return this.textures.get(name) as Texture;
   }
 
   GetBuildingTexture(name: string): Texture {
@@ -194,11 +296,16 @@ class TextureService {
   }
 
   Destroy() {
+    this.destroyed = true;
     this.textures.forEach(texture => {
       texture.dispose();
     });
     this.textures.clear();
     this.loaded.clear();
+    this.failures.clear();
+    this.pendingLoads.clear();
+    this.preloadNames = [];
+    this.progressListeners.clear();
   }
 }
 

@@ -8,7 +8,6 @@ class Cave implements ITickableEntity, IWithTextureService {
   object: THREE.Mesh<THREE.BufferGeometry, THREE.Material | THREE.Material[]>;
   height: number;
   width: number;
-  count: number = 0;
   texture: THREE.Texture;
   textureHeight: number = 783;
   textureWidth: number = 1126;
@@ -216,11 +215,7 @@ class Cave implements ITickableEntity, IWithTextureService {
   }
 
   Tick(delta: number) {
-    this.count += delta;
-
-    if (this.forceUpdate || (this.changed && this.count > 10)) {
-      this.count = 0;
-
+    if (this.forceUpdate || this.changed) {
       if (TextureService.Instance.IsLoaded(this.mapTextureId)) {
         this.changed = false;
 
