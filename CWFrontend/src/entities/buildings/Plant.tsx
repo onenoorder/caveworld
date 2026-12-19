@@ -5,9 +5,10 @@ import { IPlant } from '_buildings/index';
 import { TextureService, EntityService, MapService } from '_services/index';
 
 // CAV-004: growth and seeding timing constants (architecture D4/D6).
-// One nursery frame advances every GROWTH_FRAME_SECONDS; total growing time
-// is (frameCount - 1) * GROWTH_FRAME_SECONDS; seeding opens at 50% of it and
-// rolls at most once per SEED_ROLL_SECONDS, continuing through maturity.
+// One nursery frame advances every GROWTH_FRAME_SECONDS by default; subclasses
+// may scale both growth and seeding clocks. Seeding opens at 50% of total
+// growing time and rolls at most once per SEED_ROLL_SECONDS, continuing through
+// maturity.
 const GROWTH_FRAME_SECONDS = 60;
 const SEED_ROLL_SECONDS = 60;
 
@@ -31,6 +32,8 @@ abstract class Plant extends Building implements IPlant {
   frame: number = 0;
   frameCount: number;
   elapsedSincePlanted: number = 0;
+  growthElapsedSincePlanted: number = 0;
+  protected growthSpeedMultiplier: number = 1;
   nextSeedAt: number;
   seedCellSource: SeedCellSource;
 
@@ -62,6 +65,7 @@ abstract class Plant extends Building implements IPlant {
 
     this.planted = true;
     this.elapsedSincePlanted = 0;
+    this.growthElapsedSincePlanted = 0;
     this.nextSeedAt = this.seedWindow();
     this.object.visible = true;
   }
@@ -79,21 +83,30 @@ abstract class Plant extends Building implements IPlant {
     if (!this.planted)
       return;
 
-    this.elapsedSincePlanted += delta;
+    this.elapsedSincePlanted += delta * this.growthSpeedMultiplier;
+    this.growthElapsedSincePlanted += delta * this.growthSpeedMultiplier;
 
     // Growth: one nursery frame per GROWTH_FRAME_SECONDS, capped at the
     // mature frame (frameCount - 1); texture swaps only on frame change.
     const frame = Math.min(
       this.frameCount - 1,
-      Math.floor(this.elapsedSincePlanted / GROWTH_FRAME_SECONDS));
-    if (frame !== this.frame) {
-      this.frame = frame;
-      (this.object.material as MeshBasicMaterial).map =
-        TextureService.Instance.GetBuildingTextureWithState(
-          this.name, this.frame, this.frameCount - 1);
-    }
+      Math.floor(this.growthElapsedSincePlanted / GROWTH_FRAME_SECONDS));
+    if (frame !== this.frame)
+      this.SetGrowthFrame(frame);
 
     this.TrySeed();
+  }
+
+  protected SetGrowthFrame(frame: number): void {
+    this.frame = frame;
+    (this.object.material as MeshBasicMaterial).map =
+      TextureService.Instance.GetBuildingTextureWithState(
+        this.name, frame, this.frameCount - 1);
+  }
+
+  protected ResetGrowth(): void {
+    this.growthElapsedSincePlanted = 0;
+    this.SetGrowthFrame(0);
   }
 
   private TrySeed(): void {

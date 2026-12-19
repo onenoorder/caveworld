@@ -11,6 +11,7 @@ export interface IJob {
   state: number;
 
   IsFull(): boolean;
+  CanAssign(dwarf: IDwarf): boolean;
   AddDwarf(dwarf: IDwarf): void;
   Tick(delta: number): void;
   Work(dwarf: IDwarf): IGoal | null;

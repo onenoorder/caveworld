@@ -3,7 +3,7 @@ import { Vector3 } from 'three';
 // houses require cycle from the services side first is the established
 // convention (EntityService.test / BuildingFactory.test) — importing the
 // buildings barrel first leaves House extending an unfinished re-export.
-import { EntityService, MapService, TextureService } from '_services/index';
+import { EntityService, JobService, MapService, TextureService } from '_services/index';
 import { Bamboo, Tree } from '_buildings/index';
 import { GROWTH_FRAME_SECONDS, SEED_ROLL_SECONDS } from '_buildings/index';
 
@@ -12,6 +12,7 @@ import { GROWTH_FRAME_SECONDS, SEED_ROLL_SECONDS } from '_buildings/index';
 // and an injectable seed-cell source (test design S6). No timer mocks.
 
 function setupTextureDouble() {
+  JobService.Setup();
   const fakeTexture = { dispose: jest.fn() } as any;
   const calls: { name: string, state: number, stateCount: number }[] = [];
   (TextureService as any).Instance = {
@@ -61,14 +62,14 @@ describe('Plant lifecycle and growth timing (CAV-004 G1–G5)', () => {
     expect(calls.filter(c => c.name === 'Bamboo')).toHaveLength(0);
   });
 
-  it('G2: Plant() makes the mesh visible at frame 0 and starts the clock — 59s stays frame 0, reaching 60s advances to frame 1', () => {
+  it('G2: Plant() makes the mesh visible at frame 0 and starts the clock — bamboo reaches frame 1 after 10 seconds', () => {
     // Arrange
     const plant = makePlant();
     plant.BuildObject();
 
     // Act
     plant.Plant();
-    plant.Tick(59);
+    plant.Tick(9.9);
 
     // Assert
     expect(plant.planted).toBe(true);
@@ -77,9 +78,21 @@ describe('Plant lifecycle and growth timing (CAV-004 G1–G5)', () => {
     expect(plant.IsBuild()).toBe(true);
 
     // Act — cross the boundary with cumulative ticks (floor semantics).
-    plant.Tick(1);
+    plant.Tick(0.1);
 
     // Assert
+    expect(plant.frame).toBe(1);
+  });
+
+  it('keeps non-bamboo plants on the default 60-second growth frame', () => {
+    const plant = new Tree(new Vector3(10, 10, 0));
+    plant.BuildObject();
+    plant.Plant();
+
+    plant.Tick(59);
+    expect(plant.frame).toBe(0);
+
+    plant.Tick(1);
     expect(plant.frame).toBe(1);
   });
 
@@ -104,10 +117,10 @@ describe('Plant lifecycle and growth timing (CAV-004 G1–G5)', () => {
     plant.BuildObject();
     plant.Plant();
 
-    // Act — 10 + 10 + 10: all within frame 0 (< 60s).
-    plant.Tick(10);
-    plant.Tick(10);
-    plant.Tick(10);
+    // Act — 0.1 + 0.1 + 0.1: all within frame 0 (< 10s).
+    plant.Tick(0.1);
+    plant.Tick(0.1);
+    plant.Tick(0.1);
 
     // Assert — only the frame-0 swap (from Plant-time material creation is
     // separate; growth swaps only fire on frame change).
@@ -121,7 +134,7 @@ describe('Plant lifecycle and growth timing (CAV-004 G1–G5)', () => {
     const plant = makePlant();
     plant.BuildObject();
     plant.Plant();
-    plant.Tick(90); // frame 1
+    plant.Tick(15); // frame 1
 
     // Act
     plant.Plant();
@@ -150,15 +163,15 @@ describe('Plant seeding (CAV-004 S1–S6)', () => {
     (MapService as any).Instance = { CanPlace: canPlace } as any;
   });
 
-  it('S1: no seeding roll before the window — elapsed < (N-1)*30 produces zero CanPlace calls and zero seeds', () => {
+  it('S1: no seeding roll before the window — accelerated time remains below the seeding window', () => {
     // Arrange — inject a seed source that would always produce a candidate.
     const source = jest.fn(() => new Vector3(11, 10, 0));
     const plant = makePlant(source);
     plant.BuildObject();
     plant.Plant();
 
-    // Act — N=33 for Bamboo: window at (33-1)*30 = 960s. Stay below it.
-    plant.Tick(959);
+    // Bamboo's 6x seeding clock has not reached the 960s window yet.
+    plant.Tick(159);
 
     // Assert
     expect(plant.frame).toBe(15);
@@ -167,20 +180,20 @@ describe('Plant seeding (CAV-004 S1–S6)', () => {
     expect(enqueueSeed).not.toHaveBeenCalled();
   });
 
-  it('S2: cadence — once inside the window, at most one roll per 60s; the roll due exactly at the cadence tick fires', () => {
+  it('S2: cadence — bamboo seeding rolls every 10 wall-clock seconds after its window', () => {
     // Arrange
     const source = jest.fn(() => null);
     const plant = makePlant(source);
     plant.BuildObject();
     plant.Plant();
 
-    // Act — reach exactly the window (960s for Bamboo): first roll fires.
-    plant.Tick(960);
-    // 59s later: no second roll yet.
-    plant.Tick(59);
+    // Act — reach the accelerated seeding window (160 wall-clock seconds).
+    plant.Tick(160);
+    // 9s later: no second roll yet.
+    plant.Tick(9);
     expect(source).toHaveBeenCalledTimes(1);
 
-    // 1s more (cumulative 1200s): the next roll fires.
+    // 1s more: the next accelerated cadence tick fires.
     plant.Tick(1);
 
     // Assert
@@ -197,12 +210,12 @@ describe('Plant seeding (CAV-004 S1–S6)', () => {
     canPlace.mockReturnValue(false);
 
     // Act — one roll at the window.
-    plant.Tick(960);
+    plant.Tick(160);
     expect(canPlace).toHaveBeenCalledWith(cell, 2, 1);
     expect(enqueueSeed).not.toHaveBeenCalled();
 
-    // 59s later — still no retry.
-    plant.Tick(59);
+    // 9s later — still no retry.
+    plant.Tick(9);
     expect(canPlace).toHaveBeenCalledTimes(1);
 
     // Next cadence tick — the retry happens.
@@ -220,7 +233,7 @@ describe('Plant seeding (CAV-004 S1–S6)', () => {
     canPlace.mockReturnValue(true);
 
     // Act
-    plant.Tick(960);
+    plant.Tick(160);
 
     // Assert
     expect(enqueueSeed).toHaveBeenCalledTimes(1);
@@ -234,10 +247,10 @@ describe('Plant seeding (CAV-004 S1–S6)', () => {
     plant.BuildObject();
     plant.Plant();
 
-    // Act — past maturity (1920s) plus a full extra cadence.
-    plant.Tick(1920 + 61);
+    // Act — past maturity (320s) plus a full extra cadence.
+    plant.Tick(321);
 
-    // Assert — rolls at 960 (window), 1020, 1080, ..., ≥ 1980: several.
+    // Assert — rolls at 160 (window), 170, 180, ..., 320: several.
     expect(source.mock.calls.length).toBeGreaterThanOrEqual(2);
   });
 
@@ -250,7 +263,7 @@ describe('Plant seeding (CAV-004 S1–S6)', () => {
     plant.Plant();
 
     // Act — one roll inside the window.
-    plant.Tick(960);
+    plant.Tick(160);
 
     // Assert — the default source consulted GetSeedCells and CanPlace got
     // one of the candidates (Math.random picked among them).
@@ -261,7 +274,7 @@ describe('Plant seeding (CAV-004 S1–S6)', () => {
     // Act 2 — empty candidate list: default source returns null, no CanPlace.
     getSeedCells.mockReturnValue([]);
     canPlace.mockClear();
-    plant.Tick(60);
+    plant.Tick(10);
 
     // Assert
     expect(canPlace).not.toHaveBeenCalled();

@@ -37,6 +37,10 @@ abstract class Job implements IJob {
     return this.dwarfs.length >= this.dwarfsLimit;
   }
 
+  CanAssign(_dwarf: IDwarf): boolean {
+    return true;
+  }
+
   AddDwarf(dwarf: IDwarf) {
     this.dwarfs.push(dwarf);
   }

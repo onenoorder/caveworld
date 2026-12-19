@@ -35,7 +35,7 @@ export class JobService {
     this.jobs.forEach(job => {
       if (job.IsCompleted()) {
         jobsForRemoval.push(job);
-      } else if (!job.IsFull()) {
+      } else if (!job.IsFull() && job.CanAssign(dwarf)) {
         if (foundJob) {
           if (job.position.distanceTo(dwarf.position) < foundJob.position.distanceTo(dwarf.position)) {
             foundJob = job;
