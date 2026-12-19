@@ -1,64 +1,60 @@
 import { Vector3 } from 'three';
-import { Bamboo } from '_buildings/index';
-import { IDwarf } from '_entities/dwarfs/index';
-import { CompositeGoal, FollowPathGoal } from '_goals/index';
+import type { IDwarf } from '_entities/dwarfs/index';
+import type { BambooField } from '_buildings/BambooField';
 import { MapService } from '_services/index';
+import { CompositeGoal } from './CompositeGoal';
+import { FollowPathGoal } from './FollowPathGoal';
 
-class BambooHarvestGoal extends CompositeGoal {
-  private plant: Bamboo;
-  private target: Vector3;
-  private harvestId: number | null;
+export class BambooHarvestGoal extends CompositeGoal {
+  field: BambooField;
+  sectionId: number;
+  jobId: number;
+  target: Vector3;
+  private harvesting: boolean = false;
 
-  constructor(dwarf: IDwarf, plant: Bamboo) {
+  constructor(dwarf: IDwarf, field: BambooField, sectionId: number, jobId: number) {
     super(dwarf, 'BambooHarvest');
-    this.plant = plant;
-    this.target = plant.position.clone().add(new Vector3(plant.width, 0, 0));
-    this.harvestId = null;
+    this.field = field;
+    this.sectionId = sectionId;
+    this.jobId = jobId;
+    this.target = field.GetHarvestTarget(sectionId);
   }
 
   Activate(): void {
     super.Activate();
-    this.QueuePath();
-  }
 
-  Run(delta: number): Vector3 {
-    const acceleration = super.Run(delta);
-
-    if (this.subGoals.Size() > 0)
-      return acceleration;
-
-    if (this.harvestId !== null) {
-      this.completed = this.plant.IsHarvestComplete(this.harvestId);
-      return acceleration;
-    }
-
-    if (this.plant.fullyGrownTills <= 1) {
-      this.completed = true;
-      return acceleration;
-    }
-
-    if (this.dwarf.position.x !== this.target.x ||
-        this.dwarf.position.y !== this.target.y) {
-      this.QueuePath();
-      return acceleration;
-    }
-
-    this.harvestId = this.plant.TryStartHarvest(this.dwarf);
-    this.completed = false;
-    return acceleration;
-  }
-
-  private QueuePath(): void {
     const from = this.dwarf.position.clone();
     from.x = Math.floor(from.x);
     from.y = Math.floor(from.y);
     from.z = 0;
-
     this.subGoals.Push(new FollowPathGoal(
       this.dwarf,
       MapService.Instance.paths.ShortestUnweightedPath(from, this.target)));
     this.completed = false;
   }
-}
 
-export { BambooHarvestGoal };
+  Run(delta: number): Vector3 {
+    const returnValue = super.Run(delta);
+    if (!this.completed)
+      return returnValue;
+
+    if (this.harvesting) {
+      this.completed = this.field.IsSectionHarvestComplete(this.sectionId);
+    } else if (this.field.IsAbsorbed ||
+               !this.field.IsHarvestJobActive(this.jobId) ||
+               this.field.MatureSectionCount <= 1) {
+      this.completed = true;
+    } else if (this.dwarf.position.x === this.target.x &&
+               this.dwarf.position.y === this.target.y) {
+      this.harvesting = this.field.TryStartHarvest(this.sectionId, this.jobId, this.dwarf);
+      if (!this.harvesting && this.field.IsSectionHarvestComplete(this.sectionId))
+        this.completed = true;
+      else
+        this.completed = false;
+    } else {
+      this.Activate();
+    }
+
+    return returnValue;
+  }
+}

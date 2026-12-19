@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
 import { BuildingFactory } from '_factories/BuildingFactory';
 import { BuildingIds } from '_utilities/Enums';
-import { Bamboo, Tree, GetSlotCount, BUILDING_SLOT_COUNTS } from '_buildings/index';
+import { BambooField, TreeForest, GetSlotCount, BUILDING_SLOT_COUNTS } from '_buildings/index';
 import { TinyHouse } from '_houses/index';
 import {
   CoalMine, CrystalMine, GoldMine, IronMine, MithrilMine
@@ -17,24 +17,24 @@ describe('BuildingFactory plant mapping (CAV-004 F1)', () => {
     const bamboo = BuildingFactory.Build(BuildingIds.Bamboo, new Vector3(5, 5, 0));
 
     // Assert
-    expect(bamboo).toBeInstanceOf(Bamboo);
+    expect(bamboo).toBeInstanceOf(BambooField);
     expect(bamboo.name).toBe('Bamboo');
     expect(bamboo.width).toBe(1);
     expect(bamboo.height).toBe(2);
-    expect((bamboo as Bamboo).frameCount).toBe(33);
+    expect((bamboo as BambooField).frameCount).toBe(33);
     expect(bamboo).not.toBeInstanceOf(TinyHouse);
   });
 
-  it('builds a Tree (1 wide x 3 tall, 16 states) for BuildingIds.Tree — never a TinyHouse', () => {
+  it('builds a TreeForest (1 wide x 3 tall, 16 states) for BuildingIds.Tree — never a TinyHouse', () => {
     // Arrange + Act
     const tree = BuildingFactory.Build(BuildingIds.Tree, new Vector3(5, 5, 0));
 
     // Assert
-    expect(tree).toBeInstanceOf(Tree);
+    expect(tree).toBeInstanceOf(TreeForest);
     expect(tree.name).toBe('Tree');
     expect(tree.width).toBe(1);
     expect(tree.height).toBe(3);
-    expect((tree as Tree).frameCount).toBe(16);
+    expect((tree as TreeForest).frameCount).toBe(16);
     expect(tree).not.toBeInstanceOf(TinyHouse);
   });
 

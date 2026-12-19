@@ -5,7 +5,7 @@ import { Stair } from '_entities/Stair';
 import { MainHouse, TinyHouse } from '_houses/index';
 import { RedDwarf } from '_dwarfs/index';
 import { SmallStorageHouse } from '_buildings/storages/index';
-import { Bamboo, Tree } from '_buildings/index';
+import { BambooField, Tree, TreeForest } from '_buildings/index';
 import { CoalMine, CrystalMine } from '_buildings/mines';
 import { PlantingJob } from '_jobs/index';
 
@@ -517,7 +517,7 @@ describe('EntityService (CAV-002)', () => {
   describe('CAV-004: plant registration, seeding and regression seams (M1, M5, M6)', () => {
     it('AddBuilding(plant) registers a PlantingJob and displays its flag construction', () => {
       // Arrange
-      const plant = new Bamboo(new Vector3(10, 10, 0));
+      const plant = new BambooField(new Vector3(10, 10, 0));
 
       // Act
       service.AddBuilding(plant);
@@ -532,7 +532,7 @@ describe('EntityService (CAV-002)', () => {
 
     it('keeps the plant flag until the planting task completes, then removes it', () => {
       // Arrange
-      service.AddBuilding(new Bamboo(new Vector3(10, 10, 0)));
+      service.AddBuilding(new BambooField(new Vector3(10, 10, 0)));
       const construction = service.constructions[0];
       const job = JobService.Instance.jobs[0] as PlantingJob;
       const goal = job.Work({ position: new Vector3(0, 0, 0) } as any)!;
@@ -573,12 +573,13 @@ describe('EntityService (CAV-002)', () => {
       expect(JobService.Instance.jobs.some(j => !(j instanceof PlantingJob))).toBe(true);
     });
 
-    it('M5: EnqueueSeed defers registration to after the buildings iteration in Tick — no mid-iteration mutation', () => {
-      // Arrange — one building whose Tick observes the registry mid-iteration.
+    it('M5: a deferred bamboo seed adds a section to its existing field', () => {
+      // Arrange — one building observes the registry before the seed flush.
       const observer = new MainHouse(new Vector3(10, 10, 0));
       const sizesSeen: number[] = [];
-      const parent = new Bamboo(new Vector3(30, 10, 0));
+      const parent = new BambooField(new Vector3(30, 10, 0));
       const cell = new Vector3(31, 10, 0);
+      service.AddBuilding(parent);
       service.buildings.push(observer);
       jest.spyOn(observer, 'Tick').mockImplementation(() => {
         sizesSeen.push(service.buildings.length);
@@ -587,19 +588,17 @@ describe('EntityService (CAV-002)', () => {
 
       // Act — enqueue while "inside" the iteration (before Tick's flush).
       service.EnqueueSeed(parent, cell);
-      expect(service.buildings).toHaveLength(1);
+      expect(service.buildings).toHaveLength(2);
       service.Tick(0.016);
 
-      // Assert — the observer ran before the seed landed; the flush
-      // registered the OFFSPRING (not the parent) exactly once, with map
-      // build + scene add, and no second job was created for it.
-      expect(sizesSeen).toEqual([1]);
+      // Assert — the field count did not change during the building loop;
+      // after the flush the section is owned by the same sole field entity.
+      expect(sizesSeen).toEqual([2]);
       expect(service.buildings).toHaveLength(2);
-      const offspring = service.buildings[1];
-      expect(offspring).not.toBe(parent);
-      expect(offspring).toBeInstanceOf(Bamboo);
-      expect((offspring as Bamboo).planted).toBe(true);
-      expect(service.scene.add).toHaveBeenCalledWith(offspring.object);
+      expect(service.buildings[0]).toBe(parent);
+      expect(parent.sections).toHaveLength(2);
+      expect(parent.sections[1].position).toEqual(cell);
+      expect(parent.sections[1].planted).toBe(true);
       expect((MapService as any).Instance.Build).toHaveBeenCalledWith(cell, 2, 1);
       expect(JobService.Instance.jobs.filter(j => j instanceof PlantingJob)).toHaveLength(0);
     });
@@ -618,6 +617,95 @@ describe('EntityService (CAV-002)', () => {
       expect(service.buildings).toHaveLength(0);
       expect(service.scene.add).not.toHaveBeenCalled();
       expect((MapService as any).Instance.Build).not.toHaveBeenCalled();
+    });
+
+    it('merges connected fields into the left-hand field and reconciles planting jobs', () => {
+      const left = new BambooField(new Vector3(30, 10, 0));
+      const right = new BambooField(new Vector3(32, 10, 0));
+      const transferredSection = right.sections[0];
+      transferredSection.frame = 17;
+      transferredSection.growthElapsed = 1020;
+      service.AddBuilding(left);
+      service.AddBuilding(right);
+      (MapService as any).Instance.CanPlace = jest.fn(() => true);
+
+      expect(service.RegisterSeed(left, new Vector3(31, 10, 0))).toBe(true);
+
+      expect(service.buildings.filter(building => building instanceof BambooField)).toEqual([left]);
+      expect(left.sections).toHaveLength(3);
+      expect(left.sections).toContain(transferredSection);
+      expect(transferredSection.frame).toBe(17);
+      expect(transferredSection.growthElapsed).toBe(1020);
+      expect(right.IsAbsorbed).toBe(true);
+      expect(JobService.Instance.jobs.filter(job => job instanceof PlantingJob)).toHaveLength(0);
+      expect(service.constructions).toHaveLength(0);
+      expect(service.scene.remove).toHaveBeenCalledWith(right.object);
+    });
+
+    it('uses section footprints rather than the field bounding box for entity lookup', () => {
+      const field = new BambooField(new Vector3(10, 10, 0));
+      field.AddSeededSection(new Vector3(10, 12, 0));
+      field.AddSeededSection(new Vector3(11, 12, 0));
+      service.AddBuilding(field);
+
+      expect(service.GetEntityAtPosition(new Vector3(10, 10, 0))).toBe(field);
+      expect(service.GetEntityAtPosition(new Vector3(11, 10, 0))).toBeNull();
+      expect(service.GetEntityAtPosition(new Vector3(11, 13, 0))).toBe(field);
+    });
+
+    it('keeps individual tree sections selectable without selecting gaps in the forest bounds', () => {
+      const forest = new TreeForest(new Vector3(10, 10, 0));
+      forest.AddSeededSection(new Vector3(11, 10, 0));
+      forest.AddSeededSection(new Vector3(11, 13, 0));
+      service.AddBuilding(forest);
+
+      expect(service.GetEntityAtPosition(new Vector3(10, 10, 0))).toBe(forest);
+      expect(service.GetEntityAtPosition(new Vector3(11, 15, 0))).toBe(forest);
+      expect(service.GetEntityAtPosition(new Vector3(10, 13, 0))).toBeNull();
+
+      const harvestedPosition = forest.sections[0].position.clone();
+      expect(service.RemoveTreeSection(forest, forest.sections[0].id)).toBe(true);
+      expect((MapService as any).Instance.Free)
+        .toHaveBeenCalledWith(harvestedPosition, 3, 1);
+      expect(service.GetEntityAtPosition(new Vector3(10, 10, 0))).toBeNull();
+    });
+
+    it('merges connected tree forests into the left forest and preserves section growth', () => {
+      const left = new TreeForest(new Vector3(30, 10, 0));
+      const right = new TreeForest(new Vector3(31, 10, 0));
+      const transferredSection = right.sections[0];
+      transferredSection.frame = 7;
+      transferredSection.growthElapsedSincePlanted = 420;
+
+      service.AddBuilding(left);
+      service.AddBuilding(right);
+
+      expect(service.buildings.filter(building => building instanceof TreeForest))
+        .toEqual([left]);
+      expect(left.sections).toContain(transferredSection);
+      expect(transferredSection.frame).toBe(7);
+      expect(transferredSection.growthElapsedSincePlanted).toBe(420);
+      expect(right.IsAbsorbed).toBe(true);
+      expect(JobService.Instance.jobs.filter(job => job instanceof PlantingJob))
+        .toHaveLength(1);
+      expect((JobService.Instance.jobs[0] as PlantingJob).plant).toBe(left);
+    });
+
+    it('registers a seeded tree as a section of its existing forest', () => {
+      const forest = new TreeForest(new Vector3(30, 10, 0));
+      service.AddBuilding(forest);
+      const cell = new Vector3(31, 10, 0);
+
+      expect(service.RegisterSeed(forest, cell)).toBe(true);
+
+      expect(service.buildings.filter(building => building instanceof TreeForest))
+        .toEqual([forest]);
+      expect(forest.sections).toHaveLength(2);
+      expect(forest.sections[1].position).toEqual(cell);
+      expect(forest.sections[1].planted).toBe(true);
+      expect((MapService as any).Instance.Build).toHaveBeenCalledWith(cell, 3, 1);
+      expect(JobService.Instance.jobs.filter(job => job instanceof PlantingJob))
+        .toHaveLength(0);
     });
 
     it('M5: RegisterSeed registers a planted offspring at the cell with map build + scene add (happy path)', () => {

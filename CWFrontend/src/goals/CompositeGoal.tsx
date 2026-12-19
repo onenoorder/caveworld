@@ -1,6 +1,7 @@
 import { IStack, Stack } from '_utilities/index';
-import { Goal, IGoal } from '_goals/index';
-import { IDwarf } from '_entities/dwarfs/index';
+import { Goal } from './Goal';
+import type { IGoal } from './IGoal';
+import type { IDwarf } from '_entities/dwarfs/index';
 import { Vector3 } from 'three';
 
 export class CompositeGoal extends Goal {

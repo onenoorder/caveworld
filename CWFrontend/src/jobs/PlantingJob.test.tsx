@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
 import { PlantingJob } from '_jobs/index';
 import { PlantingTask } from '_tasks/index';
-import { Bamboo } from '_buildings/index';
+import { BambooField } from '_buildings/index';
 import { EntityService, TextureService } from '_services/index';
 
 // CAV-004 J1 (test design 0f67245b): PlantingJob is a one-task job with
@@ -26,7 +26,7 @@ describe('PlantingJob (CAV-004 J1)', () => {
 
   it('contains exactly one PlantingTask for the plant', () => {
     // Arrange
-    const plant = new Bamboo(new Vector3(4, 2, 0));
+    const plant = new BambooField(new Vector3(4, 2, 0));
 
     // Act
     const job = new PlantingJob(plant);
@@ -38,7 +38,7 @@ describe('PlantingJob (CAV-004 J1)', () => {
 
   it('stays active after its task is handed out and completes when planting finishes', () => {
     // Arrange
-    const plant = new Bamboo(new Vector3(4, 2, 0));
+    const plant = new BambooField(new Vector3(4, 2, 0));
     const job = new PlantingJob(plant);
 
     // Act + Assert — task handoff does not mean planting is complete.
@@ -52,7 +52,7 @@ describe('PlantingJob (CAV-004 J1)', () => {
 
   it('accepts exactly one dwarf (dwarfsLimit = 1)', () => {
     // Arrange
-    const plant = new Bamboo(new Vector3(4, 2, 0));
+    const plant = new BambooField(new Vector3(4, 2, 0));
     const job = new PlantingJob(plant);
     const dwarf = { position: new Vector3(0, 0, 0) } as any;
 
@@ -66,7 +66,7 @@ describe('PlantingJob (CAV-004 J1)', () => {
 
   it('carries the plant footprint in its position data (nearest-job selection)', () => {
     // Arrange
-    const plant = new Bamboo(new Vector3(4, 2, 0));
+    const plant = new BambooField(new Vector3(4, 2, 0));
 
     // Act
     const job = new PlantingJob(plant);

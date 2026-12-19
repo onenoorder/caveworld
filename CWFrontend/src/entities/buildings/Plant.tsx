@@ -84,6 +84,14 @@ abstract class Plant extends Building implements IPlant {
       return;
 
     this.elapsedSincePlanted += delta * this.growthSpeedMultiplier;
+    this.TickGrowth(delta);
+    this.TrySeed();
+  }
+
+  TickGrowth(delta: number): void {
+    if (!this.planted)
+      return;
+
     this.growthElapsedSincePlanted += delta * this.growthSpeedMultiplier;
 
     // Growth: one nursery frame per GROWTH_FRAME_SECONDS, capped at the
@@ -93,8 +101,6 @@ abstract class Plant extends Building implements IPlant {
       Math.floor(this.growthElapsedSincePlanted / GROWTH_FRAME_SECONDS));
     if (frame !== this.frame)
       this.SetGrowthFrame(frame);
-
-    this.TrySeed();
   }
 
   protected SetGrowthFrame(frame: number): void {

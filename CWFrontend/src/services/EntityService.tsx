@@ -2,10 +2,10 @@ import * as THREE from 'three';
 import { JobService, MapService, ScaffoldService } from '_services/index';
 import { IHouse } from '_houses/index';
 import { IDwarf } from '_dwarfs/index';
-import { IBuilding, IPlant } from '_buildings/index';
+import { BambooField, IBuilding, IPlant, TreeForest } from '_buildings/index';
 import { IConstruction } from '_constructions/index';
 import { IJob } from '_jobs/index';
-import { PlantingJob } from '_jobs/index';
+import { BambooHarvestJob, PlantingJob, TreeHarvestJob } from '_jobs/index';
 import { ConstructionFactory } from '_factories/ConstructionFactory';
 import { IEntity, Scaffold, Stair } from '_entities/index';
 
@@ -60,6 +60,15 @@ class EntityService {
   }
 
     AddBuilding(building: IBuilding) {
+      if (building instanceof BambooField) {
+        this.AddBambooField(building);
+        return;
+      }
+      if (building instanceof TreeForest) {
+        this.AddTreeForest(building);
+        return;
+      }
+
     if (this.IsHouse(building)) {
       this.houses.push(building as IHouse);
     }
@@ -88,13 +97,31 @@ class EntityService {
   }
 
   // Registers a seeded plant: CanPlace re-validation + registration + map
-  // build + scene add — the same steps as AddBuilding minus the house,
-  // construction and job logic (seeds skip the planting dwarf by design).
-  // The parent plant creates the offspring via Seed(cell); the offspring —
-  // not the parent — is the entity that gets registered.
+  // build + scene add for ordinary plants. Bamboo and tree forests instead add
+  // sections to their owning field so it remains the sole registered entity.
   RegisterSeed(plant: IPlant, cell: THREE.Vector3): boolean {
-    if (!MapService.Instance.CanPlace(cell, plant.height, plant.width))
+    const bambooField = plant instanceof BambooField ? plant : null;
+    const treeForest = plant instanceof TreeForest ? plant : null;
+    if (!MapService.Instance.CanPlace(
+      cell,
+      bambooField ? 2 : treeForest ? 3 : plant.height,
+      bambooField || treeForest ? 1 : plant.width))
       return false;
+
+    if (bambooField) {
+      const field = bambooField.ResolveField();
+      const section = field.AddSeededSection(cell);
+      MapService.Instance.Build(section.position, 2, 1);
+      this.MergeBambooFields(field);
+      return true;
+    }
+    if (treeForest) {
+      const forest = treeForest.ResolveForest();
+      const section = forest.AddSeededSection(cell);
+      MapService.Instance.Build(section.position, 3, 1);
+      this.MergeTreeForests(forest);
+      return true;
+    }
 
     const offspring = plant.Seed(cell);
     this.buildings.push(offspring);
@@ -192,6 +219,17 @@ class EntityService {
     // convention MapService.Build uses to mark the grid.
     for (let index = 0; index < this.buildings.length; index++) {
       const building = this.buildings[index];
+      if (building instanceof BambooField) {
+        if (building.ContainsCell(cellX, cellY))
+          return building;
+        continue;
+      }
+      if (building instanceof TreeForest) {
+        if (building.ContainsCell(cellX, cellY))
+          return building;
+        continue;
+      }
+
       if (cellX >= Math.floor(building.position.x) &&
           cellX < Math.floor(building.position.x) + building.width &&
           cellY >= Math.floor(building.position.y) &&
@@ -200,6 +238,198 @@ class EntityService {
     }
 
     return null;
+  }
+
+  RemoveBambooSection(field: BambooField, sectionId: number): boolean {
+    const section = field.RemoveSection(sectionId);
+    if (!section)
+      return false;
+    MapService.Instance.Free(section.position, 2, 1);
+    return true;
+  }
+
+  RemoveTreeSection(forest: TreeForest, sectionId: number): boolean {
+    const section = forest.RemoveSection(sectionId);
+    if (!section)
+      return false;
+    MapService.Instance.Free(section.position, 3, 1);
+    return true;
+  }
+
+  private AddBambooField(field: BambooField): void {
+    field.sections.forEach(section => {
+      MapService.Instance.Build(section.position, 2, 1);
+    });
+    this.MergeBambooFields(field);
+  }
+
+  private MergeBambooFields(candidate: BambooField): BambooField {
+    const cluster = [candidate];
+    let foundConnectedField = true;
+    while (foundConnectedField) {
+      foundConnectedField = false;
+      for (let index = 0; index < this.buildings.length; index++) {
+        const building = this.buildings[index];
+        if (!(building instanceof BambooField) || cluster.includes(building))
+          continue;
+        for (let clusterIndex = 0; clusterIndex < cluster.length; clusterIndex++) {
+          if (cluster[clusterIndex].IsConnectedTo(building)) {
+            cluster.push(building);
+            foundConnectedField = true;
+            break;
+          }
+        }
+      }
+    }
+
+    if (cluster.length > 1)
+      cluster.forEach(field => this.RemoveBambooFieldWork(field));
+    else if (candidate.planted)
+      this.RemoveBambooPlantingJob(candidate);
+    const survivor = cluster.slice().sort((first, second) => {
+      const firstLeft = first.GetLeftCorner();
+      const secondLeft = second.GetLeftCorner();
+      return firstLeft.x - secondLeft.x || firstLeft.y - secondLeft.y;
+    })[0];
+
+    cluster.forEach(field => {
+      if (field === survivor)
+        return;
+      survivor.Absorb(field);
+      const index = this.buildings.indexOf(field);
+      if (index >= 0) {
+        this.buildings.splice(index, 1);
+        this.scene.remove(field.object);
+      }
+      field.Destroy();
+    });
+
+    if (!this.buildings.includes(survivor)) {
+      this.buildings.push(survivor);
+      this.scene.add(survivor.BuildObject());
+    }
+    this.EnsureBambooPlantingJob(survivor);
+    return survivor;
+  }
+
+  private RemoveBambooFieldWork(field: BambooField): void {
+    field.CancelHarvestJob();
+    const fieldJobs = JobService.Instance.jobs.filter(job =>
+      job instanceof BambooHarvestJob && job.field === field);
+    fieldJobs.forEach(job => this.RemoveBambooJob(job));
+    this.RemoveBambooPlantingJob(field);
+  }
+
+  private RemoveBambooPlantingJob(field: BambooField): void {
+    const plantingJobs = JobService.Instance.jobs.filter(job =>
+      job instanceof PlantingJob && job.plant === field);
+    plantingJobs.forEach(job => this.RemoveBambooJob(job));
+  }
+
+  private RemoveBambooJob(job: IJob): void {
+    JobService.Instance.Remove(job);
+    const construction = this.constructions.find(item => item.job === job);
+    if (construction)
+      this.RemoveConstruction(construction);
+  }
+
+  private EnsureBambooPlantingJob(field: BambooField): void {
+    if (field.planted)
+      return;
+    if (JobService.Instance.jobs.some(job =>
+      job instanceof PlantingJob && job.plant === field))
+      return;
+
+    const job = new PlantingJob(field);
+    this.AddConstruction(ConstructionFactory.BuildFromJob(job));
+  }
+
+  private AddTreeForest(forest: TreeForest): void {
+    forest.sections.forEach(section => {
+      MapService.Instance.Build(section.position, 3, 1);
+    });
+    this.MergeTreeForests(forest);
+  }
+
+  private MergeTreeForests(candidate: TreeForest): TreeForest {
+    const cluster = [candidate];
+    let foundConnectedForest = true;
+    while (foundConnectedForest) {
+      foundConnectedForest = false;
+      for (let index = 0; index < this.buildings.length; index++) {
+        const building = this.buildings[index];
+        if (!(building instanceof TreeForest) || cluster.includes(building))
+          continue;
+        for (let clusterIndex = 0; clusterIndex < cluster.length; clusterIndex++) {
+          if (cluster[clusterIndex].IsConnectedTo(building)) {
+            cluster.push(building);
+            foundConnectedForest = true;
+            break;
+          }
+        }
+      }
+    }
+
+    if (cluster.length > 1)
+      cluster.forEach(forest => this.RemoveTreeForestWork(forest));
+    else if (candidate.planted)
+      this.RemoveTreePlantingJob(candidate);
+    const survivor = cluster.slice().sort((first, second) => {
+      const firstLeft = first.GetLeftCorner();
+      const secondLeft = second.GetLeftCorner();
+      return firstLeft.x - secondLeft.x || firstLeft.y - secondLeft.y;
+    })[0];
+
+    cluster.forEach(forest => {
+      if (forest === survivor)
+        return;
+      survivor.Absorb(forest);
+      const index = this.buildings.indexOf(forest);
+      if (index >= 0) {
+        this.buildings.splice(index, 1);
+        this.scene.remove(forest.object);
+      }
+      forest.Destroy();
+    });
+
+    if (!this.buildings.includes(survivor)) {
+      this.buildings.push(survivor);
+      this.scene.add(survivor.BuildObject());
+    }
+    this.EnsureTreePlantingJob(survivor);
+    return survivor;
+  }
+
+  private RemoveTreeForestWork(forest: TreeForest): void {
+    forest.CancelHarvestJob();
+    const forestJobs = JobService.Instance.jobs.filter(job =>
+      job instanceof TreeHarvestJob && job.forest === forest);
+    forestJobs.forEach(job => this.RemoveTreeJob(job));
+    this.RemoveTreePlantingJob(forest);
+  }
+
+  private RemoveTreePlantingJob(forest: TreeForest): void {
+    const plantingJobs = JobService.Instance.jobs.filter(job =>
+      job instanceof PlantingJob && job.plant === forest);
+    plantingJobs.forEach(job => this.RemoveTreeJob(job));
+  }
+
+  private RemoveTreeJob(job: IJob): void {
+    JobService.Instance.Remove(job);
+    const construction = this.constructions.find(item => item.job === job);
+    if (construction)
+      this.RemoveConstruction(construction);
+  }
+
+  private EnsureTreePlantingJob(forest: TreeForest): void {
+    if (forest.planted)
+      return;
+    if (JobService.Instance.jobs.some(job =>
+      job instanceof PlantingJob && job.plant === forest))
+      return;
+
+    const job = new PlantingJob(forest);
+    this.AddConstruction(ConstructionFactory.BuildFromJob(job));
   }
 
   Destroy() {

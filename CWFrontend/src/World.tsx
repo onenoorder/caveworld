@@ -20,6 +20,10 @@ class World {
   spawnService: SpawnService;
   selectedEntity: IEntity | null;
   selectedEntityOriginalColor: THREE.Color | null;
+  private selectedEntityOriginalMaterials: Array<{
+    material: THREE.MeshBasicMaterial;
+    color: THREE.Color;
+  }>;
 
   constructor(container: any) {
     this.container = container;
@@ -38,6 +42,7 @@ class World {
 
     this.selectedEntity = null;
     this.selectedEntityOriginalColor = null;
+    this.selectedEntityOriginalMaterials = [];
 
     this.userInput = new UserInput(this.container, this.camera, this.renderer);
 
@@ -135,17 +140,42 @@ class World {
 
     if (entity) {
       this.selectedEntityOriginalColor = this.getMaterial(entity).color.clone();
-      this.getMaterial(entity).color.setHex(HIGHLIGHT_COLOR);
+      this.selectedEntityOriginalMaterials = this.getMaterials(entity).map(material => ({
+        material,
+        color: material.color.clone(),
+      }));
+      this.selectedEntityOriginalMaterials.forEach(({ material }) =>
+        material.color.setHex(HIGHLIGHT_COLOR));
       this.selectedEntity = entity;
     }
   }
 
   clearHover() {
     if (this.selectedEntity) {
-      this.getMaterial(this.selectedEntity).color.copy(this.selectedEntityOriginalColor as THREE.Color);
+      this.selectedEntityOriginalMaterials.forEach(({ material, color }) =>
+        material.color.copy(color));
+      this.selectedEntityOriginalMaterials = [];
       this.selectedEntityOriginalColor = null;
       this.selectedEntity = null;
     }
+  }
+
+  private getMaterials(entity: IEntity): THREE.MeshBasicMaterial[] {
+    const materials: THREE.MeshBasicMaterial[] = [];
+    entity.object.traverse(child => {
+      const mesh = child as THREE.Mesh;
+      if (!mesh.isMesh)
+        return;
+
+      const meshMaterials = Array.isArray(mesh.material)
+        ? mesh.material
+        : [mesh.material];
+      meshMaterials.forEach(material => {
+        if (material instanceof THREE.MeshBasicMaterial)
+          materials.push(material);
+      });
+    });
+    return materials;
   }
 
   getMaterial(entity: IEntity): THREE.MeshBasicMaterial {

@@ -1,152 +1,176 @@
-import * as THREE from 'three';
-import { MeshBasicMaterial } from 'three';
-import { Plant, SeedCellSource, GROWTH_FRAME_SECONDS } from '_buildings/index';
-import { IPlant } from '_buildings/index';
-import { JobService, InventoryService, TextureService } from '_services/index';
+import { Material, Mesh, MeshBasicMaterial, PlaneGeometry, Vector3 } from 'three';
+import type { IDwarf } from '_entities/dwarfs/index';
+import { InventoryService, TextureService } from '_services/index';
 import { ItemIds } from '_utilities/Enums';
-import { IDwarf } from '_entities/dwarfs/index';
-import { BambooHarvestJob } from '_jobs/index';
 
-const BAMBOO_TILL_LIMIT = 3;
-const BAMBOO_ITEMS_PER_TILL = 6;
-const BAMBOO_HARVEST_FRAME_SECONDS = 2;
-const BAMBOO_POST_HARVEST_GROWTH_DELAY_SECONDS = 5;
-const BAMBOO_GROWTH_SPEED_MULTIPLIER = 6;
 const BAMBOO_FRAME_COUNT = 33;
-const BAMBOO_GROWTH_CYCLE_SECONDS = (BAMBOO_FRAME_COUNT - 1) * GROWTH_FRAME_SECONDS;
+const BAMBOO_GROWTH_SPEED_MULTIPLIER = 6;
+const BAMBOO_HARVEST_FRAME_SECONDS = 2;
+const BAMBOO_ITEMS_PER_SECTION = 6;
 
-interface ActiveHarvest {
-  dwarf: IDwarf;
-  id: number;
-  frame: number;
-  elapsed: number;
-}
+class Bamboo {
+  private static nextId: number = 1;
+  static readonly FrameCount = BAMBOO_FRAME_COUNT;
+  static readonly MatureFrame = BAMBOO_FRAME_COUNT - 1;
+  static readonly GrowthSpeedMultiplier = BAMBOO_GROWTH_SPEED_MULTIPLIER;
 
-// Bamboo0.png through Bamboo31.png are growth frames, Bamboo.png is mature,
-// and Bamboo33.png through Bamboo35.png are the harvest animation.
-class Bamboo extends Plant {
-  private tillGrowthElapsed: number = 0;
-  private tillGrowthCooldown: number = 0;
-  private fullGrownTillCount: number = 0;
-  private harvestJob: BambooHarvestJob | null = null;
-  private activeHarvest: ActiveHarvest | null = null;
-  private nextHarvestId: number = 1;
-  private completedHarvestId: number = 0;
+  readonly id: number;
+  position: Vector3;
+  planted: boolean;
+  frame: number = 0;
+  growthElapsed: number = 0;
+  harvestFrame: number | null = null;
+  harvestElapsed: number = 0;
+  harvestDwarf: IDwarf | null = null;
+  reservedJobId: number | null = null;
+  object: Mesh = new Mesh();
+  private objectBuilt: boolean = false;
+  private harvestComplete: boolean = false;
 
-  constructor(position: THREE.Vector3, seedCellSource?: SeedCellSource) {
-    super('Bamboo', position, 2, 1, BAMBOO_FRAME_COUNT, seedCellSource);
-    this.growthSpeedMultiplier = BAMBOO_GROWTH_SPEED_MULTIPLIER;
+  constructor(position: Vector3, planted: boolean = false) {
+    this.id = Bamboo.nextId++;
+    this.position = position.clone();
+    this.planted = planted;
   }
 
-  get fullyGrownTills(): number {
-    return this.fullGrownTillCount;
+  get IsMature(): boolean {
+    return this.frame === Bamboo.MatureFrame;
+  }
+
+  get IsHarvesting(): boolean {
+    return this.harvestFrame !== null;
   }
 
   Plant(): void {
-    const wasPlanted = this.planted;
-    super.Plant();
-    if (!wasPlanted)
-      this.tillGrowthElapsed = 0;
+    this.planted = true;
+    this.object.visible = true;
   }
 
-  Tick(delta: number): void {
-    if (this.activeHarvest) {
-      this.TickHarvest(delta);
-      return;
-    }
+  BuildObject(): Mesh {
+    if (this.objectBuilt)
+      return this.object;
 
-    super.Tick(delta);
-    if (!this.planted)
-      return;
-
-    this.GrowTills(delta);
-
-    if (this.harvestJob && this.harvestJob.IsCompleted())
-      this.harvestJob = null;
-
-    if (this.fullGrownTillCount >= BAMBOO_TILL_LIMIT && !this.harvestJob) {
-      this.harvestJob = new BambooHarvestJob(this);
-      JobService.Instance.AddJob(this.harvestJob);
-    }
+    this.object = new Mesh(
+      new PlaneGeometry(1, 2),
+      new MeshBasicMaterial({
+        map: TextureService.Instance.GetBuildingTextureWithState(
+          'Bamboo', this.frame, Bamboo.MatureFrame),
+        depthTest: false,
+        transparent: true,
+      }));
+    this.object.visible = this.planted;
+    this.objectBuilt = true;
+    return this.object;
   }
 
-  TryStartHarvest(dwarf: IDwarf): number | null {
-    if (this.activeHarvest ||
-        this.frame !== this.frameCount - 1 ||
-        this.fullGrownTillCount <= 1 ||
+  SetRenderPosition(position: Vector3): void {
+    this.object.position.copy(position);
+  }
+
+  TryStartHarvest(jobId: number, dwarf: IDwarf): boolean {
+    if (!this.IsMature ||
+        this.reservedJobId !== jobId ||
+        this.IsHarvesting ||
         dwarf.carriedItem !== null ||
         dwarf.carriedCount !== 0)
-      return null;
+      return false;
 
-    const id = this.nextHarvestId++;
-    this.activeHarvest = { dwarf, id, frame: 33, elapsed: 0 };
-    this.ShowHarvestFrame(33);
-    return id;
+    this.harvestFrame = 33;
+    this.harvestElapsed = 0;
+    this.harvestDwarf = dwarf;
+    this.SetTexture('Bamboo33');
+    return true;
   }
 
-  IsHarvestComplete(id: number): boolean {
-    return this.completedHarvestId >= id;
+  CancelReservation(): void {
+    if (!this.IsHarvesting)
+      this.reservedJobId = null;
   }
 
-  Seed(cell: THREE.Vector3): IPlant {
-    // Seeded plants are planted by definition (architecture D6): visible at
-    // frame 0 with growth + seeding running — no dwarf, no PlantingJob.
-    const offspring = new Bamboo(cell);
-    offspring.Plant();
-    return offspring;
+  Tick(delta: number): boolean {
+    if (!this.planted || this.harvestComplete)
+      return false;
+
+    if (this.IsHarvesting)
+      return this.TickHarvest(delta);
+
+    this.TickGrowth(delta);
+    return false;
   }
 
-  private GrowTills(delta: number): void {
-    if (this.fullGrownTillCount >= BAMBOO_TILL_LIMIT)
+  Destroy(): void {
+    if (!this.objectBuilt)
+      return;
+    this.object.geometry.dispose();
+    (this.object.material as Material).dispose();
+    this.object = new Mesh();
+    this.objectBuilt = false;
+  }
+
+  IsConnectedTo(other: Bamboo): boolean {
+    return this.IsConnectedToPosition(other.position);
+  }
+
+  IsConnectedToPosition(position: Vector3): boolean {
+    const verticalOverlap = this.position.y < position.y + 2 &&
+      position.y < this.position.y + 2;
+    const horizontalTouch = this.position.x + 1 === position.x ||
+      position.x + 1 === this.position.x;
+    const sameColumn = this.position.x === position.x;
+    const verticalTouch = this.position.y + 2 === position.y ||
+      position.y + 2 === this.position.y;
+    return (horizontalTouch && verticalOverlap) || (sameColumn && verticalTouch);
+  }
+
+  private TickGrowth(delta: number): void {
+    this.growthElapsed += delta * Bamboo.GrowthSpeedMultiplier;
+    const frame = Math.min(
+      Bamboo.MatureFrame,
+      Math.floor(this.growthElapsed / 60));
+    if (frame === this.frame)
       return;
 
-    const cooldownDelta = Math.min(this.tillGrowthCooldown, delta);
-    this.tillGrowthCooldown -= cooldownDelta;
-    this.tillGrowthElapsed +=
-      (delta - cooldownDelta) * BAMBOO_GROWTH_SPEED_MULTIPLIER;
-    while (this.tillGrowthElapsed >= BAMBOO_GROWTH_CYCLE_SECONDS &&
-           this.fullGrownTillCount < BAMBOO_TILL_LIMIT) {
-      this.tillGrowthElapsed -= BAMBOO_GROWTH_CYCLE_SECONDS;
-      this.fullGrownTillCount++;
+    this.frame = frame;
+    this.SetTextureWithState(frame);
+  }
+
+  private TickHarvest(delta: number): boolean {
+    this.harvestElapsed += delta;
+    if (this.harvestElapsed < BAMBOO_HARVEST_FRAME_SECONDS)
+      return false;
+
+    this.harvestElapsed -= BAMBOO_HARVEST_FRAME_SECONDS;
+    if ((this.harvestFrame as number) < 35) {
+      this.harvestFrame = (this.harvestFrame as number) + 1;
+      this.SetTexture('Bamboo' + this.harvestFrame.toString());
+      return false;
     }
-  }
 
-  private TickHarvest(delta: number): void {
-    const harvest = this.activeHarvest as ActiveHarvest;
-    harvest.elapsed += delta;
-    if (harvest.elapsed < BAMBOO_HARVEST_FRAME_SECONDS)
-      return;
-
-    harvest.elapsed -= BAMBOO_HARVEST_FRAME_SECONDS;
-    if (harvest.frame < 35) {
-      harvest.frame++;
-      this.ShowHarvestFrame(harvest.frame);
-      return;
-    }
-
+    const dwarf = this.harvestDwarf as IDwarf;
     const reward = InventoryService.Instance.Give(
-      harvest.dwarf, ItemIds.Bamboo, BAMBOO_ITEMS_PER_TILL);
-    if (reward.accepted !== BAMBOO_ITEMS_PER_TILL) {
+      dwarf, ItemIds.Bamboo, BAMBOO_ITEMS_PER_SECTION);
+    if (reward.accepted !== BAMBOO_ITEMS_PER_SECTION) {
       throw new Error(
-        `Bamboo harvest ${harvest.id} could not grant all ${BAMBOO_ITEMS_PER_TILL} Bamboo items`);
+        `Bamboo harvest could not grant all ${BAMBOO_ITEMS_PER_SECTION} Bamboo items`);
     }
 
-    this.fullGrownTillCount--;
-    this.tillGrowthCooldown = BAMBOO_POST_HARVEST_GROWTH_DELAY_SECONDS;
-    this.completedHarvestId = harvest.id;
-    this.activeHarvest = null;
-
-    if (this.fullGrownTillCount <= 1) {
-      this.tillGrowthElapsed = 0;
-      this.ResetGrowth();
-    } else {
-      this.SetGrowthFrame(this.frameCount - 1);
-    }
+    this.harvestComplete = true;
+    return true;
   }
 
-  private ShowHarvestFrame(frame: number): void {
+  private SetTextureWithState(frame: number): void {
+    if (!this.objectBuilt)
+      return;
     (this.object.material as MeshBasicMaterial).map =
-      TextureService.Instance.GetBuildingTexture('Bamboo' + frame.toString());
+      TextureService.Instance.GetBuildingTextureWithState(
+        'Bamboo', frame, Bamboo.MatureFrame);
+  }
+
+  private SetTexture(name: string): void {
+    if (!this.objectBuilt)
+      return;
+    (this.object.material as MeshBasicMaterial).map =
+      TextureService.Instance.GetBuildingTexture(name);
   }
 }
 

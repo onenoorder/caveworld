@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import { TinyHouse, SmallHouse, MediumHouse, HugeHouse, BigHouse } from '_houses/index';
-import { IBuilding, Bamboo, Tree } from '_buildings/index';
+import { IBuilding, BambooField, TreeForest } from '_buildings/index';
 import { MediumStorageHouse, SmallStorageHouse, BigStorageHouse } from '_storages/index';
 import { Woodworks, Stoneworks, Steelworks, Waterworks, ToolFactory, CogwheelFactory, FoodFactory, CharcoalBurner, Laboratory, CrystalLoadingstation } from '_buildings/factories/index';
 import { BuildingIds } from '_utilities/Enums';
@@ -70,10 +70,10 @@ class BuildingFactory {
       break;
 
       case BuildingIds.Bamboo:
-        building = new Bamboo(position);
+        building = new BambooField(position);
       break;
       case BuildingIds.Tree:
-        building = new Tree(position);
+        building = new TreeForest(position);
       break;
       case BuildingIds.CoalMine:
         building = new CoalMine(position);

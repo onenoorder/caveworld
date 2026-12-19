@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
-import { IDwarf } from '_entities/dwarfs/index';
-import { IGoal } from '_goals/index';
+import type { IDwarf } from '_entities/dwarfs/index';
+import type { IGoal } from './IGoal';
 
 export abstract class Goal implements IGoal {
   dwarf: IDwarf;

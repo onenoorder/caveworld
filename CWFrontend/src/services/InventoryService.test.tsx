@@ -3,7 +3,7 @@ import { Vector3 } from 'three';
 // houses require cycle from the services side first is the established
 // convention (Plant.test / EntityService.test).
 import { InventoryService, JobService, TextureService, EntityService, MapService } from '_services/index';
-import { Bamboo, Tree, Slot, SlotStatus, SlotView, STACK_SIZE_LIMIT, Woodworks, SmallStorageHouse, STARTING_GOODS, StartingGoodsEntry } from '_buildings/index';
+import { BambooField, Tree, Slot, SlotStatus, SlotView, STACK_SIZE_LIMIT, Woodworks, SmallStorageHouse, STARTING_GOODS, StartingGoodsEntry } from '_buildings/index';
 import { MainHouse, TinyHouse, SmallHouse } from '_houses/index';
 import { ItemIds } from '_utilities/Enums';
 import { RedDwarf, DWARF_CARRY_LIMIT, GiveCarried, TakeCarried } from '_dwarfs/index';
@@ -236,7 +236,7 @@ describe('InventoryService (CAV-022 SVC)', () => {
   it('SVC-11: plants hold no stock through the service — Add accepted 0 (scope guard, R5)', () => {
     // Arrange
     const service = setupService();
-    const plant = new Bamboo(new Vector3(0, 0, 0));
+    const plant = new BambooField(new Vector3(0, 0, 0));
 
     // Act + Assert — born state 0 and 0 slots: rejected on both grounds.
     expect(service.Add(plant, ItemIds.Wood, 1)).toEqual({ accepted: 0, rejected: 1 });
@@ -621,7 +621,7 @@ describe('InventoryService.ApplyStartingGoods (CAV-024 SVC)', () => {
   it('SVC-17: plant no-op — Bamboo is untouched, no throw (D3, AC-6 scope guard)', () => {
     // Arrange
     const service = setupService();
-    const plant = new Bamboo(new Vector3(0, 0, 0));
+    const plant = new BambooField(new Vector3(0, 0, 0));
 
     // Act + Assert — 0-slot inventory stays empty.
     expect(() => service.ApplyStartingGoods(plant)).not.toThrow();

@@ -1,22 +1,27 @@
-import { Bamboo } from '_buildings/index';
-import { Job } from '_jobs/index';
-import { BambooHarvestTask } from '_tasks/index';
-import { IDwarf } from '_entities/dwarfs/index';
+import { Job } from '_jobs/Job';
+import { BambooHarvestTask } from '_tasks/BambooHarvestTask';
+import type { IDwarf } from '_entities/dwarfs/index';
+import type { BambooField } from '_buildings/BambooField';
 
 class BambooHarvestJob extends Job {
-  private plant: Bamboo;
+  field: BambooField;
+  sectionIds: number[];
+  id: number;
   private workedDwarfs: Set<IDwarf>;
 
-  constructor(plant: Bamboo) {
-    super(plant.position, plant.height, plant.width, 'BambooHarvest', 0, 2);
-    this.plant = plant;
+  constructor(field: BambooField, sectionIds: number[], id: number) {
+    super(field.position, field.height, field.width, 'BambooHarvest', 0, sectionIds.length);
+    this.field = field;
+    this.sectionIds = sectionIds.slice();
+    this.id = id;
     this.workedDwarfs = new Set<IDwarf>();
-    this.tasks.Push(new BambooHarvestTask(plant));
-    this.tasks.Push(new BambooHarvestTask(plant));
+    for (let index = sectionIds.length - 1; index >= 0; index--)
+      this.tasks.Push(new BambooHarvestTask(field, sectionIds[index], id));
   }
 
   CanAssign(dwarf: IDwarf): boolean {
     return !this.IsCompleted() &&
+      this.tasks.Size() > 0 &&
       !this.workedDwarfs.has(dwarf) &&
       dwarf.carriedItem === null &&
       dwarf.carriedCount === 0;
@@ -31,7 +36,10 @@ class BambooHarvestJob extends Job {
   }
 
   IsCompleted(): boolean {
-    return this.plant.fullyGrownTills <= 1;
+    return this.field.IsAbsorbed ||
+      !this.field.IsHarvestJobActive(this.id) ||
+      this.field.MatureSectionCount <= 1 ||
+      this.sectionIds.every(sectionId => this.field.IsSectionHarvestComplete(sectionId));
   }
 }
 

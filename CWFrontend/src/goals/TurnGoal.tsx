@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
-import { IDwarf } from '_entities/dwarfs/index';
-import { Goal } from '_goals/index';
+import type { IDwarf } from '_entities/dwarfs/index';
+import { Goal } from './Goal';
 
 export class TurnGoal extends Goal {
   degrees: number;

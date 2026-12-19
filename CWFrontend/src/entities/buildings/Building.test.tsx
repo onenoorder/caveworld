@@ -4,7 +4,7 @@ import { Vector3 } from 'three';
 // convention (Plant.test / EntityService.test) — importing the buildings
 // barrel first leaves House extending an unfinished re-export.
 import { TextureService, EntityService, MapService } from '_services/index';
-import { Building, Bamboo, Tree } from '_buildings/index';
+import { Building, BambooField, Tree } from '_buildings/index';
 import { MainHouse, TinyHouse, SmallHouse, MediumHouse, BigHouse, HugeHouse } from '_houses/index';
 import { SmallStorageHouse, MediumStorageHouse, BigStorageHouse } from '_storages/index';
 import {
@@ -121,7 +121,7 @@ describe('Building inventory attach point (CAV-022 BLD)', () => {
 
   it('BLD-04: plants inherit an inert 0-slot inventory (scope guard)', () => {
     // Arrange + Act
-    const bamboo = new Bamboo(new Vector3(0, 0, 0));
+    const bamboo = new BambooField(new Vector3(0, 0, 0));
     const tree = new Tree(new Vector3(0, 0, 0));
 
     // Assert — Bamboo/Tree exist as buildings but can never hold stock.

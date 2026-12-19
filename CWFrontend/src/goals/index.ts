@@ -18,3 +18,4 @@ export * from './DeconstructScaffoldingGoal';
 export * from './DeconstructScaffoldGoal';
 export * from './PlantingGoal';
 export * from './BambooHarvestGoal';
+export * from './TreeHarvestGoal';

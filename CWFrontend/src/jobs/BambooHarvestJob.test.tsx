@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import { EntityService, InventoryService, JobService, MapService, TextureService } from '_services/index';
-import { Bamboo } from '_buildings/index';
+import { Bamboo, BambooField } from '_buildings/index';
 import { BambooHarvestGoal } from '_goals/index';
 import { BambooHarvestJob } from '_jobs/index';
 import { IDwarf } from '_entities/dwarfs/index';
@@ -21,8 +21,12 @@ function setupServices() {
   (EntityService as any).Instance = {
     GetSeedCells: jest.fn(() => []),
     EnqueueSeed: jest.fn(),
+    RemoveBambooSection: jest.fn((field: BambooField, sectionId: number) =>
+      field.RemoveSection(sectionId) !== null),
   };
   (MapService as any).Instance = {
+    CanPlace: jest.fn(() => false),
+    Free: jest.fn(),
     paths: { ShortestUnweightedPath: jest.fn(() => []) },
   };
   JobService.Setup();
@@ -33,7 +37,7 @@ function setupServices() {
 function makeDwarf(
   carriedItem: ItemIds | null = null,
   carriedCount: number = 0,
-  position: Vector3 = new Vector3(10, 10, 0)
+  position: Vector3 = new Vector3(11, 10, 0)
 ): IDwarf {
   return {
     position,
@@ -42,102 +46,137 @@ function makeDwarf(
   } as IDwarf;
 }
 
-describe('Bamboo harvesting', () => {
+function makePlantedField(sections: Vector3[]): BambooField {
+  const field = new BambooField(sections[0], () => null);
+  field.BuildObject();
+  field.Plant();
+  sections.slice(1).forEach(position => field.AddSeededSection(position));
+  return field;
+}
+
+describe('Bamboo field harvesting', () => {
   let textureNames: string[];
 
   beforeEach(() => {
     textureNames = setupServices();
   });
 
-  it('rejects harvest before any till is fully grown', () => {
-    const plant = new Bamboo(new Vector3(10, 10, 0));
-    plant.BuildObject();
-    plant.Plant();
-    plant.Tick(319);
-    const harvester = makeDwarf();
+  it('stores and advances each bamboo section independently', () => {
+    const field = makePlantedField([
+      new Vector3(10, 10, 0),
+      new Vector3(11, 10, 0),
+    ]);
 
-    expect(plant.fullyGrownTills).toBe(0);
-    expect(plant.TryStartHarvest(harvester)).toBeNull();
-    expect(harvester.carriedItem).toBeNull();
-    expect(harvester.carriedCount).toBe(0);
-    expect(textureNames).not.toContain('Bamboo33');
+    expect(field.sections[0]).toBeInstanceOf(Bamboo);
+    field.sections[0].Tick(10);
+
+    expect(field.sections[0].frame).toBe(1);
+    expect(field.sections[1].frame).toBe(0);
   });
 
-  it('creates exactly one job after three growth cycles produce three mature tills', () => {
-    const plant = new Bamboo(new Vector3(10, 10, 0));
-    plant.BuildObject();
-    plant.Plant();
+  it('creates one field-level job at three mature sections and reserves all but one', () => {
+    const field = makePlantedField([
+      new Vector3(10, 10, 0),
+      new Vector3(11, 10, 0),
+      new Vector3(12, 10, 0),
+    ]);
 
-    plant.Tick(959);
-
-    expect(plant.fullyGrownTills).toBe(2);
+    field.Tick(319);
+    expect(field.MatureSectionCount).toBe(0);
     expect(JobService.Instance.jobs).toHaveLength(0);
 
-    plant.Tick(1);
-
-    expect(plant.fullyGrownTills).toBe(3);
+    field.Tick(1);
+    expect(field.MatureSectionCount).toBe(3);
     expect(JobService.Instance.jobs).toHaveLength(1);
     const job = JobService.Instance.jobs[0] as BambooHarvestJob;
+    expect(job.field).toBe(field);
     expect(job.tasks.Size()).toBe(2);
     expect(job.dwarfsLimit).toBe(2);
+    expect(new Set(job.sectionIds).size).toBe(2);
   });
 
-  it('shows harvest frames in order and grants six Bamboo items for each till', () => {
-    const plant = new Bamboo(new Vector3(10, 10, 0));
-    plant.BuildObject();
-    plant.Plant();
-    plant.Tick(960);
+  it('selects outer corners and boundary sections before the center', () => {
+    const positions: Vector3[] = [];
+    for (let y = 10; y <= 14; y += 2) {
+      for (let x = 10; x <= 12; x++)
+        positions.push(new Vector3(x, y, 0));
+    }
+    const field = makePlantedField(positions);
+    field.Tick(320);
 
-    const firstHarvester = makeDwarf();
-    const secondHarvester = makeDwarf();
-    const firstHarvest = plant.TryStartHarvest(firstHarvester);
+    const job = JobService.Instance.jobs[0] as BambooHarvestJob;
+    const selected = job.sectionIds.map(id =>
+      field.sections.find(section => section.id === id) as NonNullable<typeof field.sections[number]>);
+    const center = field.sections.find(section =>
+      section.position.x === 11 && section.position.y === 12);
 
-    expect(firstHarvest).not.toBeNull();
-    expect(plant.TryStartHarvest(secondHarvester)).toBeNull();
+    expect(selected).toHaveLength(8);
+    expect(selected.slice(0, 4).every(section =>
+      (section.position.x === 10 || section.position.x === 12) &&
+      (section.position.y === 10 || section.position.y === 14))).toBe(true);
+    expect(job.sectionIds).not.toContain(center?.id);
+  });
+
+  it('shows frames 33–35 for two seconds each, grants six items, and removes only that section', () => {
+    const field = makePlantedField([
+      new Vector3(10, 10, 0),
+      new Vector3(11, 10, 0),
+      new Vector3(12, 10, 0),
+    ]);
+    field.Tick(320);
+    const job = JobService.Instance.jobs[0] as BambooHarvestJob;
+    const dwarf = makeDwarf();
+    const goal = job.Work(dwarf) as BambooHarvestGoal;
+    const sectionId = goal.sectionId;
+
+    goal.Run(0);
+    goal.Run(0);
     expect(textureNames).toContain('Bamboo33');
-
-    plant.Tick(1);
-    expect(textureNames).not.toContain('Bamboo34');
-    plant.Tick(1);
+    field.Tick(2);
+    goal.Run(2);
     expect(textureNames.slice(-1)).toEqual(['Bamboo34']);
-    plant.Tick(2);
+    field.Tick(2);
+    goal.Run(2);
     expect(textureNames.slice(-1)).toEqual(['Bamboo35']);
-    expect(plant.fullyGrownTills).toBe(3);
+    expect(field.sections.some(section => section.id === sectionId)).toBe(true);
+    field.Tick(2);
+    goal.Run(2);
 
-    plant.Tick(2);
-
-    expect(firstHarvester.carriedItem).toBe(ItemIds.Bamboo);
-    expect(firstHarvester.carriedCount).toBe(6);
-    expect(plant.fullyGrownTills).toBe(2);
-    expect(plant.IsHarvestComplete(firstHarvest as number)).toBe(true);
-
-    const secondHarvest = plant.TryStartHarvest(secondHarvester);
-    expect(secondHarvest).not.toBeNull();
-    plant.Tick(2);
-    plant.Tick(2);
-    plant.Tick(2);
-
-    expect(secondHarvester.carriedItem).toBe(ItemIds.Bamboo);
-    expect(secondHarvester.carriedCount).toBe(6);
-    expect(plant.fullyGrownTills).toBe(1);
-    expect(plant.frame).toBe(0);
-    expect((JobService.Instance.jobs[0] as BambooHarvestJob).IsCompleted()).toBe(true);
-
-    plant.Tick(4);
-    expect(plant.fullyGrownTills).toBe(1);
-    plant.Tick(1);
-    plant.Tick(319);
-    expect(plant.fullyGrownTills).toBe(1);
-    plant.Tick(1);
-    expect(plant.fullyGrownTills).toBe(2);
-    expect(plant.frame).toBe(32);
+    expect(dwarf.carriedItem).toBe(ItemIds.Bamboo);
+    expect(dwarf.carriedCount).toBe(6);
+    expect(field.sections.some(section => section.id === sectionId)).toBe(false);
+    expect(field.sections).toHaveLength(2);
+    expect(goal.completed).toBe(true);
   });
 
-  it('assigns two one-till tasks only to empty-handed dwarves', () => {
-    const plant = new Bamboo(new Vector3(10, 10, 0));
-    plant.BuildObject();
-    plant.Plant();
-    plant.Tick(960);
+  it('closes the field job after harvesting leaves one mature section', () => {
+    const field = makePlantedField([
+      new Vector3(10, 10, 0),
+      new Vector3(11, 10, 0),
+      new Vector3(12, 10, 0),
+    ]);
+    field.Tick(320);
+    const job = JobService.Instance.jobs[0] as BambooHarvestJob;
+    const harvesters = job.sectionIds.map(() => makeDwarf());
+
+    job.sectionIds.forEach((sectionId, index) => {
+      expect(field.TryStartHarvest(sectionId, job.id, harvesters[index])).toBe(true);
+      field.Tick(2);
+      field.Tick(2);
+      field.Tick(2);
+    });
+
+    expect(field.MatureSectionCount).toBe(1);
+    expect(job.IsCompleted()).toBe(true);
+  });
+
+  it('assigns unique section tasks only to empty-handed dwarves', () => {
+    const field = makePlantedField([
+      new Vector3(10, 10, 0),
+      new Vector3(11, 10, 0),
+      new Vector3(12, 10, 0),
+    ]);
+    field.Tick(320);
 
     const job = JobService.Instance.jobs[0] as BambooHarvestJob;
     const carryingDwarf = makeDwarf(ItemIds.Wood, 1);
@@ -152,30 +191,5 @@ describe('Bamboo harvesting', () => {
     expect(JobService.Instance.Find(secondHarvester)).toBe(job);
     job.AddDwarf(secondHarvester);
     expect(job.Work(secondHarvester)).toBeInstanceOf(BambooHarvestGoal);
-  });
-
-  it('walks to an adjacent harvest position, runs the sequence, and completes the task', () => {
-    const plant = new Bamboo(new Vector3(10, 10, 0));
-    plant.BuildObject();
-    plant.Plant();
-    plant.Tick(960);
-
-    const harvester = makeDwarf(null, 0, new Vector3(11, 10, 0));
-    const job = JobService.Instance.jobs[0] as BambooHarvestJob;
-    job.AddDwarf(harvester);
-    const goal = job.Work(harvester) as BambooHarvestGoal;
-
-    goal.Run(0);
-    goal.Run(0);
-    expect(textureNames).toContain('Bamboo33');
-
-    for (let frame = 0; frame < 3; frame++) {
-      plant.Tick(2);
-      goal.Run(2);
-    }
-
-    expect(goal.completed).toBe(true);
-    expect(harvester.carriedItem).toBe(ItemIds.Bamboo);
-    expect(harvester.carriedCount).toBe(6);
   });
 });

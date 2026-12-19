@@ -7,3 +7,4 @@ export * from './ConstructBuildingTask';
 export * from './CraftStairTask';
 export * from './PlantingTask';
 export * from './BambooHarvestTask';
+export * from './TreeHarvestTask';

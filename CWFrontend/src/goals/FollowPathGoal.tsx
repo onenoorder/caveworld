@@ -1,6 +1,9 @@
-import { GraphNode } from '_utilities/index';
-import { IDwarf } from '_entities/dwarfs/index';
-import { CompositeGoal, TurnGoal, WalkGoal, ClimbGoal } from '_goals/index';
+import type { GraphNode } from '_utilities/index';
+import type { IDwarf } from '_entities/dwarfs/index';
+import { CompositeGoal } from './CompositeGoal';
+import { TurnGoal } from './TurnGoal';
+import { WalkGoal } from './WalkGoal';
+import { ClimbGoal } from './ClimbGoal';
 
 export class FollowPathGoal extends CompositeGoal {
   path: GraphNode[];

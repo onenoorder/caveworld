@@ -4,7 +4,7 @@ import { Vector3 } from 'three';
 // convention (EntityService.test / BuildingFactory.test) — importing the
 // buildings barrel first leaves House extending an unfinished re-export.
 import { EntityService, JobService, MapService, TextureService } from '_services/index';
-import { Bamboo, Tree } from '_buildings/index';
+import { BambooField, Tree } from '_buildings/index';
 import { GROWTH_FRAME_SECONDS, SEED_ROLL_SECONDS } from '_buildings/index';
 
 // CAV-004 G1–G5, S1–S6 (test design 0f67245b): plant lifecycle, growth
@@ -33,7 +33,7 @@ const TEST_FRAMES = 5;
 const SEED_WINDOW = ((TEST_FRAMES - 1) * GROWTH_FRAME_SECONDS) / 2; // 120
 
 function makePlant(seedCellSource?: () => Vector3 | null) {
-  return new Bamboo(new Vector3(10, 10, 0), seedCellSource);
+  return new BambooField(new Vector3(10, 10, 0), seedCellSource);
 }
 
 describe('Plant lifecycle and growth timing (CAV-004 G1–G5)', () => {
@@ -186,6 +186,8 @@ describe('Plant seeding (CAV-004 S1–S6)', () => {
     const plant = makePlant(source);
     plant.BuildObject();
     plant.Plant();
+    plant.sections[0].frame = plant.frameCount - 1;
+    plant.sections[0].growthElapsed = (plant.frameCount - 1) * 60;
 
     // Act — reach the accelerated seeding window (160 wall-clock seconds).
     plant.Tick(160);
@@ -207,6 +209,8 @@ describe('Plant seeding (CAV-004 S1–S6)', () => {
     const plant = makePlant(source);
     plant.BuildObject();
     plant.Plant();
+    plant.sections[0].frame = plant.frameCount - 1;
+    plant.sections[0].growthElapsed = (plant.frameCount - 1) * 60;
     canPlace.mockReturnValue(false);
 
     // Act — one roll at the window.
@@ -230,6 +234,8 @@ describe('Plant seeding (CAV-004 S1–S6)', () => {
     const plant = makePlant(source);
     plant.BuildObject();
     plant.Plant();
+    plant.sections[0].frame = plant.frameCount - 1;
+    plant.sections[0].growthElapsed = (plant.frameCount - 1) * 60;
     canPlace.mockReturnValue(true);
 
     // Act
@@ -240,12 +246,39 @@ describe('Plant seeding (CAV-004 S1–S6)', () => {
     expect(enqueueSeed).toHaveBeenCalledWith(plant, cell);
   });
 
+  it('only seeds beside mature sections, never beside young sections', () => {
+    const youngOnlyCell = new Vector3(21, 10, 0);
+    const source = jest.fn(() => youngOnlyCell);
+    const plant = makePlant(source);
+    plant.BuildObject();
+    plant.Plant();
+    plant.AddSeededSection(new Vector3(20, 10, 0));
+    plant.sections[0].frame = plant.frameCount - 1;
+    plant.sections[0].growthElapsed = (plant.frameCount - 1) * 60;
+    canPlace.mockReturnValue(true);
+
+    plant.Tick(160);
+
+    expect(source).toHaveBeenCalledTimes(1);
+    expect(enqueueSeed).not.toHaveBeenCalled();
+
+    plant.sections[1].frame = plant.frameCount - 1;
+    plant.sections[1].growthElapsed = (plant.frameCount - 1) * 60;
+    plant.Tick(10);
+
+    expect(source).toHaveBeenCalledTimes(2);
+    expect(enqueueSeed).toHaveBeenCalledTimes(1);
+    expect(enqueueSeed).toHaveBeenCalledWith(plant, youngOnlyCell);
+  });
+
   it('S5: mature plants keep seeding — rolls continue per cadence past total growing time', () => {
     // Arrange
     const source = jest.fn(() => null);
     const plant = makePlant(source);
     plant.BuildObject();
     plant.Plant();
+    plant.sections[0].frame = plant.frameCount - 1;
+    plant.sections[0].growthElapsed = (plant.frameCount - 1) * 60;
 
     // Act — past maturity (320s) plus a full extra cadence.
     plant.Tick(321);
@@ -261,6 +294,8 @@ describe('Plant seeding (CAV-004 S1–S6)', () => {
     const plant = makePlant(); // no injected source -> default
     plant.BuildObject();
     plant.Plant();
+    plant.sections[0].frame = plant.frameCount - 1;
+    plant.sections[0].growthElapsed = (plant.frameCount - 1) * 60;
 
     // Act — one roll inside the window.
     plant.Tick(160);
@@ -304,7 +339,7 @@ describe('Plant mesh contract (CAV-004 D8)', () => {
     expect(object.visible).toBe(true);
   });
 
-  it('Seed(cell) returns a planted-by-definition offspring of the same type at the cell', () => {
+  it('Seed(cell) adds a planted section to the existing bamboo field', () => {
     // Arrange
     const plant = makePlant();
     const cell = new Vector3(12, 10, 0);
@@ -312,11 +347,12 @@ describe('Plant mesh contract (CAV-004 D8)', () => {
     // Act
     const offspring = plant.Seed(cell);
 
-    // Assert — same concrete type, positioned at the cell; the offspring is
-    // planted by definition (D6): visible at frame 0, growth running, no job.
-    expect(offspring).toBeInstanceOf(Bamboo);
-    expect(offspring.position.x).toBe(12);
-    expect(offspring.position.y).toBe(10);
+    // Assert — bamboo remains one field entity; its new section is planted by
+    // definition and grows independently from the original section.
+    expect(offspring).toBe(plant);
+    expect(plant.sections).toHaveLength(2);
+    expect(plant.sections[1].position).toEqual(cell);
+    expect(plant.sections[1].planted).toBe(true);
     expect(offspring.planted).toBe(true);
     expect(offspring.IsBuild()).toBe(true);
     const object = offspring.BuildObject();

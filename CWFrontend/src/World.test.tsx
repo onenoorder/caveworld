@@ -258,6 +258,22 @@ describe('World (CAV-002)', () => {
       // Assert
       expect((entity.object.material as MeshBasicMaterial).color.getHex()).toBe(HIGHLIGHT_COLOR);
     });
+
+    it('highlights and restores child meshes of a composite field entity', () => {
+      const { world } = makeWorld();
+      const field = makeEntity(5, 5, 0xffff00);
+      const sectionMaterial = new MeshBasicMaterial({ color: 0xffffff });
+      field.object.add(new Mesh(undefined, sectionMaterial));
+      EntityService.Instance.buildings = [field as any];
+      world.userInput.selectedCell.set(5, 5, 0);
+      (world.userInput.mouse as any).isMouseOver = true;
+
+      world.updateHover();
+
+      expect(sectionMaterial.color.getHex()).toBe(HIGHLIGHT_COLOR);
+      world.clearHover();
+      expect(sectionMaterial.color.getHex()).toBe(0xffffff);
+    });
   });
 
   describe('UC-7: reverts the previous entity when the hover target changes', () => {

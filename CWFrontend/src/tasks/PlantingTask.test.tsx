@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
 import { PlantingTask } from '_tasks/index';
 import { PlantingGoal } from '_goals/index';
-import { Bamboo } from '_buildings/index';
+import { BambooField } from '_buildings/index';
 import { EntityService, TextureService } from '_services/index';
 
 // CAV-004 (test design 0f67245b): the single task of a PlantingJob hands a
@@ -26,7 +26,7 @@ describe('PlantingTask (CAV-004)', () => {
 
   it('creates a PlantingGoal for the dwarf bound to the plant', () => {
     // Arrange
-    const plant = new Bamboo(new Vector3(4, 2, 0));
+    const plant = new BambooField(new Vector3(4, 2, 0));
     const task = new PlantingTask(plant);
     const dwarf = { position: new Vector3(0, 2, 0) } as any;
 
@@ -40,7 +40,7 @@ describe('PlantingTask (CAV-004)', () => {
 
   it('stores the plant it was created for', () => {
     // Arrange + Act
-    const plant = new Bamboo(new Vector3(1, 1, 0));
+    const plant = new BambooField(new Vector3(1, 1, 0));
     const task = new PlantingTask(plant);
 
     // Assert
