@@ -97,11 +97,14 @@ describe('Bamboo harvesting', () => {
     expect(textureNames).toContain('Bamboo33');
 
     plant.Tick(1);
+    expect(textureNames).not.toContain('Bamboo34');
     plant.Tick(1);
-    expect(textureNames.slice(-2)).toEqual(['Bamboo34', 'Bamboo35']);
+    expect(textureNames.slice(-1)).toEqual(['Bamboo34']);
+    plant.Tick(2);
+    expect(textureNames.slice(-1)).toEqual(['Bamboo35']);
     expect(plant.fullyGrownTills).toBe(3);
 
-    plant.Tick(1);
+    plant.Tick(2);
 
     expect(firstHarvester.carriedItem).toBe(ItemIds.Bamboo);
     expect(firstHarvester.carriedCount).toBe(6);
@@ -110,9 +113,9 @@ describe('Bamboo harvesting', () => {
 
     const secondHarvest = plant.TryStartHarvest(secondHarvester);
     expect(secondHarvest).not.toBeNull();
-    plant.Tick(1);
-    plant.Tick(1);
-    plant.Tick(1);
+    plant.Tick(2);
+    plant.Tick(2);
+    plant.Tick(2);
 
     expect(secondHarvester.carriedItem).toBe(ItemIds.Bamboo);
     expect(secondHarvester.carriedCount).toBe(6);
@@ -120,7 +123,12 @@ describe('Bamboo harvesting', () => {
     expect(plant.frame).toBe(0);
     expect((JobService.Instance.jobs[0] as BambooHarvestJob).IsCompleted()).toBe(true);
 
-    plant.Tick(320);
+    plant.Tick(4);
+    expect(plant.fullyGrownTills).toBe(1);
+    plant.Tick(1);
+    plant.Tick(319);
+    expect(plant.fullyGrownTills).toBe(1);
+    plant.Tick(1);
     expect(plant.fullyGrownTills).toBe(2);
     expect(plant.frame).toBe(32);
   });
@@ -162,8 +170,8 @@ describe('Bamboo harvesting', () => {
     expect(textureNames).toContain('Bamboo33');
 
     for (let frame = 0; frame < 3; frame++) {
-      plant.Tick(1);
-      goal.Run(1);
+      plant.Tick(2);
+      goal.Run(2);
     }
 
     expect(goal.completed).toBe(true);

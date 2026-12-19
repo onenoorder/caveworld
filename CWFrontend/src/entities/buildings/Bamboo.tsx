@@ -9,7 +9,8 @@ import { BambooHarvestJob } from '_jobs/index';
 
 const BAMBOO_TILL_LIMIT = 3;
 const BAMBOO_ITEMS_PER_TILL = 6;
-const BAMBOO_HARVEST_FRAME_SECONDS = 1;
+const BAMBOO_HARVEST_FRAME_SECONDS = 2;
+const BAMBOO_POST_HARVEST_GROWTH_DELAY_SECONDS = 5;
 const BAMBOO_GROWTH_SPEED_MULTIPLIER = 6;
 const BAMBOO_FRAME_COUNT = 33;
 const BAMBOO_GROWTH_CYCLE_SECONDS = (BAMBOO_FRAME_COUNT - 1) * GROWTH_FRAME_SECONDS;
@@ -25,6 +26,7 @@ interface ActiveHarvest {
 // and Bamboo33.png through Bamboo35.png are the harvest animation.
 class Bamboo extends Plant {
   private tillGrowthElapsed: number = 0;
+  private tillGrowthCooldown: number = 0;
   private fullGrownTillCount: number = 0;
   private harvestJob: BambooHarvestJob | null = null;
   private activeHarvest: ActiveHarvest | null = null;
@@ -98,7 +100,10 @@ class Bamboo extends Plant {
     if (this.fullGrownTillCount >= BAMBOO_TILL_LIMIT)
       return;
 
-    this.tillGrowthElapsed += delta * BAMBOO_GROWTH_SPEED_MULTIPLIER;
+    const cooldownDelta = Math.min(this.tillGrowthCooldown, delta);
+    this.tillGrowthCooldown -= cooldownDelta;
+    this.tillGrowthElapsed +=
+      (delta - cooldownDelta) * BAMBOO_GROWTH_SPEED_MULTIPLIER;
     while (this.tillGrowthElapsed >= BAMBOO_GROWTH_CYCLE_SECONDS &&
            this.fullGrownTillCount < BAMBOO_TILL_LIMIT) {
       this.tillGrowthElapsed -= BAMBOO_GROWTH_CYCLE_SECONDS;
@@ -127,6 +132,7 @@ class Bamboo extends Plant {
     }
 
     this.fullGrownTillCount--;
+    this.tillGrowthCooldown = BAMBOO_POST_HARVEST_GROWTH_DELAY_SECONDS;
     this.completedHarvestId = harvest.id;
     this.activeHarvest = null;
 
