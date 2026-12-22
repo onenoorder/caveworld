@@ -1,7 +1,7 @@
 import { Mesh, MeshBasicMaterial, PerspectiveCamera, Vector3 } from 'three';
 import World from './World';
 import WorldRuntime from './WorldRuntime';
-import { EntityService, InteractionService, JobService, MapService, PlacementService, TextureService } from '_services/index';
+import { EntityService, InteractionService, InventoryService, JobService, MapService, PlacementService, TextureService } from '_services/index';
 import { IEntity } from '_entities/index';
 import { MainHouse } from '_houses/index';
 
@@ -123,8 +123,10 @@ describe('World (CAV-002)', () => {
       // Act
       world.destroy();
 
-      // Assert
+            // Assert
       expect((TextureService as any).Instance.Destroy).toHaveBeenCalled();
+      // CAV-021 (WLD-01): teardown still drives the interaction service.
+      expect((InteractionService as any).Instance.Destroy).toHaveBeenCalled();
       expect((MapService as any).Instance.Destroy).toHaveBeenCalled();
       expect((PlacementService as any).Instance.Destroy).toHaveBeenCalled();
       expect(renderer.dispose).toHaveBeenCalled();
@@ -161,12 +163,15 @@ describe('World (CAV-002)', () => {
       const world = new World(container);
 
       // Assert — same module graph as the app bundle (no spec-side re-import).
-      const hook = (window as any).__cw;
+            const hook = (window as any).__cw;
       expect(hook.world).toBe(world);
       expect(hook.container).toBe(container);
       expect(hook.services.EntityService).toBe(EntityService);
       expect(hook.services.MapService).toBe(MapService);
       expect(hook.services.PlacementService).toBe(PlacementService);
+      // CAV-021 (IP9 delta): InventoryService exposed for e2e goods seeding.
+      expect(hook.services.InteractionService).toBe(InteractionService);
+      expect(hook.services.InventoryService).toBe(InventoryService);
     });
 
     it('worldToScreen projects cell centres through the camera onto the canvas rect', () => {

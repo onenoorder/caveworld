@@ -16,18 +16,37 @@ export function cellScreenPosition(x: number, y: number): Cypress.Chainable<{ x:
     });
 }
 
-// Hover a grid cell by firing mousemove with document coordinates. The mouse
-// listeners live on the game container (which wraps the canvas), and the
-// absolutely positioned toolbar sits above the world, so the event is fired on
-// the container element directly.
-export function hoverCell(x: number, y: number): void {
+// Fire a mouse event at a grid cell centre. cellScreenPosition yields PAGE
+// coordinates, but Cypress .trigger positions are element-relative (client =
+// rect.top-left + x,y) and the page may be scrolled by an earlier command
+// (e.g. a toolbar click scrolls the icon into view), so the page coordinates
+// are converted with a FRESH element rect at trigger time — scroll-proof
+// regardless of what ran before.
+function triggerAtCell(event: string, x: number, y: number): void {
   cy.document().then((doc: any) => {
     const container = doc.querySelector('div[style*="width: 80%"]') as HTMLElement | null;
     expect(container, 'game container present').to.not.be.null;
   });
   cellScreenPosition(x, y).then(({ x: px, y: py }) => {
-    cy.get('div[style*="width: 80%"]').trigger('mousemove', px, py, { eventConstructor: 'MouseEvent' });
+    cy.get('div[style*="width: 80%"]').then(($container: any) => {
+      const rect = $container[0].getBoundingClientRect();
+      cy.wrap($container).trigger(event, px - rect.left, py - rect.top, { eventConstructor: 'MouseEvent' });
+    });
   });
+}
+
+// Hover a grid cell (mousemove on the game container; the absolutely
+// positioned toolbar sits above the world, so events target the container).
+export function hoverCell(x: number, y: number): void {
+  triggerAtCell('mousemove', x, y);
+}
+
+// CAV-021: click a grid cell — mirrors hoverCell (mousemove first so the
+// game's selectedCell is current, then the container click that Mouse.Click
+// routes: placement while armed, selection otherwise).
+export function clickCell(x: number, y: number): void {
+  triggerAtCell('mousemove', x, y);
+  triggerAtCell('click', x, y);
 }
 
 // Move the mouse off the canvas entirely (mouseleave on the game container).

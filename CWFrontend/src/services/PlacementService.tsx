@@ -32,11 +32,16 @@ class PlacementService {
     this.DestroyTempJobPlacements();
   }
 
-  DestroyTempJobPlacements() {
+    DestroyTempJobPlacements() {
     this.tempJobPlacements.forEach(tempJobPlacement => {
       this.scene.remove(tempJobPlacement.object);
       tempJobPlacement.Destroy();
     });
+    // CAV-021 (gate pass on this file): the placements are removed from the
+    // scene — the tracking array must follow, or the next BuildTempJobPath
+    // call re-destroys stale entries and accumulates ghosts for the lifetime
+    // of the armed tool.
+    this.tempJobPlacements = [];
   }
 
   BuildOneTempJobPath(tempJobPlacementPosition: Vector3) {
@@ -97,7 +102,7 @@ class PlacementService {
     }
   }
 
-  PlaceJob(jobId: number) {
+    PlaceJob(jobId: number) {
     if (this.placementPreview.buildingId > 0)
       this.placementPreview.buildingId = 0;
 
@@ -108,11 +113,10 @@ class PlacementService {
       this.placementPreview.SetJob(0);
       this.jobStartPosition = null;
       this.DestroyTempJobPlacements();
-    } else if (noJobActive) {
+    } else {
+      // noJobActive (jobId === 0 armed) — arm the requested tool.
       this.placementPreview.SetJob(jobId);
       this.scene.add(this.placementPreview.BuildObject());
-    } else {
-      this.placementPreview.SetJob(jobId);
     }
   }
 
@@ -176,20 +180,23 @@ class PlacementService {
     }
   }
 
-  TryPlaceJob(position: Vector3) {
+    TryPlaceJob(position: Vector3) {
     let jobId = this.placementPreview.jobId;
     if (jobId > 0 && this.placementPreview.canPlace) {
       if (!this.jobStartPosition) {
         this.jobStartPosition = position.clone();
         this.BuildTempJobPath(position, jobId);
-      } else if (this.placementPreview.canPlace) {
+      } else {
+        // Start exists and the preview is placeable — commit the job path.
         let job = JobFactory.Build(jobId, this.jobStartPosition.clone(), position.clone());
         EntityService.Instance.AddJob(job);
         EntityService.Instance.AddConstruction(ConstructionFactory.BuildFromJob(job));
         this.PlaceJob(jobId);
-      } else {
-        this.PlaceJob(jobId);
       }
+    } else if (jobId > 0 && !this.placementPreview.canPlace && this.jobStartPosition) {
+      // A blocked second click resets the tool (PlaceJob toggle-off clears
+      // the start) — the click is never silently swallowed mid-path.
+      this.PlaceJob(jobId);
     }
   }
 }

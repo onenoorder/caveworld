@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Vector3 } from 'three';
 import { IEntity, Stair } from '_entities/index';
 import WorldRuntime from './WorldRuntime';
-import { TextureService, EntityService, SpawnService, MapService, PlacementService, InteractionService } from '_services/index';
+import { TextureService, EntityService, SpawnService, MapService, PlacementService, InteractionService, InventoryService } from '_services/index';
 import { RedDwarf } from '_dwarfs/index';
 import { UserInput } from '_controls/index';
 
@@ -55,10 +55,12 @@ class World {
     // draws into an opaque canvas, invisible to the DOM) without a second
     // module graph. Read-only from the tests' point of view, plus two seed
     // helpers for entities the early game cannot create from the toolbar yet.
-    (window as any).__cw = {
+        (window as any).__cw = {
       world: this,
       container: this.container,
-      services: { EntityService, MapService, PlacementService, InteractionService },
+      // CAV-021 (IP9 delta): InventoryService joins the exposed services —
+      // specs seed dwarf carried goods through the real CAV-019 write API.
+      services: { EntityService, MapService, PlacementService, InteractionService, InventoryService },
       helpers: {
         // Projected screen (client) position of a grid cell centre, resolved
         // through the live camera — Cypress hovers with document coordinates.

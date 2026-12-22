@@ -8,18 +8,25 @@ class KeyBoard {
     moveLeft: boolean = false;
     movement: Vector3;
     cameraSpeed: number;
+    // Bound handler references (CAV-021): Destroy must remove the SAME
+    // function objects the constructor registered — bind-in-place leaks
+    // listeners on every KeyBoard (window-surface cleanup correctness).
+    private keyDownHandler: (e: any) => void;
+    private keyUpHandler: (e: any) => void;
 
     constructor(movement: Vector3, cameraSpeed: number) {
         this.movement = movement;
         this.cameraSpeed = cameraSpeed;
-    
-        window.addEventListener('keydown', this.KeyDown.bind(this), false);
-        window.addEventListener('keyup', this.KeyUp.bind(this), false);
+
+        this.keyDownHandler = this.KeyDown.bind(this);
+        this.keyUpHandler = this.KeyUp.bind(this);
+        window.addEventListener('keydown', this.keyDownHandler, false);
+        window.addEventListener('keyup', this.keyUpHandler, false);
     }
 
     Destroy() {
-        window.removeEventListener('keydown', this.KeyDown.bind(this), false);
-        window.removeEventListener('keyup', this.KeyUp.bind(this), false);
+        window.removeEventListener('keydown', this.keyDownHandler, false);
+        window.removeEventListener('keyup', this.keyUpHandler, false);
     }
     
 

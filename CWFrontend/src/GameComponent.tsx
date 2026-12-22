@@ -1,32 +1,44 @@
 import React, { Component } from 'react';
 import { PlacementService } from '_services/index';
 import World from './World';
+import SelectionPanel from './components/Panel/SelectionPanel';
 import { BuildingIds, JobIds } from '_utilities/Enums';
 
 class GameComponent extends Component {
   container: any;
   world: World | null;
+  // CAV-021: the selection panel mounts once the services exist — the World
+  // constructs them in componentDidMount (after the first render), so one
+  // explicit re-render after boot flips the panel on.
+  state: { booted: boolean };
 
   constructor(props: any) {
     super(props);
 
     this.world = null;
+    this.state = { booted: false };
   }
 
   componentDidMount() {
     this.world = new World(this.container);
     this.world.start();
+    this.setState({ booted: true });
   }
 
   componentWillUnmount() {
     this.world?.destroy();
   }
 
-  render() {
+    render() {
     return (<>
-      <div style={{width:"80%", height:"calc(100% - 40px)", position:"absolute"}} 
+      <div style={{width:"80%", height:"calc(100% - 40px)", position:"absolute"}}
         ref={thisNode => this.container=thisNode}
       />
+      {/* CAV-021: selection panel — right strip, mounts only while a
+          selection exists (hidden = absence). Read-only view of the sim
+          through the InteractionService bridge; the sim never re-renders per
+          React state and the panel never writes to services. */}
+      {this.state.booted && <SelectionPanel />}
       <div style={{width:"20%", height:"32px", position:"absolute", right:0, bottom:"72px"}}>
         <img style={{width:"32px", height:"32px", float:"left", objectFit:"scale-down"}} alt="Coal Mine" src={"textures/buildings/mines/coalmine/Coalmine.png"} onClick={() => PlacementService.Instance.PlaceBuilding(BuildingIds.CoalMine)} />
         <img style={{width:"32px", height:"32px", float:"left", objectFit:"scale-down"}} alt="Crystal Mine" src={"textures/buildings/mines/crystalmine/Crystalmine.png"} onClick={() => PlacementService.Instance.PlaceBuilding(BuildingIds.CrystalMine)} />
