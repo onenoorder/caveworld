@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { Vector3 } from 'three';
 import { IEntity, Stair } from '_entities/index';
 import WorldRuntime from './WorldRuntime';
-import { TextureService, EntityService, SpawnService, MapService, PlacementService, InteractionService, InventoryService } from '_services/index';
+import { TextureService, EntityService, SpawnService, MapService, PlacementService, InteractionService, InventoryService, JobService } from '_services/index';
+import { SmallStorageHouse } from '_buildings/index';
+import { ItemIds } from '_utilities/Enums';
 import { RedDwarf } from '_dwarfs/index';
 import { UserInput } from '_controls/index';
 
@@ -60,7 +62,7 @@ class World {
       container: this.container,
       // CAV-021 (IP9 delta): InventoryService joins the exposed services —
       // specs seed dwarf carried goods through the real CAV-019 write API.
-      services: { EntityService, MapService, PlacementService, InteractionService, InventoryService },
+      services: { EntityService, MapService, PlacementService, InteractionService, InventoryService, JobService },
       helpers: {
         // Projected screen (client) position of a grid cell centre, resolved
         // through the live camera — Cypress hovers with document coordinates.
@@ -85,10 +87,29 @@ class World {
           EntityService.Instance.AddDwarf(dwarf);
           return dwarf;
         },
-        addStair: (x: number, y: number) => {
+                addStair: (x: number, y: number) => {
           const stair = new Stair(new Vector3(x, y, 0));
           EntityService.Instance.AddStair(stair);
           return stair;
+        },
+        // CAV-023 (test design WLD-01): seed a storage house with stock —
+        // goods the early game cannot produce yet (nothing in live gameplay
+        // fills storages). Registers a real built SmallStorageHouse at the
+        // cell through the RegisterSeed-style direct path (registry + scene +
+        // map — deliberately NOT AddBuilding, whose construction branch would
+        // give the seeded storage its own goods requirements and prep job),
+        // then stocks it through the real InventoryService.Add. `item` is an
+        // ItemIds value or its name (specs cannot import the enum — they live
+        // outside the app bundle).
+        seedStorage: (x: number, y: number, item: ItemIds | string, qty: number) => {
+          const itemKey = typeof item === 'string' ? (ItemIds as any)[item] : item;
+          const storage = new SmallStorageHouse(new THREE.Vector3(x, y, 0));
+          storage.state = 4;
+          EntityService.Instance.buildings.push(storage);
+          this.scene.add(storage.BuildObject());
+          MapService.Instance.Build(storage.position, storage.height, storage.width);
+          InventoryService.Instance.Add(storage, itemKey, qty);
+          return storage;
         },
       },
     };

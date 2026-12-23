@@ -81,3 +81,28 @@ export function entityAt(x: number, y: number): Cypress.Chainable<unknown> {
     return service.GetEntityAtPosition({ x, y, z: 0 });
   });
 }
+
+// CAV-023 (test design §7): stock seeding + goods-flow assertions through the
+// app-bundle hook. `seedStorage` wraps the World helper (a real built
+// SmallStorageHouse stocked through the real InventoryService.Add); `getStock`
+// reads one item's total across a building; `jobOfKind` finds jobs by type in
+// the JobService queue.
+export function seedStorage(x: number, y: number, item: number | string, qty: number): Cypress.Chainable<unknown> {
+  return cy.window().then((win: any) => win.__cw.helpers.seedStorage(x, y, item, qty));
+}
+
+export function getStock(storage: unknown, item: number | string): Cypress.Chainable<number> {
+  return cy.window().then((win: any) => {
+    const InventoryService = win.__cw.services.InventoryService.Instance;
+    // ItemIds 9 = Bamboo (the enum itself is not on the hook).
+    const itemKey = typeof item === 'string' ? { Bamboo: 9, Wood: 0, Stone: 1 }[item as string] : item;
+    return InventoryService.Count(storage, itemKey);
+  });
+}
+
+export function jobOfKind(kind: string): Cypress.Chainable<unknown | null> {
+  return cy.window().then((win: any) => {
+    const jobs = win.__cw.services.JobService.Instance.jobs as any[];
+    return jobs.find(job => job.constructor.name === kind) || null;
+  });
+}

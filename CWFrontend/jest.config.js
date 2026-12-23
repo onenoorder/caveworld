@@ -89,6 +89,29 @@ module.exports = {
     'src/components/Panel/DwarfCarriedView.tsx',
     'src/components/Panel/useSelection.tsx',
     'src/components/Panel/panelViews.tsx',
+    // Gated files (CAV-023, goods preparation): the jobs/, tasks/ and goals/
+    // folders enter the pool for the FIRST time (test design §6 ratchet delta)
+    // — every file this story created or touched, plus the barrels it
+    // extended (0/0 counters, compile-time + re-export gated like the
+    // buildings/dwarfs barrels above).
+    'src/entities/buildings/inventory/ConstructionGoodsConfig.tsx',
+    'src/jobs/index.ts',
+    'src/jobs/Job.tsx',
+    'src/jobs/BuildingConstructionJob.tsx',
+    'src/jobs/GoodsPrepJob.tsx',
+    'src/tasks/index.ts',
+    'src/tasks/Task.tsx',
+    'src/tasks/GoodsDeliveryTask.tsx',
+    'src/goals/index.ts',
+    'src/goals/Goal.tsx',
+    'src/goals/CompositeGoal.tsx',
+    'src/goals/DeliverGoodsGoal.tsx',
+    'src/goals/CollectGoodsGoal.tsx',
+    'src/goals/WithdrawGoodsGoal.tsx',
+    'src/goals/DepositStagedGoal.tsx',
+    'src/goals/GoodsSourceFinder.tsx',
+    'src/goals/CraftStairGoal.tsx',
+    'src/goals/DeconstructScaffoldingGoal.tsx',
     // Gated files (CAV-026, sleep cycle): the two goal modules this story
     // creates/touches (SleepGoal is pure logic — NOT allow-list eligible),
     // the spawn policy + factory pass-through it modifies, and the goals

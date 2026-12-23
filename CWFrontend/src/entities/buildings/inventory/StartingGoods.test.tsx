@@ -13,18 +13,16 @@ import { MainHouse } from '_houses/index';
 
 describe('StartingGoods (CAV-024 SG)', () => {
   describe('table shape', () => {
-    it('SG-01: MainHouse is configured with 20 Wood + 20 Stone — provisional values pinned, counts within 1..64 (D2/D5, AC-2/AC-3)', () => {
+    it('SG-01: MainHouse is stocked for the requested buildings and 60 stairs (D2/D5, AC-2/AC-3)', () => {
       // Arrange + Act
       const entries = STARTING_GOODS.MainHouse;
 
       // Assert
-      expect(entries).toHaveLength(2);
-      expect(entries[0]).toEqual({ itemType: ItemIds.Wood, count: 20 });
-      expect(entries[1]).toEqual({ itemType: ItemIds.Stone, count: 20 });
-      for (const entry of entries) {
-        expect(entry.count).toBeGreaterThanOrEqual(1);
-        expect(entry.count).toBeLessThanOrEqual(64);
-      }
+      expect(entries).toEqual([
+        { itemType: ItemIds.Bamboo, count: 128 },
+        { itemType: ItemIds.Stone, count: 22 },
+        { itemType: ItemIds.Wood, count: 6 },
+      ]);
     });
 
     it('SG-02: GetStartingGoods returns the table entries for the configured type (D2, AC-1 precondition/AC-3 — data flows from the table, no logic)', () => {
@@ -52,9 +50,9 @@ describe('StartingGoods (CAV-024 SG)', () => {
       // Arrange
       const entries = GetStartingGoods('MainHouse');
 
-      // Act + Assert — Wood → slot 0, Stone → slot 1 via Inventory's
-      // index-order semantics.
-      expect(entries[0].itemType).toBe(ItemIds.Wood);
+      // Act + Assert — declared item order is preserved for deterministic
+      // allocation; Bamboo fills two physical slots.
+      expect(entries[0].itemType).toBe(ItemIds.Bamboo);
       expect(entries[1].itemType).toBe(ItemIds.Stone);
       expect(entries.map(entry => entry.itemType)).toEqual(
         STARTING_GOODS.MainHouse.map(entry => entry.itemType)
@@ -70,8 +68,9 @@ describe('StartingGoods (CAV-024 SG)', () => {
 
       // Assert — mirrors CAV-022 INV-16: ids and counts only.
       expect(roundTripped).toEqual([
-        { itemType: ItemIds.Wood, count: 20 },
-        { itemType: ItemIds.Stone, count: 20 },
+        { itemType: ItemIds.Bamboo, count: 128 },
+        { itemType: ItemIds.Stone, count: 22 },
+        { itemType: ItemIds.Wood, count: 6 },
       ]);
       expect(roundTripped[0].itemType).toEqual(entries[0].itemType);
     });
@@ -85,8 +84,10 @@ describe('StartingGoods (CAV-024 SG)', () => {
       // Act
       const error = ValidateStartingGoods(entries, 10);
 
-      // Assert — 2 entries ≤ 10 slots, counts valid.
+      // Assert — the table fits the four physical stacks within 10 slots.
       expect(error).toBeNull();
+      expect(ValidateStartingGoods(entries, 4)).toBeNull();
+      expect(ValidateStartingGoods(entries, 3)).toMatch(/capacity/i);
     });
 
     it('SG-05: rule 1 — duplicate itemType is rejected with a message naming the rule (D4, AC-4)', () => {
@@ -119,24 +120,22 @@ describe('StartingGoods (CAV-024 SG)', () => {
       expect(negativeError).not.toBeNull();
     });
 
-    it('SG-07: rule 2 upper bound — count > 64 is rejected; 65 is the first invalid value (D4, AC-2/AC-4)', () => {
+    it('SG-07: quantities over 64 are accepted when there are enough slots for multiple stacks (D4)', () => {
       // Arrange
       const entries = [{ itemType: ItemIds.Wood, count: 65 }];
 
-      // Act
-      const error = ValidateStartingGoods(entries, 10);
-
-      // Assert
-      expect(error).not.toBeNull();
-      expect(error).toMatch(/stack size limit/i);
+      // Act + Assert
+      expect(ValidateStartingGoods(entries, 2)).toBeNull();
+      expect(ValidateStartingGoods(entries, 1)).toMatch(/capacity/i);
     });
 
-    it('SG-08: rule 3 — more entries than slot capacity is rejected with a message naming capacity (D4, AC-4 — the cannot-fit guard)', () => {
-      // Arrange — 3 distinct entries vs 2 slots.
+    it('SG-08: required stacks exceeding slot capacity are rejected (D4, AC-4)', () => {
+      // Arrange — two single-stack entries and one two-stack entry vs
+      // two available slots.
       const entries = [
         { itemType: ItemIds.Wood, count: 10 },
         { itemType: ItemIds.Stone, count: 10 },
-        { itemType: ItemIds.Steel, count: 10 },
+        { itemType: ItemIds.Steel, count: 65 },
       ];
 
       // Act
@@ -147,7 +146,7 @@ describe('StartingGoods (CAV-024 SG)', () => {
       expect(error).toMatch(/capacity/i);
     });
 
-    it('SG-09: boundary acceptance — count === 64 and entries.length === slotCount are valid (D4 exact-fit edges)', () => {
+    it('SG-09: boundary acceptance — a full stack and exact-fit stack capacity are valid (D4)', () => {
       // Arrange — one full stack; and two distinct entries filling 2 slots.
       const fullStack = [{ itemType: ItemIds.Wood, count: 64 }];
       const exactFit = [
