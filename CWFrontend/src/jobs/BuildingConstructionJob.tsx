@@ -3,18 +3,36 @@ import { IBuilding } from '_entities/index';
 import { Job } from '_jobs/index';
 import { IDwarf } from '_entities/dwarfs';
 import { IGoal } from '_goals/index';
+import { ItemIds } from '_utilities/Enums';
+import { Inventory } from '_buildings/inventory/Inventory';
+import { IInventory } from '_buildings/inventory/IInventory';
+import { GetBuildingGoodsRequirements, GoodsRequirement, StagingSlotCount, CountItem } from '_buildings/inventory/ConstructionGoodsConfig';
 
 class BuildingConstructionJob extends Job {
   building: IBuilding;
   constructScaffoldTask?: ConstructScaffoldTask;
   deconstructScaffoldTask?: DeconstructScaffoldTask;
   isMine: boolean;
-  
+
+  // CAV-023 (architecture D2): the goods surface of this story. Requirements
+  // are computed once in the ctor from (name, width, height); staging is a
+  // plain Inventory domain object owned by the job (NOT the building — the
+  // CAV-022 built-state gate on InventoryService.Add is never widened; the
+  // only writer is DepositToInventory). Unconfigured types (mines, MainHouse)
+  // resolve to zero requirements → the gate below is vacuously open and the
+  // job behaves exactly as before this story.
+  requirements: GoodsRequirement[];
+  staging: IInventory;
+  scaffoldGoodsConsumed: boolean = false;
+
   constructor(building: IBuilding) {
     super(building.position, building.height, building.width, building.name, 0, (building.height * building.width) / 2);
 
     this.building = building;
     this.isMine = building.isMine === true;
+
+    this.requirements = GetBuildingGoodsRequirements(building.name, building.width, building.height);
+    this.staging = new Inventory(StagingSlotCount(this.requirements));
 
     let deconstructScaffoldTask: DeconstructScaffoldTask | undefined;
     if (!this.isMine) {
@@ -33,11 +51,51 @@ class BuildingConstructionJob extends Job {
     }
   }
 
+  // CAV-023 (architecture D6): the gate reads the job-owned staging. True
+  // when every requirement line is fully staged (vacuously true for
+  // zero-requirement jobs).
+  AreGoodsStaged(): boolean {
+    for (const requirement of this.requirements) {
+      if (CountItem(this.staging, requirement.itemType) < requirement.count) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  // CAV-023 (architecture D8): scaffold consumption — a one-shot at the
+  // scaffold→construct phase transition: exactly the w×h scaffolding Bamboo
+  // leaves staging (it becomes embodied in the placed scaffolding); the tier
+  // materials — including the tier's own Bamboo — stay for construction. The
+  // transition is observed where the phase is already observed (the Work
+  // override); the flag makes it fire exactly once even across repeated Work
+  // calls. Zero-requirement jobs no-op (qty 0 → Remove no-op).
+  ConsumeScaffoldGoods(): void {
+    if (this.scaffoldGoodsConsumed)
+      return;
+
+    this.scaffoldGoodsConsumed = true;
+
+    const bamboo = this.requirements.find(requirement => requirement.itemType === ItemIds.Bamboo);
+    if (!bamboo || bamboo.count <= 0)
+      return;
+
+    this.staging.Remove(ItemIds.Bamboo, this.building.width * this.building.height);
+  }
+
   Work(dwarf: IDwarf): IGoal | null {
+    // CAV-023 (architecture D6): defense-in-depth — while goods are missing
+    // no Work call can hand out a construction goal. IsFull() (below) already
+    // makes the job invisible to JobService.Find, so a dispatched dwarf never
+    // holds this job unstaged; this null guards any future dispatch path.
+    if (!this.AreGoodsStaged())
+      return null;
+
     if (this.isMine)
       return super.Work(dwarf);
 
     if (this.constructScaffoldTask?.IsCompleted()) {
+      this.ConsumeScaffoldGoods();
       return super.Work(dwarf);
     } else if (!this.constructScaffoldTask?.IsActivate()) {
       return super.Work(dwarf);
@@ -53,6 +111,13 @@ class BuildingConstructionJob extends Job {
   }
 
   IsFull(): boolean {
+    // CAV-023 (architecture D6): IsFull-primary gating — while goods are
+    // missing the job is invisible to JobService.Find (no dwarf stranded;
+    // free dwarfs see the prep job instead). The last deposit flips this
+    // false and dispatch finds the build job.
+    if (!this.AreGoodsStaged())
+      return true;
+
     if (this.isMine)
       return super.IsFull();
     return this.constructScaffoldTask?.IsActivate() === true

@@ -17,3 +17,11 @@ export * from './ConstructBuildingGoal';
 export * from './DeconstructScaffoldingGoal';
 export * from './DeconstructScaffoldGoal';
 export * from './PlantingGoal';
+// CAV-023: goods-prep transport legs — the storage→site delivery leg, the
+// stair fetch trip, their leaf action goals, and the storage-selection
+// helper (architecture D5/D7).
+export * from './DeliverGoodsGoal';
+export * from './CollectGoodsGoal';
+export * from './WithdrawGoodsGoal';
+export * from './DepositStagedGoal';
+export * from './GoodsSourceFinder';

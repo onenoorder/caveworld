@@ -3,7 +3,7 @@ import { Vector3 } from 'three';
 // houses require cycle from the services side first is the established
 // convention (Plant.test / EntityService.test).
 import { InventoryService, JobService, TextureService, EntityService, MapService } from '_services/index';
-import { Bamboo, Tree, Slot, SlotStatus, SlotView, STACK_SIZE_LIMIT, Woodworks, SmallStorageHouse, STARTING_GOODS, StartingGoodsEntry } from '_buildings/index';
+import { Bamboo, Tree, Slot, SlotStatus, SlotView, STACK_SIZE_LIMIT, Woodworks, SmallStorageHouse, STARTING_GOODS, StartingGoodsEntry, Inventory } from '_buildings/index';
 import { MainHouse, TinyHouse, SmallHouse } from '_houses/index';
 import { ItemIds } from '_utilities/Enums';
 import { RedDwarf, DWARF_CARRY_LIMIT, GiveCarried, TakeCarried } from '_dwarfs/index';
@@ -1077,9 +1077,136 @@ describe('dwarfs barrel (CAV-019 REG-05)', () => {
     const barrel = require('_dwarfs/index');
 
     // Act + Assert
-    expect(barrel.DWARF_CARRY_LIMIT).toBe(6);
+        expect(barrel.DWARF_CARRY_LIMIT).toBe(6);
     expect(typeof barrel.GiveCarried).toBe('function');
     expect(typeof barrel.TakeCarried).toBe('function');
     expect(barrel.CarriedBadge).toBeUndefined();
+  });
+});
+
+// CAV-023 test design suite DTI: DepositToInventory — the dwarf → plain
+// staging-inventory delivery (architecture D5). The Deposit composition
+// minus the built-state gate: staging is an IInventory (not an IBuilding),
+// so a site under construction accepts goods while buildings still only
+// accept at state === 4. Clamp-first duplication guard composed with the
+// delivered slot/64 rules; never throws.
+describe('InventoryService.DepositToInventory (CAV-023 DTI)', () => {
+  // A real dwarf through its constructor (the CAV-019 suite's spawn shape) —
+  // the carried-goods fields live on the base entity.
+  function spawnDwarf(): RedDwarf {
+    return new RedDwarf(new Vector3(0, 0, 0), null);
+  }
+
+  beforeEach(() => {
+    setupTextureDouble();
+    (EntityService as any).Instance = { GetSeedCells: jest.fn(() => []), EnqueueSeed: jest.fn() } as any;
+    (MapService as any).Instance = { CanPlace: jest.fn(() => false) } as any;
+    InventoryService.Setup();
+  });
+
+  it('DTI-01: deposits into an empty plain inventory — no built-state gate applies', () => {
+    // Arrange — the staging is a bare Inventory domain object; no building,
+    // no state — exactly the job-owned staging shape (architecture D2).
+    const service = InventoryService.Instance;
+    const staging = new Inventory(2);
+    const dwarf = spawnDwarf();
+    service.Give(dwarf, ItemIds.Bamboo, 6);
+
+    // Act
+    const result = service.DepositToInventory(dwarf, staging, 6);
+
+    // Assert
+    expect(result).toEqual({ moved: 6 });
+    expect(staging.GetSlots()[0]).toEqual({ itemType: ItemIds.Bamboo, count: 6 });
+    expect(dwarf.carriedItem).toBeNull();
+    expect(dwarf.carriedCount).toBe(0);
+  });
+
+  it('DTI-02: deposits while the source building is under construction — staging never sees the state gate', () => {
+    // Arrange — an *unbuilt* house beside a staging inventory: the dwarf
+    // carries goods destined for the site's staging (not the house).
+    const service = InventoryService.Instance;
+    const unbuiltHouse = new TinyHouse(new Vector3(9, 9, 0));
+    expect(unbuiltHouse.state).toBe(0);
+    const staging = new Inventory(2);
+    const dwarf = spawnDwarf();
+    service.Give(dwarf, ItemIds.Stone, 4);
+
+    // Act
+    const result = service.DepositToInventory(dwarf, staging, 4);
+
+    // Assert — the delivery works (a site MUST accept goods mid-build);
+    // the unbuilt house's own inventory stays untouched.
+    expect(result).toEqual({ moved: 4 });
+    expect(staging.GetSlots()[0]).toEqual({ itemType: ItemIds.Stone, count: 4 });
+    expect(service.Count(unbuiltHouse, ItemIds.Stone)).toBe(0);
+  });
+
+  it('DTI-03: clamps to the carried amount — staging never receives more than the dwarf releases (duplication guard)', () => {
+    // Arrange
+    const service = InventoryService.Instance;
+    const staging = new Inventory(2);
+    const dwarf = spawnDwarf();
+    service.Give(dwarf, ItemIds.Bamboo, 3);
+
+    // Act
+    const result = service.DepositToInventory(dwarf, staging, 10);
+
+    // Assert
+    expect(result).toEqual({ moved: 3 });
+    expect(staging.GetSlots()[0].count).toBe(3);
+    expect(dwarf.carriedCount).toBe(0);
+  });
+
+  it('DTI-04: a partial accept leaves the remainder carried — no loss on overflow', () => {
+    // Arrange — the dwarf carries a full window of 6; the staging's single
+    // slot holds 60, so exactly 4 more fit.
+    const service = InventoryService.Instance;
+    const staging = new Inventory(1);
+    staging.Add(ItemIds.Wood, 60);
+    const dwarf = spawnDwarf();
+    service.Give(dwarf, ItemIds.Wood, 6);
+
+    // Act
+    const result = service.DepositToInventory(dwarf, staging, 6);
+
+    // Assert — the free capacity landed; the remainder stays carried.
+    expect(result).toEqual({ moved: 4 });
+    expect(staging.GetSlots()[0].count).toBe(64);
+    expect(dwarf.carriedItem).toBe(ItemIds.Wood);
+    expect(dwarf.carriedCount).toBe(2);
+  });
+
+  it('DTI-05: carrying nothing or qty <= 0 moves nothing; the never-throws sweep holds', () => {
+    // Arrange
+    const service = InventoryService.Instance;
+    const staging = new Inventory(1);
+    const emptyDwarf = spawnDwarf();
+    const carryingDwarf = spawnDwarf();
+    service.Give(carryingDwarf, ItemIds.Stone, 5);
+
+    // Act + Assert
+    expect(service.DepositToInventory(emptyDwarf, staging, 5)).toEqual({ moved: 0 });
+    expect(service.DepositToInventory(carryingDwarf, staging, 0)).toEqual({ moved: 0 });
+    expect(service.DepositToInventory(carryingDwarf, staging, -2)).toEqual({ moved: 0 });
+    expect(staging.GetSlots()[0].count).toBe(0);
+    expect(carryingDwarf.carriedCount).toBe(5);
+  });
+
+  it('DTI-06: two carries stack into one partial slot — the domain Add slot rules hold', () => {
+    // Arrange — two dwarfs each carry a leg of 6 into the same staging.
+    const service = InventoryService.Instance;
+    const staging = new Inventory(2);
+    const first = spawnDwarf();
+    const second = spawnDwarf();
+
+    // Act
+    service.Give(first, ItemIds.Bamboo, 6);
+    service.DepositToInventory(first, staging, 6);
+    service.Give(second, ItemIds.Bamboo, 6);
+    service.DepositToInventory(second, staging, 6);
+
+    // Assert — plain Add slot semantics: one partial stack, no waste.
+    expect(staging.GetSlots()[0]).toEqual({ itemType: ItemIds.Bamboo, count: 12 });
   });
 });

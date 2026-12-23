@@ -228,7 +228,7 @@ describe('World (CAV-002)', () => {
       expect(dwarf.position.y).toBe(20);
     });
 
-    it('addStair registers a stair at the requested cell via the real service', () => {
+        it('addStair registers a stair at the requested cell via the real service', () => {
       // Arrange
       const { sceneAdds } = makeWorld();
       const hook = (window as any).__cw;
@@ -241,6 +241,47 @@ describe('World (CAV-002)', () => {
       expect(sceneAdds).toContain(stair.object);
       expect((MapService as any).Instance.Build).toHaveBeenCalledWith(stair.position, 1, 1);
       expect((MapService as any).Instance.SetClimbable).toHaveBeenCalledWith(stair.position);
+    });
+
+    // CAV-023 (test design WLD-01): the seedStorage helper — stock seeding
+    // for goods the early game cannot produce yet. The helper registers a
+    // real built SmallStorageHouse and stocks it through InventoryService.
+    it('seedStorage registers a built SmallStorageHouse at the requested cell', () => {
+      // Arrange — WorldRuntime is mocked at the boundary, so the service boot
+      // it normally performs is staged here. The helper registers through the
+      // RegisterSeed-style direct path (registry + scene + map) — never
+      // AddBuilding, whose construction branch would hand a storage its own
+      // goods requirements and prep job.
+      InventoryService.Setup();
+      const { sceneAdds } = makeWorld();
+      const hook = (window as any).__cw;
+
+      // Act
+      const storage = hook.helpers.seedStorage(40, 30, 'Bamboo', 20);
+
+      // Assert — registered, built (state 4), on the scene, on the map.
+      expect(EntityService.Instance.buildings).toContain(storage);
+      expect(sceneAdds).toContain(storage.object);
+      expect(storage.state).toBe(4);
+      expect(storage.name).toBe('SmallStorageHouse');
+      expect((MapService as any).Instance.Build).toHaveBeenCalledWith(storage.position, 2, 2);
+      expect(JobService.Instance.jobs.filter((j: any) => j.buildJob !== undefined)).toHaveLength(0);
+    });
+
+    it('seedStorage stocks the item through the real InventoryService (name or id)', () => {
+      // Arrange
+      InventoryService.Setup();
+      makeWorld();
+      const hook = (window as any).__cw;
+
+      // Act — the string form (specs outside the bundle cannot import ItemIds)
+      // and the numeric form must seed identically.
+      const byName = hook.helpers.seedStorage(40, 30, 'Bamboo', 20);
+      const byId = hook.helpers.seedStorage(46, 30, 0 /* ItemIds.Wood */, 5);
+
+      // Assert
+      expect(InventoryService.Instance.Count(byName, 9 /* ItemIds.Bamboo */)).toBe(20);
+      expect(InventoryService.Instance.Count(byId, 0 /* ItemIds.Wood */)).toBe(5);
     });
   });
 
