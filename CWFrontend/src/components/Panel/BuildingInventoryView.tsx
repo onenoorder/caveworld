@@ -42,6 +42,26 @@ export function BuildingInventoryView({ view }: { view: BuildingPanelView }): JS
           <span className="row__value" style={valueStyle}>{view.state === 4 ? 'Built' : 'Under construction'}</span>
         </li>
       )}
+      {view.isHouse && (
+        view.residents && view.residents.length > 0
+          ? view.residents.map((resident, index) => (
+              <li
+                className="row row--resident"
+                key={index}
+                data-resident-index={index}
+                style={rowStyle}
+              >
+                <span className="row__label" style={labelStyle}>{index === 0 ? 'Residents' : ''}</span>
+                <span className="row__value" style={valueStyle}>{resident}</span>
+              </li>
+            ))
+          : (
+              <li className="row row--resident row--no-residents" data-no-residents style={rowStyle}>
+                <span className="row__label" style={labelStyle}>Residents</span>
+                <span className="row__value row__value--dim" style={{ ...valueStyle, color: COLORS.parchmentDim }}>No residents</span>
+              </li>
+            )
+      )}
       {view.slots.map((slot, index) => {
         const status = slot.status;
         const itemName = slot.itemType === null ? '—' : ItemIds[slot.itemType];

@@ -15,6 +15,9 @@ export interface BuildingPanelView {
   name: string;
   state: number;
   slots: SlotView[];
+  isHouse?: boolean;
+  residents?: string[];
+  residentLabels?: string[];
 }
 
 export interface DwarfPanelView {
@@ -26,6 +29,7 @@ export interface DwarfPanelView {
   hasCarriedContract: boolean;
   carriedItem: ItemIds | null;
   carriedCount: number;
+  homeName?: string | null;
 }
 
 const KIND_LABELS: Record<DwarfKind, string> = {
@@ -35,10 +39,21 @@ const KIND_LABELS: Record<DwarfKind, string> = {
 };
 
 export function GetBuildingPanelView(building: IBuilding): BuildingPanelView {
+  const isHouse = 'residence' in building;
+  const residents = isHouse
+    ? (building as IBuilding & { residence: IDwarf[] }).residence.map(dwarf => {
+        const index = EntityService.Instance.dwarfs.indexOf(dwarf);
+        return `${KIND_LABELS[dwarf.kind]}${index >= 0 ? ` #${index + 1}` : ''}`;
+      })
+    : [];
+
   return {
     name: building.name,
     state: building.state,
     slots: InventoryService.Instance.GetBuildingStock(building),
+    isHouse,
+    residents,
+    residentLabels: residents,
   };
 }
 
@@ -56,5 +71,6 @@ export function GetDwarfPanelView(dwarf: IDwarf): DwarfPanelView {
     hasCarriedContract,
     carriedItem: hasCarriedContract ? dwarf.carriedItem : null,
     carriedCount: hasCarriedContract ? dwarf.carriedCount : 0,
+    homeName: dwarf.home?.name ?? null,
   };
 }
