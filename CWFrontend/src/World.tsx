@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { Vector3 } from 'three';
 import { IEntity, Stair } from '_entities/index';
 import WorldRuntime from './WorldRuntime';
-import { TextureService, EntityService, SpawnService, MapService, PlacementService, InteractionService, InventoryService } from '_services/index';
+import { TextureService, EntityService, SpawnService, MapService, PlacementService, InteractionService, InventoryService, JobService } from '_services/index';
 import { SmallStorageHouse } from '_buildings/index';
 import { ItemIds } from '_utilities/Enums';
 import { RedDwarf } from '_dwarfs/index';
@@ -62,7 +62,7 @@ class World {
       container: this.container,
       // CAV-021 (IP9 delta): InventoryService joins the exposed services —
       // specs seed dwarf carried goods through the real CAV-019 write API.
-      services: { EntityService, MapService, PlacementService, InteractionService, InventoryService },
+      services: { EntityService, MapService, PlacementService, InteractionService, InventoryService, JobService },
       helpers: {
         // Projected screen (client) position of a grid cell centre, resolved
         // through the live camera — Cypress hovers with document coordinates.

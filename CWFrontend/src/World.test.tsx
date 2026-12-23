@@ -169,9 +169,12 @@ describe('World (CAV-002)', () => {
       expect(hook.services.EntityService).toBe(EntityService);
       expect(hook.services.MapService).toBe(MapService);
       expect(hook.services.PlacementService).toBe(PlacementService);
-      // CAV-021 (IP9 delta): InventoryService exposed for e2e goods seeding.
+            // CAV-021 (IP9 delta): InventoryService exposed for e2e goods seeding.
+      // CAV-023: JobService exposed — the goods-prep specs assert prep-job
+      // registration through the live queue.
       expect(hook.services.InteractionService).toBe(InteractionService);
       expect(hook.services.InventoryService).toBe(InventoryService);
+      expect(hook.services.JobService).toBe(JobService);
     });
 
     it('worldToScreen projects cell centres through the camera onto the canvas rect', () => {

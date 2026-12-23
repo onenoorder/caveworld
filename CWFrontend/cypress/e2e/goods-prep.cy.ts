@@ -64,8 +64,11 @@ describe('CAV-023 goods preparation (INT-1, INT-4)', () => {
     });
 
     // AC-1: the storage stock drains by exactly the requirement (Bamboo 8,
-    // Stone 4) — nothing more, nothing less.
-    cy.window({ timeout: 60000 }).should((win: any) => {
+    // Stone 4) — nothing more, nothing less. The full haul is 3 out-and-back
+    // carry-legs (Bamboo 6+2, Stone 4) at the engine's walk speed (~0.2
+    // cells/s, 0.5s per 30° turn step) — ~2 minutes of sim time end to end,
+    // so the poll window is sized to the physics, not the CI clock.
+    cy.window({ timeout: 240000 }).should((win: any) => {
       const storages = win.__cw.services.EntityService.Instance.buildings.filter(
         (b: any) => b.name === 'SmallStorageHouse'
       );
@@ -76,7 +79,7 @@ describe('CAV-023 goods preparation (INT-1, INT-4)', () => {
     });
 
     // AC-2: with goods staged, construction starts (buildProgress advances).
-    cy.window({ timeout: 60000 }).should((win: any) => {
+    cy.window({ timeout: 240000 }).should((win: any) => {
       const placed = win.__cw.services.EntityService.Instance.GetEntityAtPosition({ x: PLACEMENT_CELL.x, y: PLACEMENT_CELL.y, z: 0 });
       expect(placed.buildProgress, 'construction started after staging').to.be.greaterThan(0);
     });
@@ -107,11 +110,12 @@ describe('CAV-023 goods preparation (INT-1, INT-4)', () => {
       expect(prepJob, 'prep job stays open while stock is missing').to.not.be.undefined;
     });
 
-    // Wait-release: seed the stock; the polls find it and construction starts.
+    // Wait-release: seed the stock; the polls find it and construction starts
+    // (same haul-physics window as INT-1: 3 legs, ~2 minutes end to end).
     seedStorage(STORAGE_CELL.x, STORAGE_CELL.y, BAMBOO, 40);
     seedStorage(STORAGE_CELL.x + 3, STORAGE_CELL.y, STONE, 20);
 
-    cy.window({ timeout: 60000 }).should((win: any) => {
+    cy.window({ timeout: 240000 }).should((win: any) => {
       const placed = win.__cw.services.EntityService.Instance.GetEntityAtPosition({ x: PLACEMENT_CELL.x, y: PLACEMENT_CELL.y, z: 0 });
       expect(placed.buildProgress, 'construction starts after stock lands').to.be.greaterThan(0);
     });
