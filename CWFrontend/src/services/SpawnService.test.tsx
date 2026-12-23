@@ -2,7 +2,7 @@ import { Vector3 } from 'three';
 import { SpawnService } from './SpawnService';
 import { EntityService } from '_services/index';
 import { DwarfFactory } from '_factories/index';
-import { MainHouse } from '_houses/index';
+import { IHouse, MainHouse, TinyHouse } from '_houses/index';
 import { IDwarf } from '_dwarfs/index';
 
 // CAV-026 test design suite SP (SP-01..SP-03): home assignment is spawn
@@ -15,12 +15,14 @@ jest.mock('_factories/index', () => ({
   DwarfFactory: { Build: jest.fn(() => ({ home: null } as unknown as IDwarf)) },
 }));
 
-function makeMainHouse(x: number): MainHouse {
-  // Real house — state 4, limit 10, door offset +1.5 on x.
-  return new MainHouse(new Vector3(x, 64, 0));
+function makeHouse(x: number): TinyHouse {
+  // Real completed house — state 4 and door offset +1.5 on x.
+  const house = new TinyHouse(new Vector3(x, 64, 0));
+  house.state = 4;
+  return house;
 }
 
-function stubEntityService(houses: MainHouse[]) {
+function stubEntityService(houses: IHouse[]) {
   (EntityService as any).Instance = {
     houses,
     dwarfs: [] as IDwarf[],
@@ -31,14 +33,16 @@ function stubEntityService(houses: MainHouse[]) {
 describe('SpawnService home assignment (CAV-026 SP)', () => {
   beforeEach(() => {
     (DwarfFactory.Build as jest.Mock).mockClear();
-    (DwarfFactory.Build as jest.Mock).mockImplementation(() => ({ home: null } as unknown as IDwarf));
+    (DwarfFactory.Build as jest.Mock).mockImplementation(
+      (_id: number, _position: Vector3, home: IHouse | null) => ({ home } as unknown as IDwarf),
+    );
   });
 
   it('SP-01: assigns the nearest eligible house — dwarf.home set, residence registered exactly once, factory receives the house (AC 1, R5)', () => {
     // Arrange — spawn at the far house's door: the near house (door 101.5 →
     // floor-cell 101) is nearer to the spawn point than the far one (201.5).
-    const near = makeMainHouse(100);
-    const far = makeMainHouse(200);
+    const near = makeHouse(100);
+    const far = makeHouse(200);
     stubEntityService([far, near]); // registry order ≠ distance order
 
     const service = new SpawnService(new Vector3(101, 64, 0));
@@ -59,12 +63,12 @@ describe('SpawnService home assignment (CAV-026 SP)', () => {
   });
 
   it('SP-02: capacity accounting — a full house is skipped, the next eligible one is chosen (AC 1, R8)', () => {
-    // Arrange — house A at its limit (10 residents), house B with one seat.
-    const full = makeMainHouse(100);
+    // Arrange — house A at its limit (4 residents), house B with seats.
+    const full = makeHouse(100);
     for (let i = 0; i < full.GetLimit(); i++) {
       full.Add({ home: null } as unknown as IDwarf);
     }
-    const spare = makeMainHouse(200);
+    const spare = makeHouse(200);
     stubEntityService([full, spare]);
 
     const service = new SpawnService(new Vector3(101, 64, 0));
@@ -77,12 +81,12 @@ describe('SpawnService home assignment (CAV-026 SP)', () => {
     expect((DwarfFactory.Build as jest.Mock).mock.calls[0][2]).toBe(spare);
     const dwarf = EntityService.Instance.dwarfs[0];
     expect(spare.residence).toContain(dwarf);
-    expect(full.residence).toHaveLength(10);
+    expect(full.residence).toHaveLength(full.GetLimit());
   });
 
-  it('SP-03: no eligible house — no dwarf is spawned, no crash (AC 2 edge, D3 guard)', () => {
+  it('SP-03: no eligible house — spawn one homeless dwarf that keeps looking (AC 2 edge)', () => {
     // Arrange — the only house is below completion (state 2 ⇒ GetLimit() 0).
-    const unbuilt = makeMainHouse(100);
+    const unbuilt = makeHouse(100);
     unbuilt.state = 2;
     stubEntityService([unbuilt]);
 
@@ -92,8 +96,35 @@ describe('SpawnService home assignment (CAV-026 SP)', () => {
     service.TrySpawn();
 
     // Assert
-    expect(DwarfFactory.Build).not.toHaveBeenCalled();
-    expect(EntityService.Instance.dwarfs).toHaveLength(0);
+    expect(DwarfFactory.Build).toHaveBeenCalledTimes(1);
+    expect((DwarfFactory.Build as jest.Mock).mock.calls[0][2]).toBeNull();
+    expect(EntityService.Instance.dwarfs).toHaveLength(1);
+    expect(EntityService.Instance.dwarfs[0].home).toBeNull();
     expect(unbuilt.residence).toHaveLength(0);
+  });
+
+  it('SP-04: main house is never assigned as a dwarf home', () => {
+    const main = new MainHouse(new Vector3(100, 64, 0));
+    stubEntityService([main]);
+
+    const service = new SpawnService(new Vector3(101, 64, 0));
+    service.TrySpawn();
+
+    expect(DwarfFactory.Build).toHaveBeenCalledTimes(1);
+    expect((DwarfFactory.Build as jest.Mock).mock.calls[0][2]).toBeNull();
+    expect(main.residence).toHaveLength(0);
+  });
+
+  it('SP-05: an existing homeless dwarf is assigned when a completed house becomes available', () => {
+    const house = makeHouse(200);
+    stubEntityService([house]);
+    const homeless = { home: null } as unknown as IDwarf;
+    EntityService.Instance.dwarfs.push(homeless);
+
+    const service = new SpawnService(new Vector3(101, 64, 0));
+    service.TrySpawn();
+
+    expect(homeless.home).toBe(house);
+    expect(house.residence).toContain(homeless);
   });
 });

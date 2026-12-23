@@ -79,11 +79,9 @@ class World {
           };
         },
                 addDwarf: (x: number, y: number) => {
-          const dwarf = new RedDwarf(new Vector3(x, y, 0), this.runtime.mainHouse);
-          // CAV-026 (D9 parity): production TrySpawn registers the dwarf via
-          // house.Add — the seed helper must match so e2e seeds behave like
-          // spawned dwarfs (residence populated, capacity accounted).
-          this.runtime.mainHouse.Add(dwarf);
+          const dwarf = new RedDwarf(new Vector3(x, y, 0), null);
+          // CAV-026: seed dwarfs start homeless and are assigned by the
+          // SpawnService when an eligible non-main house has capacity.
           EntityService.Instance.AddDwarf(dwarf);
           return dwarf;
         },
