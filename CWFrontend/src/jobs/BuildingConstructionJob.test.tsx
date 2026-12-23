@@ -4,7 +4,7 @@ import { ConstructBuildingTask, ConstructScaffoldTask, DeconstructScaffoldTask }
 import { ConstructScaffoldingGoal, ConstructBuildingGoal } from '_goals/index';
 import { InventoryService } from '_services/index';
 import { ItemIds } from '_utilities/Enums';
-import { TinyHouse } from '_houses/index';
+import { TinyHouse, SmallHouse } from '_houses/index';
 import { CoalMine } from '_buildings/mines/index';
 import { Inventory } from '_buildings/inventory/Inventory';
 import { IDwarf } from '_dwarfs/index';
@@ -213,6 +213,24 @@ describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
       // Act + Assert — the branch returns null while the phase runs.
       expect(job.Work(dwarf)).toBeNull();
     });
+
+    it('BCJ-10d: consumed scaffold goods do not block Small House construction dispatch', () => {
+      const job = new BuildingConstructionJob(new SmallHouse(new Vector3(8, 8, 0)));
+      job.staging.Add(ItemIds.Bamboo, 13);
+      job.staging.Add(ItemIds.Stone, 4);
+      const dwarf = makeDwarf();
+
+      const scaffoldGoal = job.Work(dwarf) as any;
+      scaffoldGoal.Run(0.016);
+      scaffoldGoal.completed = true;
+
+      expect(job.constructScaffoldTask?.IsActivate()).toBe(false);
+      expect(job.constructScaffoldTask?.IsCompleted()).toBe(true);
+      expect(job.Work(dwarf)).toBeInstanceOf(ConstructBuildingGoal);
+      expect(job.AreGoodsStaged()).toBe(true);
+      expect(job.IsFull()).toBe(false);
+      expect(job.Work(dwarf)).toBeInstanceOf(ConstructBuildingGoal);
+    });
   });
 
   describe('scaffold goods consumption (architecture D8)', () => {
@@ -225,9 +243,8 @@ describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
 
       // Act — the real LifeGoal cycle: Work hands out the scaffold goal, the
       // goal activates and completes, the next Work call observes the phase
-      // transition and fires the one-shot consumption. The Work after that
-      // returns null (the scaffold task is active — the pre-existing phase
-      // gate holds the handed-out construct goal).
+      // transition and fires the one-shot consumption. Construction tasks
+      // remain dispatchable after that transition.
       const scaffoldGoal = job.Work(dwarf) as any;
       expect(scaffoldGoal).toBeInstanceOf(ConstructScaffoldingGoal);
       scaffoldGoal.Run(0.016);        // Activate
@@ -239,7 +256,7 @@ describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
       // of the 8); the tier materials stay for construction; the flag is
       // latched: an explicit re-consume attempt moves nothing.
       expect(constructGoal).toBeInstanceOf(ConstructBuildingGoal);
-      expect(phaseHeldGoal).toBeNull();
+      expect(phaseHeldGoal).toBeInstanceOf(ConstructBuildingGoal);
       const bambooLeft = job.staging.GetSlots().filter(s => s.itemType === ItemIds.Bamboo).reduce((t, s) => t + s.count, 0);
       expect(bambooLeft).toBe(4);
       expect(job.staging.GetSlots().filter(s => s.itemType === ItemIds.Stone).reduce((t, s) => t + s.count, 0)).toBe(4);

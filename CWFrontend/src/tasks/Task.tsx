@@ -10,7 +10,7 @@ export abstract class Task implements ITask {
   }
 
   IsActivate(): boolean {
-    return this.goal ? this.goal.active : false;
+    return this.goal ? this.goal.active && !this.goal.completed : false;
   }
 
   abstract CreateGoal(dwarf: IDwarf): IGoal;

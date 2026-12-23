@@ -53,10 +53,14 @@ class BuildingConstructionJob extends Job {
 
   // CAV-023 (architecture D6): the gate reads the job-owned staging. True
   // when every requirement line is fully staged (vacuously true for
-  // zero-requirement jobs).
+  // zero-requirement jobs). Once scaffolding is built, its Bamboo is consumed,
+  // so only the remaining tier materials are required.
   AreGoodsStaged(): boolean {
     for (const requirement of this.requirements) {
-      if (CountItem(this.staging, requirement.itemType) < requirement.count) {
+      const scaffoldBamboo = this.scaffoldGoodsConsumed && requirement.itemType === ItemIds.Bamboo
+        ? this.building.width * this.building.height
+        : 0;
+      if (CountItem(this.staging, requirement.itemType) < requirement.count - scaffoldBamboo) {
         return false;
       }
     }
