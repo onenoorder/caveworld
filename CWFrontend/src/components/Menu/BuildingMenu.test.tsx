@@ -207,14 +207,14 @@ describe('BuildingMenu (CAV-017 BM)', () => {
     expect(screen.getByAltText('MediumHouse')).not.toHaveAttribute('title');
   });
 
-  it('T-BM-12: all 20 icons carry image-rendering: pixelated (the directed visual delta)', () => {
+  it('T-BM-12: all 20 icons use the browser default image rendering', () => {
     // Arrange
     render(<BuildingMenu />);
 
     // Act + Assert
     const alts = GATE_MANIFEST.map(entry => entry.alt);
     for (const alt of alts) {
-      expect(screen.getByAltText(alt).style.imageRendering).toBe('pixelated');
+      expect(screen.getByAltText(alt).style.imageRendering).toBe('');
     }
   });
 

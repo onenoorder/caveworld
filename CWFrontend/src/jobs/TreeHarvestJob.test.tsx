@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import { EntityService, InventoryService, JobService, MapService, TextureService } from '_services/index';
-import { Tree, TreeForest } from '_buildings/index';
+import { SmallStorageHouse, Tree, TreeForest } from '_buildings/index';
 import { TreeHarvestGoal } from '_goals/index';
 import { TreeHarvestJob } from '_jobs/index';
 import { IDwarf } from '_entities/dwarfs/index';
@@ -19,6 +19,7 @@ function setupServices() {
     }),
   };
   (EntityService as any).Instance = {
+    buildings: [],
     GetSeedCells: jest.fn(() => []),
     EnqueueSeed: jest.fn(),
     RemoveTreeSection: jest.fn((forest: TreeForest, sectionId: number) =>
@@ -105,6 +106,9 @@ describe('Tree forest harvesting', () => {
     forest.Tick(900);
     const job = JobService.Instance.jobs[0] as TreeHarvestJob;
     const dwarf = makeDwarf();
+    const storage = new SmallStorageHouse(new Vector3(11, 10, 0));
+    storage.state = 4;
+    EntityService.Instance.buildings.push(storage);
     const goal = job.Work(dwarf) as TreeHarvestGoal;
     const sectionId = goal.sectionId;
     const visualStateCount = textureStates.length;
@@ -125,9 +129,15 @@ describe('Tree forest harvesting', () => {
     expect(dwarf.carriedCount).toBe(3);
     expect(forest.sections.some(section => section.id === sectionId)).toBe(false);
     expect(forest.sections).toHaveLength(2);
+    for (let index = 0; index < 6 && !goal.completed; index++)
+      goal.Run(0.3);
+
     expect(goal.completed).toBe(true);
+    expect(dwarf.carriedCount).toBe(0);
+    expect(InventoryService.Instance.Count(storage, ItemIds.Wood)).toBe(3);
     forest.Tick(Tree.HarvestSeconds);
-    expect(dwarf.carriedCount).toBe(3);
+    expect(dwarf.carriedCount).toBe(0);
+    expect(InventoryService.Instance.Count(storage, ItemIds.Wood)).toBe(3);
   });
 
   it('only enqueues seeds beside mature trees', () => {

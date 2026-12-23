@@ -51,6 +51,26 @@ export function FindNearestStorageWithStock(item: ItemIds, from: Vector3): IBuil
   return mainHouse || null;
 }
 
+export function FindNearestStorageWithCapacity(item: ItemIds, from: Vector3): IBuilding | null {
+  let nearest: IBuilding | null = null;
+  let nearestDistance = Infinity;
+
+  for (const building of EntityService.Instance.buildings) {
+    if (!IsStorage(building) ||
+        InventoryService.Instance.CanAccept(building, item, 1) <= 0) {
+      continue;
+    }
+
+    const distance = building.position.distanceTo(from);
+    if (distance < nearestDistance) {
+      nearestDistance = distance;
+      nearest = building;
+    }
+  }
+
+  return nearest;
+}
+
 function IsStorage(building: IBuilding): building is IStorage {
   return 'maxWorkers' in building && 'workers' in building;
 }

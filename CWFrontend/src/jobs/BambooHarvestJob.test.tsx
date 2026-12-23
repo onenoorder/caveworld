@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import { EntityService, InventoryService, JobService, MapService, TextureService } from '_services/index';
-import { Bamboo, BambooField } from '_buildings/index';
+import { Bamboo, BambooField, SmallStorageHouse } from '_buildings/index';
 import { BambooHarvestGoal } from '_goals/index';
 import { BambooHarvestJob } from '_jobs/index';
 import { IDwarf } from '_entities/dwarfs/index';
@@ -19,6 +19,7 @@ function setupServices() {
     GetBuildingTextureWithState: jest.fn(() => fakeTexture),
   };
   (EntityService as any).Instance = {
+    buildings: [],
     GetSeedCells: jest.fn(() => []),
     EnqueueSeed: jest.fn(),
     RemoveBambooSection: jest.fn((field: BambooField, sectionId: number) =>
@@ -126,6 +127,9 @@ describe('Bamboo field harvesting', () => {
     field.Tick(320);
     const job = JobService.Instance.jobs[0] as BambooHarvestJob;
     const dwarf = makeDwarf();
+    const storage = new SmallStorageHouse(new Vector3(11, 10, 0));
+    storage.state = 4;
+    EntityService.Instance.buildings.push(storage);
     const goal = job.Work(dwarf) as BambooHarvestGoal;
     const sectionId = goal.sectionId;
 
@@ -146,7 +150,12 @@ describe('Bamboo field harvesting', () => {
     expect(dwarf.carriedCount).toBe(6);
     expect(field.sections.some(section => section.id === sectionId)).toBe(false);
     expect(field.sections).toHaveLength(2);
+    for (let index = 0; index < 6 && !goal.completed; index++)
+      goal.Run(0.3);
+
     expect(goal.completed).toBe(true);
+    expect(dwarf.carriedCount).toBe(0);
+    expect(InventoryService.Instance.Count(storage, ItemIds.Bamboo)).toBe(6);
   });
 
   it('closes the field job after harvesting leaves one mature section', () => {

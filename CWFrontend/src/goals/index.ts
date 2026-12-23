@@ -28,3 +28,4 @@ export * from './CollectGoodsGoal';
 export * from './WithdrawGoodsGoal';
 export * from './DepositStagedGoal';
 export * from './GoodsSourceFinder';
+export * from './StoreCarriedGoodsGoal';

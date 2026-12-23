@@ -4,6 +4,7 @@ import type { TreeForest } from '_buildings/TreeForest';
 import { MapService } from '_services/index';
 import { CompositeGoal } from './CompositeGoal';
 import { FollowPathGoal } from './FollowPathGoal';
+import { StoreCarriedGoodsGoal } from './StoreCarriedGoodsGoal';
 
 export class TreeHarvestGoal extends CompositeGoal {
   forest: TreeForest;
@@ -11,6 +12,7 @@ export class TreeHarvestGoal extends CompositeGoal {
   jobId: number;
   target: Vector3;
   private harvesting: boolean = false;
+  private storing: boolean = false;
 
   constructor(dwarf: IDwarf, forest: TreeForest, sectionId: number, jobId: number) {
     super(dwarf, 'TreeHarvest');
@@ -39,7 +41,15 @@ export class TreeHarvestGoal extends CompositeGoal {
       return returnValue;
 
     if (this.harvesting) {
-      this.completed = this.forest.IsSectionHarvestComplete(this.sectionId);
+      if (this.forest.IsSectionHarvestComplete(this.sectionId) && !this.storing) {
+        this.storing = true;
+        this.subGoals.Push(new StoreCarriedGoodsGoal(this.dwarf));
+        this.completed = false;
+      } else {
+        this.completed = this.storing &&
+          this.forest.IsSectionHarvestComplete(this.sectionId) &&
+          this.dwarf.carriedCount === 0;
+      }
     } else if (this.forest.IsAbsorbed ||
                !this.forest.IsHarvestJobActive(this.jobId) ||
                this.forest.MatureSectionCount <= 1) {

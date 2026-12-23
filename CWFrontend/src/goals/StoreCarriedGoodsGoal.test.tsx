@@ -1,0 +1,65 @@
+import { Vector3 } from 'three';
+import { EntityService, InventoryService, MapService } from '_services/index';
+import { SmallStorageHouse } from '_buildings/index';
+import { ItemIds } from '_utilities/Enums';
+import { StoreCarriedGoodsGoal } from './StoreCarriedGoodsGoal';
+
+function makeDwarf(x: number = 1, y: number = 1) {
+  return {
+    position: new Vector3(x, y, 0),
+    carriedItem: ItemIds.Bamboo as ItemIds | null,
+    carriedCount: 6,
+  } as any;
+}
+
+describe('StoreCarriedGoodsGoal', () => {
+  beforeEach(() => {
+    InventoryService.Setup();
+    (EntityService as any).Instance = { buildings: [] };
+    (MapService as any).Instance = {
+      paths: { ShortestUnweightedPath: jest.fn(() => []) },
+    };
+  });
+
+  it('stores the load in the nearest storage house with free capacity', () => {
+    const dwarf = makeDwarf(5, 5);
+    const nearestFull = new SmallStorageHouse(new Vector3(1, 1, 0));
+    nearestFull.state = 4;
+    InventoryService.Instance.Add(nearestFull, ItemIds.Bamboo, 64 * nearestFull.inventory.slotCount);
+    const nextNearest = new SmallStorageHouse(new Vector3(5, 5, 0));
+    nextNearest.state = 4;
+    const farthest = new SmallStorageHouse(new Vector3(20, 20, 0));
+    farthest.state = 4;
+    (EntityService as any).Instance.buildings.push(nearestFull, nextNearest, farthest);
+
+    const goal = new StoreCarriedGoodsGoal(dwarf);
+    goal.Run(0.3);
+    for (let index = 0; index < 5 && !goal.completed; index++)
+      goal.Run(0.3);
+
+    expect(goal.completed).toBe(true);
+    expect(InventoryService.Instance.Count(nextNearest, ItemIds.Bamboo)).toBe(6);
+    expect(InventoryService.Instance.Count(farthest, ItemIds.Bamboo)).toBe(0);
+    expect(dwarf.carriedCount).toBe(0);
+  });
+
+  it('waits without dropping goods until a storage house becomes available', () => {
+    const dwarf = makeDwarf();
+    const goal = new StoreCarriedGoodsGoal(dwarf);
+
+    goal.Run(0.3);
+    expect(goal.completed).toBe(false);
+    expect(dwarf.carriedCount).toBe(6);
+
+    const storage = new SmallStorageHouse(new Vector3(1, 1, 0));
+    storage.state = 4;
+    (EntityService as any).Instance.buildings.push(storage);
+
+    for (let index = 0; index < 6 && !goal.completed; index++)
+      goal.Run(0.3);
+
+    expect(goal.completed).toBe(true);
+    expect(InventoryService.Instance.Count(storage, ItemIds.Bamboo)).toBe(6);
+    expect(dwarf.carriedCount).toBe(0);
+  });
+});

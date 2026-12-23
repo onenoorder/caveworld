@@ -4,6 +4,7 @@ import type { BambooField } from '_buildings/BambooField';
 import { MapService } from '_services/index';
 import { CompositeGoal } from './CompositeGoal';
 import { FollowPathGoal } from './FollowPathGoal';
+import { StoreCarriedGoodsGoal } from './StoreCarriedGoodsGoal';
 
 export class BambooHarvestGoal extends CompositeGoal {
   field: BambooField;
@@ -11,6 +12,7 @@ export class BambooHarvestGoal extends CompositeGoal {
   jobId: number;
   target: Vector3;
   private harvesting: boolean = false;
+  private storing: boolean = false;
 
   constructor(dwarf: IDwarf, field: BambooField, sectionId: number, jobId: number) {
     super(dwarf, 'BambooHarvest');
@@ -39,7 +41,15 @@ export class BambooHarvestGoal extends CompositeGoal {
       return returnValue;
 
     if (this.harvesting) {
-      this.completed = this.field.IsSectionHarvestComplete(this.sectionId);
+      if (this.field.IsSectionHarvestComplete(this.sectionId) && !this.storing) {
+        this.storing = true;
+        this.subGoals.Push(new StoreCarriedGoodsGoal(this.dwarf));
+        this.completed = false;
+      } else {
+        this.completed = this.storing &&
+          this.field.IsSectionHarvestComplete(this.sectionId) &&
+          this.dwarf.carriedCount === 0;
+      }
     } else if (this.field.IsAbsorbed ||
                !this.field.IsHarvestJobActive(this.jobId) ||
                this.field.MatureSectionCount <= 1) {

@@ -14,9 +14,6 @@ import { RequirementRow } from '_buildings/prerequisites/EvaluatePrerequisites';
 // Zero-requirement icons (plants) render exactly as today: native title, no
 // popover, never disabled. Read-only: nothing writes to services (AC-5).
 //
-// The one directed visual delta: image-rendering: pixelated on all 20 icons
-// (style-guide "Icon rendering" rule — the extracted markup omits it today).
-
 const COLORS = {
   parchment: '#f4e8c8',
   parchmentDim: '#a07f4f',
@@ -37,7 +34,7 @@ function ItemLabel(itemType: ItemIds): string {
 
 function IconImageStyle(icon: GatedIcon): React.CSSProperties {
   // Markup verbatim from GameComponent — width (40|60), height 40, float
-  // left, objectFit scale-down — plus the directed pixelated delta. Unmet
+  // left, objectFit scale-down. Unmet
   // adds the style-guide disabled token on the <img>: grayscale(40%) + a
   // parchment-dim 1px outline ring. Perceivable, never display:none.
   const style: React.CSSProperties = {
@@ -45,7 +42,6 @@ function IconImageStyle(icon: GatedIcon): React.CSSProperties {
     height: 40,
     float: 'left',
     objectFit: 'scale-down',
-    imageRendering: 'pixelated',
   };
   if (icon.state === 'unmet') {
     style.filter = 'grayscale(40%)';
