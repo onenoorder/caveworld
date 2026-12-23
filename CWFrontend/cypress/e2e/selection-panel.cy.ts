@@ -70,13 +70,17 @@ describe('E2E-02: clicking the MainHouse opens the building inventory panel', ()
       const rows = panel.querySelectorAll('[data-slot-index]');
       expect(rows.length, 'one row per slot').to.eq(10);
 
-      // CAV-024 starting goods on the boot house: Wood 20, Stone 20, 8 empty.
-      expect(rows[0].textContent).to.contain('Wood');
-      expect(rows[0].textContent).to.contain('20/64');
-      expect(rows[0].getAttribute('data-slot-status')).to.eq('partial');
-      expect(rows[1].textContent).to.contain('Stone');
-      expect(rows[1].textContent).to.contain('20/64');
-      expect(rows[1].getAttribute('data-slot-status')).to.eq('partial');
+      // CAV-024 starter stock: two full Bamboo stacks, Stone 22, Wood 6.
+      expect(rows[0].textContent).to.contain('Bamboo');
+      expect(rows[0].textContent).to.contain('64/64');
+      expect(rows[0].getAttribute('data-slot-status')).to.eq('full');
+      expect(rows[1].textContent).to.contain('Bamboo');
+      expect(rows[1].textContent).to.contain('64/64');
+      expect(rows[1].getAttribute('data-slot-status')).to.eq('full');
+      expect(rows[2].textContent).to.contain('Stone');
+      expect(rows[2].textContent).to.contain('22/64');
+      expect(rows[3].textContent).to.contain('Wood');
+      expect(rows[3].textContent).to.contain('6/64');
       expect(rows[9].textContent).to.contain('0/64');
       expect(rows[9].getAttribute('data-slot-status')).to.eq('empty');
 

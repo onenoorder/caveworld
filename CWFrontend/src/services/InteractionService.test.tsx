@@ -345,7 +345,7 @@ describe('selection read seams (real entities)', () => {
 
   it('serves MainHouse stock through InventoryService.GetBuildingStock', () => {
     // Arrange — a real MainHouse: born state 4 with 10 slots (slot-config
-    // table); the CAV-024 boot call applies Wood 20 + Stone 20.
+    // table); the CAV-024 boot call applies the configured starter materials.
     InventoryService.Setup();
     const mainHouse = new MainHouse(new Vector3(0, 0, 0));
     InventoryService.Instance.ApplyStartingGoods(mainHouse);
@@ -355,9 +355,11 @@ describe('selection read seams (real entities)', () => {
 
     // Assert
     expect(stock.length).toBe(10);
-    expect(stock[0]).toEqual({ itemType: ItemIds.Wood, count: 20, status: SlotStatus.Partial });
-    expect(stock[1]).toEqual({ itemType: ItemIds.Stone, count: 20, status: SlotStatus.Partial });
-    expect(stock[2]).toEqual({ itemType: null, count: 0, status: SlotStatus.Empty });
+    expect(stock[0]).toEqual({ itemType: ItemIds.Bamboo, count: 64, status: SlotStatus.Full });
+    expect(stock[1]).toEqual({ itemType: ItemIds.Bamboo, count: 64, status: SlotStatus.Full });
+    expect(stock[2]).toEqual({ itemType: ItemIds.Stone, count: 22, status: SlotStatus.Partial });
+    expect(stock[3]).toEqual({ itemType: ItemIds.Wood, count: 6, status: SlotStatus.Partial });
+    expect(stock[9]).toEqual({ itemType: null, count: 0, status: SlotStatus.Empty });
   });
 
   it('reads the CAV-019 carried contract off a real RedDwarf', () => {

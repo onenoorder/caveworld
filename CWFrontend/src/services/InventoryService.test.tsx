@@ -584,7 +584,7 @@ describe('InventoryService.ApplyStartingGoods (CAV-024 SVC)', () => {
     (STARTING_GOODS as any).MainHouse = REAL_MAINHOUSE_GOODS;
   });
 
-  it('SVC-15: boot-sequence mirror — new MainHouse → ApplyStartingGoods → stock readable, Wood 20 and Stone 20 each in its own slot, 8 slots empty (D1/D3, AC-1/AC-2/AC-3, R2)', () => {
+  it('SVC-15: boot-sequence mirror — starting goods fill the required separate stacks and leave six slots empty (D1/D3, AC-1/AC-2/AC-3, R2)', () => {
     // Arrange — the exact WorldRuntime boot sequence for the MainHouse:
     // construct (born state 4) → register → apply.
     const service = setupService();
@@ -597,14 +597,17 @@ describe('InventoryService.ApplyStartingGoods (CAV-024 SVC)', () => {
     // come from data, tuning is a table edit); one type per slot.
     const stock = service.GetBuildingStock(mainHouse);
     expect(stock).toHaveLength(10);
-    expect(stock[0]).toEqual({ itemType: ItemIds.Wood, count: 20, status: SlotStatus.Partial });
-    expect(stock[1]).toEqual({ itemType: ItemIds.Stone, count: 20, status: SlotStatus.Partial });
-    for (const slot of stock.slice(2)) {
+    expect(stock[0]).toEqual({ itemType: ItemIds.Bamboo, count: 64, status: SlotStatus.Full });
+    expect(stock[1]).toEqual({ itemType: ItemIds.Bamboo, count: 64, status: SlotStatus.Full });
+    expect(stock[2]).toEqual({ itemType: ItemIds.Stone, count: 22, status: SlotStatus.Partial });
+    expect(stock[3]).toEqual({ itemType: ItemIds.Wood, count: 6, status: SlotStatus.Partial });
+    for (const slot of stock.slice(4)) {
       expect(slot).toEqual({ itemType: null, count: 0, status: SlotStatus.Empty });
     }
-    expect(stock.filter(slot => slot.count > 0)).toHaveLength(2);
-    expect(service.Count(mainHouse, ItemIds.Wood)).toBe(20);
-    expect(service.Count(mainHouse, ItemIds.Stone)).toBe(20);
+    expect(stock.filter(slot => slot.count > 0)).toHaveLength(4);
+    expect(service.Count(mainHouse, ItemIds.Bamboo)).toBe(128);
+    expect(service.Count(mainHouse, ItemIds.Stone)).toBe(22);
+    expect(service.Count(mainHouse, ItemIds.Wood)).toBe(6);
     expect(STARTING_GOODS.MainHouse).toEqual(REAL_MAINHOUSE_GOODS);
   });
 
@@ -656,17 +659,17 @@ describe('InventoryService.ApplyStartingGoods (CAV-024 SVC)', () => {
     expect(service.GetBuildingStock(mainHouse).every(slot => slot.count === 0)).toBe(true);
   });
 
-  it('SVC-18c: invalid config — count 65 (over the 64 cap) throws and nothing is applied (D4/D3, AC-4, R3)', () => {
+  it('SVC-18c: invalid config — goods requiring more stacks than the inventory capacity throw without applying (D4/D3, AC-4, R3)', () => {
     // Arrange
     const service = setupService();
     (STARTING_GOODS as any).MainHouse = [
-      { itemType: ItemIds.Wood, count: 65 },
+      { itemType: ItemIds.Wood, count: 641 },
       { itemType: ItemIds.Stone, count: 10 },
     ];
     const mainHouse = new MainHouse(new Vector3(0, 0, 0));
 
     // Act + Assert
-    expect(() => service.ApplyStartingGoods(mainHouse)).toThrow(/stack size limit/i);
+    expect(() => service.ApplyStartingGoods(mainHouse)).toThrow(/capacity/i);
     expect(service.GetBuildingStock(mainHouse).every(slot => slot.count === 0)).toBe(true);
   });
 
@@ -703,17 +706,17 @@ describe('InventoryService.ApplyStartingGoods (CAV-024 SVC)', () => {
     const target = buildTinyHouse();
 
     // Act
-    const partial = service.Remove(mainHouse, ItemIds.Wood, 5);
-    const clear = service.Remove(mainHouse, ItemIds.Wood, 15);
+    const partial = service.Remove(mainHouse, ItemIds.Bamboo, 5);
+    const clear = service.Remove(mainHouse, ItemIds.Bamboo, 123);
     const transfer = service.Transfer(mainHouse, target, ItemIds.Stone, 7);
 
-    // Assert — Wood: 20 → 15 → slot cleared; Stone: 20 → 13, target 7.
+    // Assert — Bamboo: 128 → 123 → 0; Stone: 22 → 15, target 7.
     expect(partial).toEqual({ removed: 5, missing: 0 });
-    expect(clear).toEqual({ removed: 15, missing: 0 });
+    expect(clear).toEqual({ removed: 123, missing: 0 });
     expect(service.GetBuildingStock(mainHouse)[0]).toEqual({ itemType: null, count: 0, status: SlotStatus.Empty });
-    expect(service.Count(mainHouse, ItemIds.Wood)).toBe(0);
+    expect(service.Count(mainHouse, ItemIds.Bamboo)).toBe(0);
     expect(transfer.moved).toBe(7);
-    expect(service.Count(mainHouse, ItemIds.Stone)).toBe(13);
+    expect(service.Count(mainHouse, ItemIds.Stone)).toBe(15);
     expect(service.Count(target, ItemIds.Stone)).toBe(7);
   });
 
@@ -726,13 +729,15 @@ describe('InventoryService.ApplyStartingGoods (CAV-024 SVC)', () => {
     // Act
     service.ApplyStartingGoods(mainHouse);
 
-    // Assert — Wood 40 in one slot, Stone 40 in one slot: topped up via
-    // partial-matching slots, never a new stack for the same type.
-    expect(service.Count(mainHouse, ItemIds.Wood)).toBe(40);
-    expect(service.Count(mainHouse, ItemIds.Stone)).toBe(40);
-    expect(service.GetBuildingStock(mainHouse).filter(slot => slot.count > 0)).toHaveLength(2);
-    expect(service.GetBuildingStock(mainHouse)[0]).toEqual({ itemType: ItemIds.Wood, count: 40, status: SlotStatus.Partial });
-        expect(service.GetBuildingStock(mainHouse)[1]).toEqual({ itemType: ItemIds.Stone, count: 40, status: SlotStatus.Partial });
+    // Assert — the second application tops up partial stacks first, then uses
+    // additional slots for overflow.
+    const stock = service.GetBuildingStock(mainHouse);
+    expect(service.Count(mainHouse, ItemIds.Bamboo)).toBe(256);
+    expect(service.Count(mainHouse, ItemIds.Stone)).toBe(44);
+    expect(service.Count(mainHouse, ItemIds.Wood)).toBe(12);
+    expect(stock.filter(slot => slot.count > 0)).toHaveLength(6);
+    expect(stock.slice(0, 6).map(slot => slot.count)).toEqual([64, 64, 44, 12, 64, 64]);
+    expect(stock.slice(4, 6).every(slot => slot.itemType === ItemIds.Bamboo)).toBe(true);
   });
 });
 
