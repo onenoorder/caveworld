@@ -7,6 +7,7 @@ import { IBuilding, SlotView, SlotStatus } from '_buildings/index';
 import { IDwarf } from '_dwarfs/index';
 import { GetBuildingPanelView, GetDwarfPanelView, BuildingPanelView, DwarfPanelView } from './panelViews';
 import { ItemIds, DwarfKind } from '_utilities/Enums';
+import { IHouse } from '_buildings/houses';
 
 // CAV-021 test design suite PVW: the pure view-model mapping — data-in/
 // data-out, no React. PVW-06 pins status passthrough (never re-derived),
@@ -113,6 +114,23 @@ describe('GetBuildingPanelView (PVW)', () => {
     expect(view.slots[0].status).toBe(SlotStatus.Full);
     expect(view.slots[0].count).toBe(20);
   });
+
+  it('PVW-07: projects resident dwarf labels for a house', () => {
+    stubInventoryService([]);
+    const red = makeDwarf(DwarfKind.RED, null, 0);
+    const green = makeDwarf(DwarfKind.GREEN, null, 0);
+    stubEntityService([red, green]);
+    const house = {
+      ...makeBuilding([], 4),
+      residence: [red, green],
+      limit: 4,
+    } as unknown as IHouse;
+
+    const view = GetBuildingPanelView(house);
+
+    expect(view.isHouse).toBe(true);
+    expect(view.residents).toEqual(['Red Dwarf #1', 'Green Dwarf #2']);
+  });
 });
 
 describe('GetDwarfPanelView (PVW)', () => {
@@ -171,5 +189,16 @@ describe('GetDwarfPanelView (PVW)', () => {
     expect(view.hasCarriedContract).toBe(false);
     expect(view.carriedItem).toBeNull();
     expect(view.carriedCount).toBe(0);
+  });
+
+  it('PVW-08: projects the dwarf home name', () => {
+    const dwarf = makeDwarf(DwarfKind.BLUE, null, 0);
+    const home = { name: 'SmallHouse' } as any;
+    (dwarf as any).home = home;
+    stubEntityService([dwarf]);
+
+    const view = GetDwarfPanelView(dwarf);
+
+    expect(view.homeName).toBe('SmallHouse');
   });
 });

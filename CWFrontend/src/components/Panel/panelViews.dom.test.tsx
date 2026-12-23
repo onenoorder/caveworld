@@ -26,7 +26,7 @@ function makeSlots(): SlotView[] {
 }
 
 function makeBuildingView(slots: SlotView[] = makeSlots(), state = 4): BuildingPanelView {
-  return { name: 'MainHouse', state, slots };
+  return { name: 'MainHouse', state, slots, isHouse: false, residents: [] };
 }
 
 function makeDwarfView(overrides: Partial<DwarfPanelView> = {}): DwarfPanelView {
@@ -37,6 +37,7 @@ function makeDwarfView(overrides: Partial<DwarfPanelView> = {}): DwarfPanelView 
     hasCarriedContract: true,
     carriedItem: ItemIds.Stone,
     carriedCount: 3,
+    homeName: 'SmallHouse',
     ...overrides,
   };
 }
@@ -137,6 +138,29 @@ describe('BuildingInventoryView (BIV)', () => {
     expect(rows[1]).toHaveAttribute('data-slot-status', 'full');
     expect(rows[2]).toHaveAttribute('data-slot-status', 'empty');
   });
+
+  it('BIV-07: house residents render with stable resident hooks', () => {
+    const view = makeBuildingView(makeSlots(), 4);
+    (view as BuildingPanelView).isHouse = true;
+    (view as BuildingPanelView).residents = ['Red Dwarf #1', 'Green Dwarf #2'];
+
+    const { container } = render(<BuildingInventoryView view={view} />);
+
+    expect(screen.getByText('Residents')).toBeInTheDocument();
+    expect(screen.getByText('Red Dwarf #1')).toBeInTheDocument();
+    expect(screen.getByText('Green Dwarf #2')).toBeInTheDocument();
+    expect(container.querySelectorAll('[data-resident-index]')).toHaveLength(2);
+  });
+
+  it('BIV-08: a house with no residents renders an explicit state', () => {
+    const view = makeBuildingView(makeSlots(), 4);
+    view.isHouse = true;
+    view.residents = [];
+
+    render(<BuildingInventoryView view={view} />);
+
+    expect(screen.getByText('No residents')).toBeInTheDocument();
+  });
 });
 
 describe('DwarfCarriedView (DCV)', () => {
@@ -191,5 +215,22 @@ describe('DwarfCarriedView (DCV)', () => {
     const body = container.querySelector('[data-dwarf-kind]');
     expect(body).not.toBeNull();
     expect((body as HTMLElement).style.borderLeft).toContain('3px');
+  });
+
+  it('DCV-05: renders the dwarf home name', () => {
+    const view = makeDwarfView({ homeName: 'SmallHouse' });
+
+    render(<DwarfCarriedView view={view} />);
+
+    expect(screen.getByText('Home')).toBeInTheDocument();
+    expect(screen.getByText('SmallHouse')).toBeInTheDocument();
+  });
+
+  it('DCV-06: renders Homeless for a dwarf without a home', () => {
+    const view = makeDwarfView({ homeName: null });
+
+    render(<DwarfCarriedView view={view} />);
+
+    expect(screen.getByText('Homeless')).toBeInTheDocument();
   });
 });

@@ -9,3 +9,6 @@ export { GreenDwarf } from './GreenDwarf';
 // unbarreled, imported relatively by Dwarf.tsx only).
 export type { CarriedGoods } from './CarriedGoods';
 export { DWARF_CARRY_LIMIT, GiveCarried, TakeCarried } from './CarriedGoods';
+// CAV-026 (architecture D2): the fatigue cadence constants are public API —
+// SleepGoal, the unit suites and the e2e spec import them.
+export { SLEEP_INTERVAL, SLEEP_DURATION } from './Dwarf';
