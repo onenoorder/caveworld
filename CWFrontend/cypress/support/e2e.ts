@@ -16,18 +16,37 @@ export function cellScreenPosition(x: number, y: number): Cypress.Chainable<{ x:
     });
 }
 
-// Hover a grid cell by firing mousemove with document coordinates. The mouse
-// listeners live on the game container (which wraps the canvas), and the
-// absolutely positioned toolbar sits above the world, so the event is fired on
-// the container element directly.
-export function hoverCell(x: number, y: number): void {
+// Fire a mouse event at a grid cell centre. cellScreenPosition yields PAGE
+// coordinates, but Cypress .trigger positions are element-relative (client =
+// rect.top-left + x,y) and the page may be scrolled by an earlier command
+// (e.g. a toolbar click scrolls the icon into view), so the page coordinates
+// are converted with a FRESH element rect at trigger time — scroll-proof
+// regardless of what ran before.
+function triggerAtCell(event: string, x: number, y: number): void {
   cy.document().then((doc: any) => {
     const container = doc.querySelector('div[style*="width: 80%"]') as HTMLElement | null;
     expect(container, 'game container present').to.not.be.null;
   });
   cellScreenPosition(x, y).then(({ x: px, y: py }) => {
-    cy.get('div[style*="width: 80%"]').trigger('mousemove', px, py, { eventConstructor: 'MouseEvent' });
+    cy.get('div[style*="width: 80%"]').then(($container: any) => {
+      const rect = $container[0].getBoundingClientRect();
+      cy.wrap($container).trigger(event, px - rect.left, py - rect.top, { eventConstructor: 'MouseEvent' });
+    });
   });
+}
+
+// Hover a grid cell (mousemove on the game container; the absolutely
+// positioned toolbar sits above the world, so events target the container).
+export function hoverCell(x: number, y: number): void {
+  triggerAtCell('mousemove', x, y);
+}
+
+// CAV-021: click a grid cell — mirrors hoverCell (mousemove first so the
+// game's selectedCell is current, then the container click that Mouse.Click
+// routes: placement while armed, selection otherwise).
+export function clickCell(x: number, y: number): void {
+  triggerAtCell('mousemove', x, y);
+  triggerAtCell('click', x, y);
 }
 
 // Move the mouse off the canvas entirely (mouseleave on the game container).
@@ -42,7 +61,7 @@ export function expectHighlighted(entity: unknown): void {
   cy.window().should((win: any) => {
     const color = (entity as any).object.material.color;
     expect(color.getHex(), 'entity is quarry-blue highlighted').to.eq(0x3a6a8a);
-    expect(win.__cw.world.selectedEntity, 'world tracks the hovered entity').to.eq(entity);
+    expect(win.__cw.world.hoveredEntity, 'world tracks the hovered entity').to.eq(entity);
   });
 }
 
@@ -50,7 +69,7 @@ export function expectReverted(entity: unknown, originalColor: number): void {
   cy.window().should((win: any) => {
     const color = (entity as any).object.material.color;
     expect(color.getHex(), 'entity reverted to its original color').to.eq(originalColor);
-    expect(win.__cw.world.selectedEntity, 'world no longer tracks an entity').to.be.null;
+    expect(win.__cw.world.hoveredEntity, 'world no longer tracks an entity').to.be.null;
   });
 }
 
@@ -60,5 +79,30 @@ export function entityAt(x: number, y: number): Cypress.Chainable<unknown> {
   return cy.window().then((win: any) => {
     const service = win.__cw.services.EntityService.Instance;
     return service.GetEntityAtPosition({ x, y, z: 0 });
+  });
+}
+
+// CAV-023 (test design §7): stock seeding + goods-flow assertions through the
+// app-bundle hook. `seedStorage` wraps the World helper (a real built
+// SmallStorageHouse stocked through the real InventoryService.Add); `getStock`
+// reads one item's total across a building; `jobOfKind` finds jobs by type in
+// the JobService queue.
+export function seedStorage(x: number, y: number, item: number | string, qty: number): Cypress.Chainable<unknown> {
+  return cy.window().then((win: any) => win.__cw.helpers.seedStorage(x, y, item, qty));
+}
+
+export function getStock(storage: unknown, item: number | string): Cypress.Chainable<number> {
+  return cy.window().then((win: any) => {
+    const InventoryService = win.__cw.services.InventoryService.Instance;
+    // ItemIds 9 = Bamboo (the enum itself is not on the hook).
+    const itemKey = typeof item === 'string' ? { Bamboo: 9, Wood: 0, Stone: 1 }[item as string] : item;
+    return InventoryService.Count(storage, itemKey);
+  });
+}
+
+export function jobOfKind(kind: string): Cypress.Chainable<unknown | null> {
+  return cy.window().then((win: any) => {
+    const jobs = win.__cw.services.JobService.Instance.jobs as any[];
+    return jobs.find(job => job.constructor.name === kind) || null;
   });
 }

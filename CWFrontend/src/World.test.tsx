@@ -1,7 +1,7 @@
 import { Mesh, MeshBasicMaterial, PerspectiveCamera, Vector3 } from 'three';
 import World from './World';
 import WorldRuntime from './WorldRuntime';
-import { EntityService, InteractiontService, JobService, MapService, PlacementService, TextureService } from '_services/index';
+import { EntityService, InteractionService, InventoryService, JobService, MapService, PlacementService, TextureService } from '_services/index';
 import { IEntity } from '_entities/index';
 import { MainHouse } from '_houses/index';
 
@@ -53,7 +53,7 @@ function setupWorldServices(): { sceneAdds: any[]; sceneRemoves: any[]; mapFree:
     GetScaffoldTexture: jest.fn(() => ({ dispose: jest.fn() })),
     GetDwarfTexture: jest.fn(() => ({ dispose: jest.fn() })),
   };
-  (InteractiontService as any).Instance = { Destroy: jest.fn() };
+  (InteractionService as any).Instance = { Destroy: jest.fn() };
   (JobService as any).Setup();
   (PlacementService as any).Instance = { Destroy: jest.fn(), SetPosition: jest.fn() };
 
@@ -106,8 +106,8 @@ describe('World (CAV-002)', () => {
       // Assert
       expect(world.renderer).toBe(renderer);
       expect((window as any).__cw.world).toBe(world);
-      expect(world.selectedEntity).toBeNull();
-      expect(world.selectedEntityOriginalColor).toBeNull();
+      expect(world.hoveredEntity).toBeNull();
+      expect(world.hoveredEntityOriginalColor).toBeNull();
       expect(world.camera.position.x).toBe(103);
       expect(world.camera.position.y).toBe(63);
       expect(world.camera.position.z).toBe(10);
@@ -123,8 +123,10 @@ describe('World (CAV-002)', () => {
       // Act
       world.destroy();
 
-      // Assert
+            // Assert
       expect((TextureService as any).Instance.Destroy).toHaveBeenCalled();
+      // CAV-021 (WLD-01): teardown still drives the interaction service.
+      expect((InteractionService as any).Instance.Destroy).toHaveBeenCalled();
       expect((MapService as any).Instance.Destroy).toHaveBeenCalled();
       expect((PlacementService as any).Instance.Destroy).toHaveBeenCalled();
       expect(renderer.dispose).toHaveBeenCalled();
@@ -161,12 +163,18 @@ describe('World (CAV-002)', () => {
       const world = new World(container);
 
       // Assert — same module graph as the app bundle (no spec-side re-import).
-      const hook = (window as any).__cw;
+            const hook = (window as any).__cw;
       expect(hook.world).toBe(world);
       expect(hook.container).toBe(container);
       expect(hook.services.EntityService).toBe(EntityService);
       expect(hook.services.MapService).toBe(MapService);
       expect(hook.services.PlacementService).toBe(PlacementService);
+            // CAV-021 (IP9 delta): InventoryService exposed for e2e goods seeding.
+      // CAV-023: JobService exposed — the goods-prep specs assert prep-job
+      // registration through the live queue.
+      expect(hook.services.InteractionService).toBe(InteractionService);
+      expect(hook.services.InventoryService).toBe(InventoryService);
+      expect(hook.services.JobService).toBe(JobService);
     });
 
     it('worldToScreen projects cell centres through the camera onto the canvas rect', () => {
@@ -223,7 +231,7 @@ describe('World (CAV-002)', () => {
       expect(dwarf.position.y).toBe(20);
     });
 
-    it('addStair registers a stair at the requested cell via the real service', () => {
+        it('addStair registers a stair at the requested cell via the real service', () => {
       // Arrange
       const { sceneAdds } = makeWorld();
       const hook = (window as any).__cw;
@@ -236,6 +244,47 @@ describe('World (CAV-002)', () => {
       expect(sceneAdds).toContain(stair.object);
       expect((MapService as any).Instance.Build).toHaveBeenCalledWith(stair.position, 1, 1);
       expect((MapService as any).Instance.SetClimbable).toHaveBeenCalledWith(stair.position);
+    });
+
+    // CAV-023 (test design WLD-01): the seedStorage helper — stock seeding
+    // for goods the early game cannot produce yet. The helper registers a
+    // real built SmallStorageHouse and stocks it through InventoryService.
+    it('seedStorage registers a built SmallStorageHouse at the requested cell', () => {
+      // Arrange — WorldRuntime is mocked at the boundary, so the service boot
+      // it normally performs is staged here. The helper registers through the
+      // RegisterSeed-style direct path (registry + scene + map) — never
+      // AddBuilding, whose construction branch would hand a storage its own
+      // goods requirements and prep job.
+      InventoryService.Setup();
+      const { sceneAdds } = makeWorld();
+      const hook = (window as any).__cw;
+
+      // Act
+      const storage = hook.helpers.seedStorage(40, 30, 'Bamboo', 20);
+
+      // Assert — registered, built (state 4), on the scene, on the map.
+      expect(EntityService.Instance.buildings).toContain(storage);
+      expect(sceneAdds).toContain(storage.object);
+      expect(storage.state).toBe(4);
+      expect(storage.name).toBe('SmallStorageHouse');
+      expect((MapService as any).Instance.Build).toHaveBeenCalledWith(storage.position, 2, 2);
+      expect(JobService.Instance.jobs.filter((j: any) => j.buildJob !== undefined)).toHaveLength(0);
+    });
+
+    it('seedStorage stocks the item through the real InventoryService (name or id)', () => {
+      // Arrange
+      InventoryService.Setup();
+      makeWorld();
+      const hook = (window as any).__cw;
+
+      // Act — the string form (specs outside the bundle cannot import ItemIds)
+      // and the numeric form must seed identically.
+      const byName = hook.helpers.seedStorage(40, 30, 'Bamboo', 20);
+      const byId = hook.helpers.seedStorage(46, 30, 0 /* ItemIds.Wood */, 5);
+
+      // Assert
+      expect(InventoryService.Instance.Count(byName, 9 /* ItemIds.Bamboo */)).toBe(20);
+      expect(InventoryService.Instance.Count(byId, 0 /* ItemIds.Wood */)).toBe(5);
     });
   });
 
@@ -297,7 +346,7 @@ describe('World (CAV-002)', () => {
       const dwarfColor = (dwarf.object.material as MeshBasicMaterial).color.getHex();
       expect(buildingColor).toBe(0xffff00);
       expect(dwarfColor).toBe(HIGHLIGHT_COLOR);
-      expect(world.selectedEntity).toBe(dwarf);
+      expect(world.hoveredEntity).toBe(dwarf);
     });
   });
 
@@ -317,7 +366,7 @@ describe('World (CAV-002)', () => {
 
       // Assert
       expect((entity.object.material as MeshBasicMaterial).color.getHex()).toBe(0xffff00);
-      expect(world.selectedEntity).toBeNull();
+      expect(world.hoveredEntity).toBeNull();
     });
 
     it('reverts the highlight when the mouse leaves the canvas', () => {
@@ -335,7 +384,7 @@ describe('World (CAV-002)', () => {
 
       // Assert
       expect((entity.object.material as MeshBasicMaterial).color.getHex()).toBe(0xffffff);
-      expect(world.selectedEntity).toBeNull();
+      expect(world.hoveredEntity).toBeNull();
     });
   });
 
@@ -375,7 +424,7 @@ describe('World (CAV-002)', () => {
       expect(mapTick).toHaveBeenCalled();
       // Hover outcome flows through the real updateHover: entity is highlighted.
       expect((entity.object.material as MeshBasicMaterial).color.getHex()).toBe(HIGHLIGHT_COLOR);
-      expect(world.selectedEntity).toBe(entity);
+      expect(world.hoveredEntity).toBe(entity);
     });
 
     it('does not modify entity positions', () => {
@@ -409,7 +458,7 @@ describe('World (CAV-002)', () => {
 
       // Assert
       expect((entity.object.material as MeshBasicMaterial).color.getHex()).toBe(HIGHLIGHT_COLOR);
-      expect(world.selectedEntity).toBe(entity);
+      expect(world.hoveredEntity).toBe(entity);
     });
   });
 });

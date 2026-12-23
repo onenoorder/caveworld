@@ -73,7 +73,7 @@ describe('IT-7: a building is hoverable across its whole footprint, not just its
           const house = service.GetEntityAtPosition({ x, y, z: 0 });
           expect(house, `cell (${x},${y}) resolves to the house`).to.eq(win.__cw.world.runtime.mainHouse);
           expect((win.__cw.world.runtime.mainHouse.object.material as any).color.getHex()).to.eq(HIGHLIGHT_COLOR);
-          expect(win.__cw.world.selectedEntity).to.eq(win.__cw.world.runtime.mainHouse);
+          expect(win.__cw.world.hoveredEntity).to.eq(win.__cw.world.runtime.mainHouse);
         });
       }
     }
@@ -84,7 +84,7 @@ describe('IT-7: a building is hoverable across its whole footprint, not just its
     // Assert: reverted to the original tint.
     cy.window().should((win: any) => {
       expect((win.__cw.world.runtime.mainHouse.object.material as any).color.getHex()).to.eq(HOUSE_BASE_COLOR);
-      expect(win.__cw.world.selectedEntity).to.be.null;
+      expect(win.__cw.world.hoveredEntity).to.be.null;
     });
   });
 
@@ -100,7 +100,7 @@ describe('IT-7: a building is hoverable across its whole footprint, not just its
     // Assert: highlighted while hovered (retries until the frame applies it).
     cy.window().should((win: any) => {
       expect((win.__cw.world.runtime.mainHouse.object.material as any).color.getHex()).to.eq(HIGHLIGHT_COLOR);
-      expect(win.__cw.world.selectedEntity).to.eq(win.__cw.world.runtime.mainHouse);
+      expect(win.__cw.world.hoveredEntity).to.eq(win.__cw.world.runtime.mainHouse);
     });
 
     // Act: leave the canvas.
@@ -109,7 +109,7 @@ describe('IT-7: a building is hoverable across its whole footprint, not just its
     // Assert.
     cy.window().should((win: any) => {
       expect((win.__cw.world.runtime.mainHouse.object.material as any).color.getHex()).to.eq(HOUSE_BASE_COLOR);
-      expect(win.__cw.world.selectedEntity).to.be.null;
+      expect(win.__cw.world.hoveredEntity).to.be.null;
     });
   });
 });
@@ -134,7 +134,7 @@ describe('IT-8: a dwarf standing in front of a building is hoverable', () => {
       const dwarf = getDwarf();
       expect(dwarf, 'seeded dwarf present').to.not.be.null;
       expect((dwarf.object.material as any).color.getHex(), 'dwarf is highlighted').to.eq(HIGHLIGHT_COLOR);
-      expect(win.__cw.world.selectedEntity).to.eq(dwarf);
+      expect(win.__cw.world.hoveredEntity).to.eq(dwarf);
       expect((win.__cw.world.runtime.mainHouse.object.material as any).color.getHex(), 'house stays un-highlighted').to.eq(HOUSE_BASE_COLOR);
     });
 
@@ -146,7 +146,7 @@ describe('IT-8: a dwarf standing in front of a building is hoverable', () => {
     cy.window().should((win: any) => {
       const dwarf = getDwarf();
       expect((dwarf.object.material as any).color.getHex()).to.eq(0xffffff);
-      expect(win.__cw.world.selectedEntity).to.be.null;
+      expect(win.__cw.world.hoveredEntity).to.be.null;
     });
   });
 });
@@ -175,7 +175,7 @@ describe('IT-9: the dwarf hitbox follows the dwarf onto fractional positions', (
     cy.window().should((win: any) => {
       const dwarf = getDwarf();
       expect((dwarf.object.material as any).color.getHex(), 'dwarf is quarry-blue').to.eq(HIGHLIGHT_COLOR);
-      expect(win.__cw.world.selectedEntity).to.eq(dwarf);
+      expect(win.__cw.world.hoveredEntity).to.eq(dwarf);
     });
 
     // Act: hover the cell the old floor-based hitbox would have used.
@@ -188,7 +188,7 @@ describe('IT-9: the dwarf hitbox follows the dwarf onto fractional positions', (
       const dwarf = getDwarf();
       expect(win.__cw.services.EntityService.Instance.GetEntityAtPosition({ x: 113, y: 64, z: 0 })).to.be.null;
       expect((dwarf.object.material as any).color.getHex()).to.eq(0xffffff);
-      expect(win.__cw.world.selectedEntity).to.be.null;
+      expect(win.__cw.world.hoveredEntity).to.be.null;
     });
   });
 });

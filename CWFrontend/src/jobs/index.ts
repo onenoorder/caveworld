@@ -7,3 +7,6 @@ export { BuildingConstructionJob } from './BuildingConstructionJob';
 export { PlantingJob } from './PlantingJob';
 export { BambooHarvestJob } from './BambooHarvestJob';
 export { TreeHarvestJob } from './TreeHarvestJob';
+// CAV-023: goods-prep job family — the per-site hauling job registered in
+// EntityService.AddBuilding (architecture D3).
+export { GoodsPrepJob, GOODS_PREP_DWARFS_LIMIT } from './GoodsPrepJob';

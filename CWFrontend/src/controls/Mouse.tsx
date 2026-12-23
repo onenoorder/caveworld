@@ -1,5 +1,5 @@
 import { PerspectiveCamera, Vector3 } from 'three';
-import { PlacementService } from '_services/index';
+import { PlacementService, InteractionService } from '_services/index';
 
 class Mouse {
     container: any;
@@ -126,8 +126,17 @@ class Mouse {
             this.movement.z = this.cameraMinZoom - this.camera.position.z;
     }
 
+        // CAV-021 (architecture D3): Mouse.Click is the precedence point —
+    // while a placement tool is armed, TryPlace wins and selection never
+    // fires (AC5, byte-identical to the pre-CAV-021 armed behavior);
+    // disarmed, the click selects through the interaction service.
     Click(e: any) {
-        PlacementService.Instance.TryPlace(this.selectedCell);
+        if (PlacementService.Instance.IsArmed()) {
+            PlacementService.Instance.TryPlace(this.selectedCell);
+            return;
+        }
+
+        InteractionService.Instance.TryInteract(this.selectedCell);
     }
 }
 

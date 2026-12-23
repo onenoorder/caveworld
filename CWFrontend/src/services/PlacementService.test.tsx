@@ -1,0 +1,477 @@
+import { Vector3, Texture } from 'three';
+// Import order matters: entering the buildings -> services -> factories ->
+// houses cycle from the services side first is the established convention
+// (InventoryService.test / Plant.test).
+import { PlacementService, EntityService, MapService, TextureService, JobService } from '_services/index';
+import { IJob } from '_jobs/index';
+import { IConstruction } from '_constructions/index';
+import { BuildingIds, JobIds } from '_utilities/Enums';
+
+// CAV-021 test design suite PLS: PlacementService joins the coverage pool for
+// the first time (ratchet — every touched file at 100% lines/statements/
+// functions). Focus: the IsArmed intent query (D3 — the Mouse.Click routing
+// seam), plus the surrounding lifecycle the gate demands.
+
+// TextureService double at the singleton boundary — Placement/TempJobPlacement
+// construction reads GetTexture and drives the returned texture's offset/
+// repeat (atlas cursor), so it must be a real THREE.Texture, not a bare double.
+function setupTextureDouble() {
+  const fakeTexture = new Texture();
+  fakeTexture.dispose = jest.fn();
+  (TextureService as any).Instance = {
+    Destroy: jest.fn(),
+    GetTexture: jest.fn(() => fakeTexture),
+    GetBuildingTexture: jest.fn(() => fakeTexture),
+    GetBuildingTextureWithState: jest.fn(() => fakeTexture),
+    GetDwarfTexture: jest.fn(() => fakeTexture),
+  };
+  return fakeTexture;
+}
+
+function setupServices(scene: any = { add: jest.fn(), remove: jest.fn() }) {
+  setupTextureDouble();
+  (MapService as any).Instance = {
+    CanPlace: jest.fn(() => true),
+    CanPlaceDig: jest.fn(() => true),
+    CanPlaceStair: jest.fn(() => true),
+    CanPlaceDigStart: jest.fn(() => true),
+    CanPlaceStairStart: jest.fn(() => true),
+    Build: jest.fn(),
+    Destroy: jest.fn(),
+    Tick: jest.fn(),
+  };
+  (EntityService as any).Instance = {
+    TryAddBuilding: jest.fn(() => true),
+    CanPlaceMine: jest.fn(() => true),
+    AddJob: jest.fn(),
+    AddConstruction: jest.fn(),
+    AddDwarf: jest.fn(),
+    dwarfs: [],
+  };
+  // The job-placement path constructs a Construction, whose constructor
+  // registers with the (real, queue-only) JobService singleton.
+  JobService.Setup();
+  PlacementService.Setup(scene as any);
+  return PlacementService.Instance;
+}
+
+describe('PlacementService.IsArmed (CAV-021 PLS)', () => {
+  afterEach(() => {
+    PlacementService.Instance?.Destroy();
+  });
+
+  it('PLS-01: disarmed at boot — no building and no job selected', () => {
+    // Arrange
+    const service = setupServices();
+
+    // Act + Assert
+    expect(service.IsArmed()).toBe(false);
+  });
+
+  it('PLS-02: arming a building tool arms the service', () => {
+    // Arrange
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+
+    // Act — PlaceBuilding toggles the preview's buildingId.
+    service.PlaceBuilding(BuildingIds.TinyHouse);
+
+    // Assert
+    expect(service.IsArmed()).toBe(true);
+  });
+
+  it('PLS-03: placing the same building again disarms it (toggle-off)', () => {
+    // Arrange
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+    service.PlaceBuilding(BuildingIds.TinyHouse);
+    expect(service.IsArmed()).toBe(true);
+
+    // Act — the toolbar click for the armed building disarms.
+    service.PlaceBuilding(BuildingIds.TinyHouse);
+
+    // Assert
+    expect(service.IsArmed()).toBe(false);
+  });
+
+  it('PLS-04: arming a job tool arms the service', () => {
+    // Arrange
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+
+    // Act
+    service.PlaceJob(JobIds.Dig);
+
+    // Assert
+    expect(service.IsArmed()).toBe(true);
+  });
+
+  it('PLS-05: switching from a building tool to a job tool keeps it armed', () => {
+    // Arrange
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+    service.PlaceBuilding(BuildingIds.TinyHouse);
+    expect(service.IsArmed()).toBe(true);
+
+    // Act — a job selection clears the building preview but arms the job.
+    service.PlaceJob(JobIds.Dig);
+
+    // Assert
+    expect(service.IsArmed()).toBe(true);
+    expect(service.placementPreview.jobId).toBe(JobIds.Dig);
+    expect(service.placementPreview.buildingId).toBe(0);
+  });
+
+  it('PLS-06: Setup replaces the singleton; Destroy disposes preview + temp jobs', () => {
+    // Arrange
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+
+    // Act — re-Setup.
+    PlacementService.Setup(scene as any);
+
+    // Assert
+    expect(PlacementService.Instance).not.toBe(service);
+
+    // Act — Destroy the fresh instance (temp job path included).
+    const fresh = PlacementService.Instance;
+    fresh.BuildOneTempJobPath(new Vector3(1, 1, 0));
+    fresh.Destroy();
+
+    // Assert — the temp placement was removed from the scene and disposed.
+    expect(scene.remove).toHaveBeenCalled();
+  });
+
+  it('PLS-07: SetPosition drives the preview position while armed (job path)', () => {
+    // Arrange
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+    service.PlaceJob(JobIds.Dig);
+
+    // Act — move the cursor; SetPosition canPlace-checks the start cell.
+    service.SetPosition(new Vector3(5, 5, 0));
+
+    // Assert
+    expect((MapService as any).Instance.CanPlaceDigStart).toHaveBeenCalledWith(new Vector3(5, 5, 0));
+    expect(service.placementPreview.position.x).toBe(5.5);
+  });
+
+  it('PLS-08: SetPosition drives the preview position while armed (building path)', () => {
+    // Arrange
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+    service.PlaceBuilding(BuildingIds.TinyHouse);
+
+    // Act
+    service.SetPosition(new Vector3(6, 2, 0));
+
+    // Assert
+    expect((MapService as any).Instance.CanPlace).toHaveBeenCalled();
+  });
+
+  it('PLS-09: TryPlace with a job armed starts the job path', () => {
+    // Arrange
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+    service.PlaceJob(JobIds.Dig);
+    service.SetPosition(new Vector3(5, 5, 0));
+
+    // Act — first click sets the start position. At the start cell itself no
+    // path cells are laid yet (the path spans [start..cursor] once the cursor
+    // moves off it).
+    service.TryPlace(new Vector3(5, 5, 0));
+
+    // Assert
+    expect(service.jobStartPosition).toEqual(new Vector3(5, 5, 0));
+    expect(service.tempJobPlacements.length).toBe(0);
+
+    // Act — cursor to a different cell lays the [5..8] dig preview.
+    service.SetPosition(new Vector3(8, 5, 0));
+    expect(service.tempJobPlacements.length).toBe(4);
+    service.TryPlace(new Vector3(8, 5, 0));
+
+    // Assert — job + construction registered, tool disarmed.
+    expect((EntityService as any).Instance.AddJob).toHaveBeenCalled();
+    expect((EntityService as any).Instance.AddConstruction).toHaveBeenCalled();
+    expect(service.IsArmed()).toBe(false);
+  });
+
+  it('PLS-10: TryBuild with a building armed builds it through the factory path', () => {
+    // Arrange
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+    service.PlaceBuilding(BuildingIds.TinyHouse);
+    service.SetPosition(new Vector3(10, 10, 0));
+
+    // Act
+    service.TryPlace(new Vector3(10, 10, 0));
+
+    // Assert — the building was registered through EntityService.
+    expect((EntityService as any).Instance.TryAddBuilding).toHaveBeenCalled();
+  });
+
+  it('PLS-11: TryBuild when the placement is blocked destroys the building and disarms', () => {
+    // Arrange
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+    service.PlaceBuilding(BuildingIds.TinyHouse);
+    service.SetPosition(new Vector3(10, 10, 0));
+    (EntityService as any).Instance.TryAddBuilding = jest.fn(() => false);
+
+    // Act
+    service.TryPlace(new Vector3(10, 10, 0));
+
+    // Assert — blocked placement toggles the tool off.
+    expect(service.IsArmed()).toBe(false);
+  });
+
+  it('PLS-12: TryPlace while disarmed is a silent no-op (no selection side effect)', () => {
+    // Arrange
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+
+    // Act
+    expect(() => service.TryPlace(new Vector3(1, 1, 0))).not.toThrow();
+
+    // Assert — nothing was built, no job registered.
+    expect((EntityService as any).Instance.TryAddBuilding).not.toHaveBeenCalled();
+    expect((EntityService as any).Instance.AddJob).not.toHaveBeenCalled();
+  });
+
+  it('PLS-13: BuildTempJobPath lays dig cells left and right of the start', () => {
+    // Arrange
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+    service.PlaceJob(JobIds.Dig);
+    service.SetPosition(new Vector3(5, 5, 0));
+    service.TryPlace(new Vector3(5, 5, 0)); // start at (5,5)
+
+    // Act — cursor to the right: cells [5..7] on the start row.
+    service.BuildTempJobPath(new Vector3(7, 5, 0), JobIds.Dig);
+
+    // Assert
+    expect(service.tempJobPlacements.length).toBe(3);
+
+    // Act — cursor to the left of the start: cells [3..5].
+    service.BuildTempJobPath(new Vector3(3, 5, 0), JobIds.Dig);
+
+    // Assert
+    expect(service.tempJobPlacements.length).toBe(3);
+  });
+
+  it('PLS-13b: arming a building while a dig job is active clears the job state', () => {
+    // Arrange — a dig start exists with its temp path laid.
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+    service.PlaceJob(JobIds.Dig);
+    service.SetPosition(new Vector3(5, 5, 0));
+    service.TryPlace(new Vector3(5, 5, 0));
+    service.SetPosition(new Vector3(7, 5, 0));
+    expect(service.jobStartPosition).not.toBeNull();
+    expect(service.tempJobPlacements.length).toBeGreaterThan(0);
+
+    // Act — switch to a building tool (the toolbar building path).
+    service.PlaceBuilding(BuildingIds.TinyHouse);
+
+    // Assert — jobId cleared, start dropped, temp path removed and reset.
+    expect(service.placementPreview.jobId).toBe(0);
+    expect(service.jobStartPosition).toBeNull();
+    expect(service.tempJobPlacements.length).toBe(0);
+    expect(service.IsArmed()).toBe(true);
+  });
+
+  it('PLS-14: BuildTempJobPath lays stair cells up and down of the start column', () => {
+    // Arrange
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+    service.PlaceJob(JobIds.Stair);
+    service.SetPosition(new Vector3(5, 5, 0));
+    service.TryPlace(new Vector3(5, 5, 0));
+
+    // Act — cursor below the start: cells [3..5] on the start column.
+    service.BuildTempJobPath(new Vector3(5, 3, 0), JobIds.Stair);
+
+    // Assert
+    expect(service.tempJobPlacements.length).toBe(3);
+
+    // Act — cursor above: cells [5..7].
+    service.BuildTempJobPath(new Vector3(5, 7, 0), JobIds.Stair);
+
+    // Assert
+    expect(service.tempJobPlacements.length).toBe(3);
+  });
+
+  it('PLS-15: DestroyTempJobPlacements removes every temp cell from the scene', () => {
+    // Arrange
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+    service.PlaceJob(JobIds.Dig);
+    service.SetPosition(new Vector3(5, 5, 0));
+    service.TryPlace(new Vector3(5, 5, 0));
+    service.BuildTempJobPath(new Vector3(7, 5, 0), JobIds.Dig);
+    const tempCount = service.tempJobPlacements.length;
+    expect(tempCount).toBeGreaterThan(0);
+    (scene.remove as jest.Mock).mockClear();
+
+    // Act
+    service.DestroyTempJobPlacements();
+
+    // Assert
+    expect(scene.remove).toHaveBeenCalledTimes(tempCount);
+    expect(service.tempJobPlacements.length).toBe(0);
+  });
+
+  it('PLS-16: IsMineBuilding classifies the mine id range', () => {
+    // Arrange
+    const service = setupServices();
+
+    // Act + Assert
+    expect(service.IsMineBuilding(BuildingIds.CoalMine)).toBe(true);
+    expect(service.IsMineBuilding(BuildingIds.MithrilMine)).toBe(true);
+    expect(service.IsMineBuilding(BuildingIds.TinyHouse)).toBe(false);
+  });
+
+  it('PLS-17: SetPosition follows the stair preview column (CanPlaceStair branch)', () => {
+    // Arrange — a stair start at (5,5).
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+    service.PlaceJob(JobIds.Stair);
+    service.SetPosition(new Vector3(5, 5, 0));
+    service.TryPlace(new Vector3(5, 5, 0));
+
+    // Act — cursor below on the same column: the stair x is clamped to the
+    // start column and CanPlaceStair is consulted.
+    service.SetPosition(new Vector3(9, 3, 0));
+
+    // Assert
+    expect((MapService as any).Instance.CanPlaceStair).toHaveBeenCalledWith(new Vector3(5, 3, 0));
+    expect(service.tempJobPlacements.length).toBe(3);
+  });
+
+  it('PLS-18: SetPosition re-runs the placement pipeline for a moved cursor', () => {
+    // Arrange — the preview stores the centre-adjusted position while the
+    // guard compares against the raw cell vector, so two calls with the same
+    // cell still re-evaluate (the guard is reference-distinct by design).
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+    service.PlaceBuilding(BuildingIds.TinyHouse);
+    const first = new Vector3(6, 2, 0);
+    service.SetPosition(first);
+    (MapService as any).Instance.CanPlace.mockClear();
+
+    // Act — same cell values, fresh vector instance.
+    service.SetPosition(new Vector3(6, 2, 0));
+
+    // Assert — the canPlace pipeline re-ran for the (unchanged) cell.
+    expect((MapService as any).Instance.CanPlace).toHaveBeenCalledWith(new Vector3(6, 2, 0), 2, 2);
+  });
+
+  it('PLS-19: SetPosition of a disarmed tool is a no-op (no canPlace consult)', () => {
+    // Arrange
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+
+    // Act
+    service.SetPosition(new Vector3(1, 1, 0));
+
+    // Assert — nothing armed: neither map query fired.
+    expect((MapService as any).Instance.CanPlace).not.toHaveBeenCalled();
+    expect((MapService as any).Instance.CanPlaceDigStart).not.toHaveBeenCalled();
+    expect((MapService as any).Instance.CanPlaceStairStart).not.toHaveBeenCalled();
+  });
+
+  it('PLS-20: a stair start click consults CanPlaceStairStart (dig/stair start split)', () => {
+    // Arrange
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+    service.PlaceJob(JobIds.Stair);
+    service.SetPosition(new Vector3(5, 5, 0));
+
+    // Act — moving an armed stair preview before any start click.
+    service.SetPosition(new Vector3(6, 5, 0));
+
+    // Assert — the stair-start query ran (not the dig-start one).
+    expect((MapService as any).Instance.CanPlaceStairStart).toHaveBeenCalledWith(new Vector3(6, 5, 0));
+    expect((MapService as any).Instance.CanPlaceDigStart).not.toHaveBeenCalled();
+  });
+
+  it('PLS-21: a blocked second job click resets the tool through PlaceJob', () => {
+    // Arrange — start laid; the preview flips unplaceable before the second click.
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+    service.PlaceJob(JobIds.Dig);
+    service.SetPosition(new Vector3(5, 5, 0));
+    service.TryPlace(new Vector3(5, 5, 0));
+    service.SetPosition(new Vector3(8, 5, 0));
+    service.placementPreview.SetCanPlace(false);
+
+    // Act
+    service.TryPlace(new Vector3(8, 5, 0));
+
+    // Assert — the tool resets (job cleared) with nothing registered.
+    expect((EntityService as any).Instance.AddJob).not.toHaveBeenCalled();
+    expect(service.IsArmed()).toBe(false);
+    expect(service.jobStartPosition).toBeNull();
+  });
+
+  it('PLS-22: a blocked first job click is a silent no-op (no start recorded)', () => {
+    // Arrange — the start cell is unplaceable.
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+    service.PlaceJob(JobIds.Dig);
+    service.SetPosition(new Vector3(5, 5, 0));
+    service.placementPreview.SetCanPlace(false);
+
+    // Act
+    service.TryPlace(new Vector3(5, 5, 0));
+
+    // Assert — nothing recorded, tool stays armed for the next click.
+    expect(service.jobStartPosition).toBeNull();
+    expect(service.tempJobPlacements.length).toBe(0);
+    expect(service.IsArmed()).toBe(true);
+  });
+
+  it('PLS-23: TryPlace of a disarmed tool is a silent no-op', () => {
+    // Arrange
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+
+    // Act + Assert
+    expect(() => service.TryPlace(new Vector3(1, 1, 0))).not.toThrow();
+    expect((EntityService as any).Instance.TryAddBuilding).not.toHaveBeenCalled();
+  });
+
+  it('PLS-24: switching buildings with the same tool re-arms the new id (else branch)', () => {
+    // Arrange — TinyHouse armed; the toolbar click for SmallHouse hits the
+    // building→building switch (neither toggle-off nor MainHouse special case).
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+    service.PlaceBuilding(BuildingIds.TinyHouse);
+
+    // Act
+    service.PlaceBuilding(BuildingIds.SmallHouse);
+
+    // Assert — armed with the new id.
+    expect(service.placementPreview.buildingId).toBe(BuildingIds.SmallHouse);
+    expect(service.IsArmed()).toBe(true);
+  });
+
+  it('PLS-25: switching a job tool resets the armed tool (re-arm required)', () => {
+    // Arrange — Dig armed; the toolbar click for Stair hits the reset branch
+    // (the preview toggles off for ANY toolbar click while a job is armed —
+    // the established master behavior).
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+    service.PlaceJob(JobIds.Dig);
+
+    // Act
+    service.PlaceJob(JobIds.Stair);
+
+    // Assert — disarmed; a second click on Stair re-arms it.
+    expect(service.placementPreview.jobId).toBe(0);
+    expect(service.IsArmed()).toBe(false);
+    service.PlaceJob(JobIds.Stair);
+    expect(service.placementPreview.jobId).toBe(JobIds.Stair);
+    expect(service.IsArmed()).toBe(true);
+  });
+});

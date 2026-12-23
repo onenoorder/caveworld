@@ -1,7 +1,7 @@
 import { IBuilding, GetSlotStatus, SlotView, GetStartingGoods, ValidateStartingGoods } from '_buildings/index';
 import { ItemIds } from '_utilities/Enums';
 import { IDwarf } from '_dwarfs/index';
-import { AddResult, RemoveResult, TransferResult } from '_buildings/inventory/IInventory';
+import { AddResult, RemoveResult, TransferResult, IInventory } from '_buildings/inventory/IInventory';
 import { GiveCarried, TakeCarried, DWARF_CARRY_LIMIT } from '_dwarfs/CarriedGoods';
 
 // CAV-022 (architecture D1/D5/D7/D9): inventory controller. Repurposed from
@@ -164,6 +164,28 @@ class InventoryService {
     const result = this.Remove(building, item, requested);
     const moved = result.removed;
     this.Give(dwarf, item, moved);
+    return { moved };
+  }
+
+    // CAV-023 (architecture D5): dwarf → plain-inventory site delivery — the
+  // reserved "staging" op behind the job-owned construction staging. The exact
+  // Deposit composition minus the built-state gate: the target is an IInventory
+  // (a job-owned staging Inventory, not an IBuilding), and a site *must*
+  // accept goods while under construction. The CAV-022 gate on Add/Deposit is
+  // NOT widened — buildings still accept only at state === 4.
+  // Clamp-to-carried FIRST (the duplication guard: staging can never receive
+  // more than the dwarf releases), then the domain slot/64 rules via
+  // inventory.Add, then take back exactly what landed (no loss on a partial
+  // accept — the remainder stays carried).
+  DepositToInventory(dwarf: IDwarf, inventory: IInventory, qty: number): TransferResult {
+    if (dwarf.carriedItem === null || qty <= 0) {
+      return { moved: 0 };
+    }
+
+    const requested = Math.min(qty, dwarf.carriedCount);
+    const result = inventory.Add(dwarf.carriedItem, requested);
+    const moved = result.accepted;
+    this.Take(dwarf, dwarf.carriedItem, moved);
     return { moved };
   }
 

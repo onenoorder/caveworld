@@ -6,6 +6,7 @@ import { BambooField, IBuilding, IPlant, TreeForest } from '_buildings/index';
 import { IConstruction } from '_constructions/index';
 import { IJob } from '_jobs/index';
 import { BambooHarvestJob, PlantingJob, TreeHarvestJob } from '_jobs/index';
+import { BuildingConstructionJob, GoodsPrepJob } from '_jobs/index';
 import { ConstructionFactory } from '_factories/ConstructionFactory';
 import { IEntity, Scaffold, Stair } from '_entities/index';
 
@@ -77,12 +78,24 @@ class EntityService {
     this.scene.add(building.BuildObject());
     MapService.Instance.Build(building.position, building.height, building.width);
 
-    if (this.IsPlant(building)) {
+        if (this.IsPlant(building)) {
       const job = new PlantingJob(building as IPlant);
       this.AddConstruction(ConstructionFactory.BuildFromJob(job));
     } else if (this.buildings.length > 1) {
       let construction = ConstructionFactory.Build(building);
       this.AddConstruction(construction);
+      // CAV-023 (architecture D3): the goods-prep registration hook. The
+      // construction branch wraps the building in a BuildingConstructionJob;
+      // when that job carries requirements, its prep job joins the same
+      // JobService queue so dwarfs haul the goods before construction starts.
+      // Synchronous within the placement click path — no dwarf tick
+      // interleaves. Unconfigured types (mines, MainHouse, plants) resolve to
+      // zero requirements and register nothing (fail-safe). Stairs need no
+      // hook: the builder carries the Bamboo himself (architecture D7).
+      const job = construction.job;
+      if (job instanceof BuildingConstructionJob && job.requirements.length > 0) {
+        this.AddJob(new GoodsPrepJob(job));
+      }
     }
   }
 

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { Vector3 } from 'three';
-import { TextureService, JobService, InventoryService, MapService, InteractiontService, EntityService, PlacementService, ScaffoldService } from '_services/index';
+import { TextureService, JobService, InventoryService, MapService, InteractionService, EntityService, PlacementService, ScaffoldService } from '_services/index';
 import { MainHouse } from '_houses/index';
 
 // WebGL/texture bootstrap shell for the World simulation.
@@ -27,7 +27,9 @@ class WorldRuntime {
     InventoryService.Setup(); // CAV-022 (architecture D8): goods controller, stateless — order-tolerant, precedes all consumers.
     MapService.Setup(this.scene, this.renderer, 135, 240);
 
-    InteractiontService.Setup(this.scene);
+    // CAV-021 (architecture D0): Setup() takes no scene argument — the
+    // reticle attaches to entity meshes already in the scene.
+    InteractionService.Setup();
     EntityService.Setup(this.scene);
     PlacementService.Setup(this.scene);
     ScaffoldService.Setup(this.scene);

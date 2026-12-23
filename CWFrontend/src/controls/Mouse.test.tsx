@@ -1,6 +1,6 @@
 import { PerspectiveCamera, Vector3 } from 'three';
 import { Mouse } from './Mouse';
-import { PlacementService } from '_services/index';
+import { PlacementService, InteractionService } from '_services/index';
 
 // Mouse is pure input logic against a DOM-ish container; a captured-listener
 // fake keeps this in jsdom (no real DOM events, no WebGL).
@@ -32,9 +32,10 @@ function makeMouse() {
 describe('Mouse hover state (CAV-002)', () => {
   beforeAll(() => {
     jest.useFakeTimers();
-    // Click delegates to the placement pipeline; replace the singleton
-    // (its real Setup needs a THREE scene).
-    (PlacementService as any).Instance = { TryPlace: jest.fn() };
+    // Click routes through the placement / interaction pipelines; replace the
+    // singletons (their real Setup needs a THREE scene).
+        (PlacementService as any).Instance = { TryPlace: jest.fn(), IsArmed: jest.fn(() => true) };
+    (InteractionService as any).Instance = { TryInteract: jest.fn() };
   });
 
   afterAll(() => {
@@ -151,12 +152,65 @@ describe('Mouse hover state (CAV-002)', () => {
     expect(movement.z).toBeCloseTo(mouse.cameraMinZoom - 2.9);
   });
 
-  it('Click delegates placement to PlacementService with the selected cell', () => {
-    const { mouse, listeners, selectedCell } = makeMouse();
+    it('Click delegates placement to PlacementService with the selected cell (tool armed)', () => {
+    // Arrange — self-contained armed double (no cross-describe state).
+    (PlacementService as any).Instance = { TryPlace: jest.fn(), IsArmed: jest.fn(() => true) };
+    (InteractionService as any).Instance = { TryInteract: jest.fn() };
+    const { listeners, selectedCell } = makeMouse();
     selectedCell.set(7, 3, 0);
 
+    // Act
     listeners['click']({});
 
+    // Assert
     expect((PlacementService.Instance as any).TryPlace).toHaveBeenCalledWith(selectedCell);
+    expect((InteractionService.Instance as any).TryInteract).not.toHaveBeenCalled();
+  });
+});
+
+// CAV-021 (test design MUS-CLK): Mouse.Click is the precedence point —
+// while a placement tool is armed, TryPlace wins and selection never fires
+// (AC5, byte-identical to the pre-CAV-021 armed behavior); disarmed, the
+// click selects through the interaction service. Every case installs its own
+// singleton double — no shared mutable routing state between cases.
+describe('Mouse.Click routing (CAV-021)', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+    (PlacementService as any).Instance = undefined;
+    (InteractionService as any).Instance = undefined;
+  });
+
+  it('MUS-CLK-02: armed click places and never touches the selection', () => {
+    // Arrange
+    (PlacementService as any).Instance = { TryPlace: jest.fn(), IsArmed: jest.fn(() => true) };
+    (InteractionService as any).Instance = { TryInteract: jest.fn() };
+    const { listeners, selectedCell } = makeMouse();
+    selectedCell.set(7, 3, 0);
+
+    // Act
+    listeners['click']({});
+
+    // Assert
+    expect((PlacementService.Instance as any).TryPlace).toHaveBeenCalledWith(selectedCell);
+    expect((InteractionService.Instance as any).TryInteract).not.toHaveBeenCalled();
+  });
+
+  it('MUS-CLK-03: disarmed click selects through InteractionService.TryInteract', () => {
+    // Arrange
+    (PlacementService as any).Instance = { TryPlace: jest.fn(), IsArmed: jest.fn(() => false) };
+    (InteractionService as any).Instance = { TryInteract: jest.fn() };
+    const { listeners, selectedCell } = makeMouse();
+    selectedCell.set(4, 9, 0);
+
+    // Act
+    listeners['click']({});
+
+    // Assert
+    expect((InteractionService.Instance as any).TryInteract).toHaveBeenCalledWith(selectedCell);
+    expect((PlacementService.Instance as any).TryPlace).not.toHaveBeenCalled();
   });
 });

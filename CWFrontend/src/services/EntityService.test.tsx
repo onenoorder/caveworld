@@ -2,12 +2,13 @@ import { Mesh, MeshBasicMaterial, Vector3 } from 'three';
 import { EntityService, JobService, MapService, PlacementService, ScaffoldService, TextureService } from '_services/index';
 import { IEntity, Scaffold } from '_entities/index';
 import { Stair } from '_entities/Stair';
-import { MainHouse, TinyHouse } from '_houses/index';
+import { MainHouse, TinyHouse, SmallHouse } from '_houses/index';
 import { RedDwarf } from '_dwarfs/index';
 import { SmallStorageHouse } from '_buildings/storages/index';
 import { BambooField, Tree, TreeForest } from '_buildings/index';
 import { CoalMine, CrystalMine } from '_buildings/mines';
-import { PlantingJob } from '_jobs/index';
+import { PlantingJob, GoodsPrepJob, BuildingConstructionJob } from '_jobs/index';
+import { ItemIds } from '_utilities/Enums';
 
 function makeIEntityDouble(x: number, y: number): IEntity {
   return {
@@ -736,6 +737,87 @@ describe('EntityService (CAV-002)', () => {
 
       // Assert
       expect(cells.map(c => `${c.x},${c.y}`)).toEqual(['9,5', '10,5', '11,5', '12,5', '13,5']);
+    });
+  });
+
+  // CAV-023 test design suite ENT: the goods-prep registration hook in
+  // AddBuilding (architecture D3) — a building whose BuildingConstructionJob
+  // carries requirements gets a GoodsPrepJob on the same JobService queue;
+  // zero-requirement buildings (MainHouse boot, mines, plants) register none.
+  describe('AddBuilding goods-prep registration (CAV-023 ENT)', () => {
+    it('ENT-01: placing a TinyHouse registers one GoodsPrepJob alongside its construction', () => {
+      // Arrange — boot MainHouse first (the buildings.length > 1 branch).
+      service.TryAddBuilding(new MainHouse(new Vector3(10, 10, 0)));
+
+      // Act
+      service.TryAddBuilding(new TinyHouse(new Vector3(20, 20, 0)));
+
+      // Assert — exactly one prep job, wired to the new construction's job.
+      const prepJobs = JobService.Instance.jobs.filter(j => j instanceof GoodsPrepJob) as GoodsPrepJob[];
+      expect(prepJobs).toHaveLength(1);
+      expect(service.constructions).toHaveLength(1);
+      const buildJob = (service.constructions[0] as any).job as BuildingConstructionJob;
+      expect(prepJobs[0].buildJob).toBe(buildJob);
+      expect(prepJobs[0].staging).toBe(buildJob.staging);
+      // The legs cover the TinyHouse requirement (Bamboo 8 + Stone 4 →
+      // ceil(8/6) + ceil(4/6) = 2 + 1 = 3 legs).
+      expect(prepJobs[0].tasks.Size()).toBe(3);
+    });
+
+    it('ENT-02: MainHouse at boot never gains a prep job (unconfigured name)', () => {
+      // Arrange + Act — the boot building.
+      service.TryAddBuilding(new MainHouse(new Vector3(10, 10, 0)));
+
+      // Assert — the first building takes no construction branch at all and
+      // would resolve to zero requirements anyway.
+      expect(service.constructions).toHaveLength(0);
+      expect(JobService.Instance.jobs.filter(j => j instanceof GoodsPrepJob)).toHaveLength(0);
+    });
+
+    it('ENT-03: a mine registers its construction but no prep job (unconfigured name)', () => {
+      // Arrange — boot building, then a mine.
+      service.TryAddBuilding(new MainHouse(new Vector3(10, 10, 0)));
+
+      // Act
+      service.TryAddBuilding(new CoalMine(new Vector3(20, 20, 0)));
+
+      // Assert — construction exists (isMine jobs skip scaffold phases), no
+      // hauling job (zero requirements → fail-safe).
+      expect(service.constructions).toHaveLength(1);
+      expect(JobService.Instance.jobs.filter(j => j instanceof GoodsPrepJob)).toHaveLength(0);
+    });
+
+    it('ENT-04: a planted seed registers no prep job and no job at all', () => {
+      // Arrange — boot building, then a planted BambooField.
+      service.TryAddBuilding(new MainHouse(new Vector3(10, 10, 0)));
+      (MapService as any).Instance.CanPlace = jest.fn(() => true);
+      const parent = new BambooField(new Vector3(30, 10, 0));
+      const cell = new Vector3(31, 10, 0);
+
+      // Act
+      expect(service.RegisterSeed(parent, cell)).toBe(true);
+
+      // Assert — seeds skip the job/construction branches entirely.
+      expect(JobService.Instance.jobs.filter(j => j instanceof GoodsPrepJob)).toHaveLength(0);
+    });
+
+    it('ENT-05: every prep leg references the shared staging inventory (conservation surface)', () => {
+      // Arrange + Act
+      service.TryAddBuilding(new MainHouse(new Vector3(10, 10, 0)));
+      service.TryAddBuilding(new SmallHouse(new Vector3(20, 20, 0)));
+
+      // Assert — SmallHouse (3×3 = 9 + tier 4 = 13 Bamboo → ceil(13/6) = 3
+      // legs; Stone 4 → 1 leg): every task writes the same staging the build
+      // job gates on.
+      const prepJob = JobService.Instance.jobs.find(j => j instanceof GoodsPrepJob) as GoodsPrepJob;
+      expect(prepJob).toBeDefined();
+      expect(prepJob.buildJob.building.name).toBe('SmallHouse');
+      expect(prepJob.requirements).toEqual([
+        { itemType: ItemIds.Bamboo, count: 13 },
+        { itemType: ItemIds.Stone, count: 4 },
+      ]);
+      expect(prepJob.staging.slotCount).toBe(2); // ceil(13/64) + ceil(4/64)
+      expect(prepJob.tasks.Size()).toBe(4);
     });
   });
 });

@@ -69,11 +69,54 @@ module.exports = {
     // GetLimit, CreateMaterial via the texture boundary double); IStorage.tsx
     // is a zero-counter interface (compile-time gate); the three subclass
     // files are ctor-only. storages/index.ts is untouched and stays out.
-    'src/entities/buildings/storages/Storage.tsx',
+        'src/entities/buildings/storages/Storage.tsx',
     'src/entities/buildings/storages/IStorage.tsx',
     'src/entities/buildings/storages/SmallStorageHouse.tsx',
     'src/entities/buildings/storages/MediumStorageHouse.tsx',
     'src/entities/buildings/storages/BigStorageHouse.tsx',
+    // Gated files (CAV-021, selection panel): the interaction service, the two
+    // controls this story touches for click/Escape routing, and the React
+    // chrome (service + bridge hook + panel views/components). PlacementService
+    // and KeyBoard are logic-bearing and jsdom-safe; GameComponent joins
+    // because this story modifies it (the booted flag + panel mount). The
+    // barrel-free components folder adds its five modules directly.
+    'src/services/InteractionService.tsx',
+    'src/services/PlacementService.tsx',
+    'src/controls/KeyBoard.tsx',
+    'src/GameComponent.tsx',
+        'src/components/Panel/SelectionPanel.tsx',
+    'src/components/Panel/BuildingInventoryView.tsx',
+    'src/components/Panel/DwarfCarriedView.tsx',
+    'src/components/Panel/useSelection.tsx',
+    'src/components/Panel/panelViews.tsx',
+    // Gated files (CAV-023, goods preparation): the jobs/, tasks/ and goals/
+    // folders enter the pool for the FIRST time (test design §6 ratchet delta)
+    // — every file this story created or touched, plus the barrels it
+    // extended (0/0 counters, compile-time + re-export gated like the
+    // buildings/dwarfs barrels above).
+    'src/utilities/Enums/ItemIds.tsx',
+    'src/entities/buildings/inventory/ConstructionGoodsConfig.tsx',
+    'src/services/InventoryService.tsx',
+    'src/services/EntityService.tsx',
+    'src/services/index.ts',
+    'src/entities/buildings/index.ts',
+    'src/jobs/index.ts',
+    'src/jobs/Job.tsx',
+    'src/jobs/BuildingConstructionJob.tsx',
+    'src/jobs/GoodsPrepJob.tsx',
+    'src/tasks/index.ts',
+    'src/tasks/Task.tsx',
+    'src/tasks/GoodsDeliveryTask.tsx',
+    'src/goals/index.ts',
+    'src/goals/Goal.tsx',
+    'src/goals/CompositeGoal.tsx',
+    'src/goals/DeliverGoodsGoal.tsx',
+    'src/goals/CollectGoodsGoal.tsx',
+    'src/goals/WithdrawGoodsGoal.tsx',
+    'src/goals/DepositStagedGoal.tsx',
+    'src/goals/GoodsSourceFinder.tsx',
+    'src/goals/CraftStairGoal.tsx',
+    'src/goals/DeconstructScaffoldingGoal.tsx',
     // Test-strategy allow-list: excluded from the gate entirely.
     '!src/services/TextureService.tsx',
     '!src/entities/Cave.tsx',
@@ -86,8 +129,13 @@ module.exports = {
     // CAV-019 (architecture D8/D9): in-scene badge mesh/canvas assembly — a
     // Three.js/CanvasTexture wrapper, logic-free by construction; the badge
     // decision logic (visibility, dirty-check) lives in the coverage-gated
-    // Dwarf.Tick. Same allow-list family rule as TextureService.
+    //     Dwarf.Tick. Same allow-list family rule as TextureService.
     '!src/entities/dwarfs/CarriedBadge.tsx',
+    // CAV-021 (architecture D7): selection reticle — a Three.js LineSegments/
+    // EdgesGeometry wrapper, mechanics-only by construction; the attach/
+    // detach/only-one policy lives in the coverage-gated InteractionService
+    // (the INT suite mocks this module at its boundary). Same family rule.
+    '!src/entities/SelectionReticle.tsx',
     '!src/**/*.d.ts',
   ],
   coverageThreshold: {

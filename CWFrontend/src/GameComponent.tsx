@@ -3,6 +3,7 @@ import { PlacementService } from '_services/index';
 import { TextureService } from '_services/TextureService';
 import type { TextureLoadProgress } from '_services/TextureService';
 import World from './World';
+import SelectionPanel from './components/Panel/SelectionPanel';
 import { BuildingIds, JobIds } from '_utilities/Enums';
 import { startupTextureNames } from './services/startupTextureNames';
 
@@ -161,6 +162,7 @@ class GameComponent extends Component<{}, GameComponentState> {
         ref={thisNode => this.container=thisNode}
       />
       {phase === 'clearing' ? null : phase === 'ready' ? <>
+      <SelectionPanel />
       <div style={{width:"20%", height:"32px", position:"absolute", right:0, bottom:"72px"}}>
         <img style={{width:"32px", height:"32px", float:"left", objectFit:"scale-down"}} alt="Coal Mine" src={"textures/buildings/mines/coalmine/Coalmine.png"} onClick={() => PlacementService.Instance.PlaceBuilding(BuildingIds.CoalMine)} />
         <img style={{width:"32px", height:"32px", float:"left", objectFit:"scale-down"}} alt="Crystal Mine" src={"textures/buildings/mines/crystalmine/Crystalmine.png"} onClick={() => PlacementService.Instance.PlaceBuilding(BuildingIds.CrystalMine)} />

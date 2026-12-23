@@ -2,7 +2,9 @@ import * as THREE from 'three';
 import { Vector3 } from 'three';
 import { IEntity, Stair } from '_entities/index';
 import WorldRuntime from './WorldRuntime';
-import { TextureService, EntityService, SpawnService, MapService, PlacementService, InteractiontService } from '_services/index';
+import { TextureService, EntityService, SpawnService, MapService, PlacementService, InteractionService, InventoryService, JobService } from '_services/index';
+import { SmallStorageHouse } from '_buildings/index';
+import { ItemIds } from '_utilities/Enums';
 import { RedDwarf } from '_dwarfs/index';
 import { UserInput } from '_controls/index';
 
@@ -18,9 +20,10 @@ class World {
   clock: THREE.Clock;
   userInput: UserInput;
   spawnService: SpawnService;
-  selectedEntity: IEntity | null;
-  selectedEntityOriginalColor: THREE.Color | null;
-  private selectedEntityOriginalMaterials: Array<{
+  // Hover tint is a render-loop concern, distinct from sticky selection.
+  hoveredEntity: IEntity | null;
+  hoveredEntityOriginalColor: THREE.Color | null;
+  private hoveredEntityOriginalMaterials: Array<{
     material: THREE.MeshBasicMaterial;
     color: THREE.Color;
   }>;
@@ -40,9 +43,9 @@ class World {
 
     this.clock = new THREE.Clock();
 
-    this.selectedEntity = null;
-    this.selectedEntityOriginalColor = null;
-    this.selectedEntityOriginalMaterials = [];
+    this.hoveredEntity = null;
+    this.hoveredEntityOriginalColor = null;
+    this.hoveredEntityOriginalMaterials = [];
 
     this.userInput = new UserInput(this.container, this.camera, this.renderer);
 
@@ -60,7 +63,9 @@ class World {
     (window as any).__cw = {
       world: this,
       container: this.container,
-      services: { EntityService, MapService, PlacementService },
+      // CAV-021 (IP9 delta): InventoryService joins the exposed services —
+      // specs seed dwarf carried goods through the real CAV-019 write API.
+      services: { EntityService, MapService, PlacementService, InteractionService, InventoryService, JobService },
       helpers: {
         // Projected screen (client) position of a grid cell centre, resolved
         // through the live camera — Cypress hovers with document coordinates.
@@ -88,6 +93,25 @@ class World {
           EntityService.Instance.AddStair(stair);
           return stair;
         },
+        // CAV-023 (test design WLD-01): seed a storage house with stock —
+        // goods the early game cannot produce yet (nothing in live gameplay
+        // fills storages). Registers a real built SmallStorageHouse at the
+        // cell through the RegisterSeed-style direct path (registry + scene +
+        // map — deliberately NOT AddBuilding, whose construction branch would
+        // give the seeded storage its own goods requirements and prep job),
+        // then stocks it through the real InventoryService.Add. `item` is an
+        // ItemIds value or its name (specs cannot import the enum — they live
+        // outside the app bundle).
+        seedStorage: (x: number, y: number, item: ItemIds | string, qty: number) => {
+          const itemKey = typeof item === 'string' ? (ItemIds as any)[item] : item;
+          const storage = new SmallStorageHouse(new THREE.Vector3(x, y, 0));
+          storage.state = 4;
+          EntityService.Instance.buildings.push(storage);
+          this.scene.add(storage.BuildObject());
+          MapService.Instance.Build(storage.position, storage.height, storage.width);
+          InventoryService.Instance.Add(storage, itemKey, qty);
+          return storage;
+        },
       },
     };
   }
@@ -96,7 +120,7 @@ class World {
     this.clock.stop();
 
     TextureService.Instance.Destroy();
-    InteractiontService.Instance.Destroy();
+    InteractionService.Instance.Destroy();
     MapService.Instance.Destroy();
     EntityService.Instance.Destroy();
     PlacementService.Instance.Destroy();
@@ -133,30 +157,30 @@ class World {
 
     const entity = EntityService.Instance.GetEntityAtPosition(this.userInput.selectedCell);
 
-    if (entity === this.selectedEntity)
+    if (entity === this.hoveredEntity)
       return;
 
     this.clearHover();
 
     if (entity) {
-      this.selectedEntityOriginalColor = this.getMaterial(entity).color.clone();
-      this.selectedEntityOriginalMaterials = this.getMaterials(entity).map(material => ({
+      this.hoveredEntityOriginalMaterials = this.getMaterials(entity).map(material => ({
         material,
         color: material.color.clone(),
       }));
-      this.selectedEntityOriginalMaterials.forEach(({ material }) =>
+      this.hoveredEntityOriginalColor = this.hoveredEntityOriginalMaterials[0]?.color.clone() || null;
+      this.hoveredEntityOriginalMaterials.forEach(({ material }) =>
         material.color.setHex(HIGHLIGHT_COLOR));
-      this.selectedEntity = entity;
+      this.hoveredEntity = entity;
     }
   }
 
   clearHover() {
-    if (this.selectedEntity) {
-      this.selectedEntityOriginalMaterials.forEach(({ material, color }) =>
+    if (this.hoveredEntity) {
+      this.hoveredEntityOriginalMaterials.forEach(({ material, color }) =>
         material.color.copy(color));
-      this.selectedEntityOriginalMaterials = [];
-      this.selectedEntityOriginalColor = null;
-      this.selectedEntity = null;
+      this.hoveredEntityOriginalMaterials = [];
+      this.hoveredEntityOriginalColor = null;
+      this.hoveredEntity = null;
     }
   }
 
