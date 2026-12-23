@@ -2,7 +2,7 @@ import { Vector3 } from 'three';
 import { SpawnService } from './SpawnService';
 import { EntityService } from '_services/index';
 import { DwarfFactory } from '_factories/index';
-import { IHouse, MainHouse, TinyHouse } from '_houses/index';
+import { HugeHouse, IHouse, MainHouse, TinyHouse } from '_houses/index';
 import { IDwarf } from '_dwarfs/index';
 
 // CAV-026 test design suite SP (SP-01..SP-03): home assignment is spawn
@@ -55,15 +55,16 @@ describe('SpawnService home assignment (CAV-026 SP)', () => {
     expect((DwarfFactory.Build as jest.Mock).mock.calls[0][2]).toBe(near);
 
     // …and the returned dwarf was registered in the residence of that house
-    // exactly once (the capacity invariant — residence is populated now).
+    // according to capacity (remaining dwarfs are homeless).
     const dwarf = EntityService.Instance.dwarfs[0];
     expect(near.residence).toContain(dwarf);
     expect(near.residence).toHaveLength(1);
     expect(far.residence).toHaveLength(0);
+    expect(EntityService.Instance.dwarfs).toHaveLength(1);
   });
 
   it('SP-02: capacity accounting — a full house is skipped, the next eligible one is chosen (AC 1, R8)', () => {
-    // Arrange — house A at its limit (4 residents), house B with seats.
+    // Arrange — house A at its limit (5 residents), house B with seats.
     const full = makeHouse(100);
     for (let i = 0; i < full.GetLimit(); i++) {
       full.Add({ home: null } as unknown as IDwarf);
@@ -84,7 +85,7 @@ describe('SpawnService home assignment (CAV-026 SP)', () => {
     expect(full.residence).toHaveLength(full.GetLimit());
   });
 
-  it('SP-03: no eligible house — spawn one homeless dwarf that keeps looking (AC 2 edge)', () => {
+  it('SP-03: no eligible house — spawn one homeless dwarf per interval (AC 2 edge)', () => {
     // Arrange — the only house is below completion (state 2 ⇒ GetLimit() 0).
     const unbuilt = makeHouse(100);
     unbuilt.state = 2;
@@ -99,7 +100,7 @@ describe('SpawnService home assignment (CAV-026 SP)', () => {
     expect(DwarfFactory.Build).toHaveBeenCalledTimes(1);
     expect((DwarfFactory.Build as jest.Mock).mock.calls[0][2]).toBeNull();
     expect(EntityService.Instance.dwarfs).toHaveLength(1);
-    expect(EntityService.Instance.dwarfs[0].home).toBeNull();
+    expect(EntityService.Instance.dwarfs.every(dwarf => dwarf.home === null)).toBe(true);
     expect(unbuilt.residence).toHaveLength(0);
   });
 
@@ -126,5 +127,31 @@ describe('SpawnService home assignment (CAV-026 SP)', () => {
 
     expect(homeless.home).toBe(house);
     expect(house.residence).toContain(homeless);
+  });
+
+  it('SP-06: population grows beyond ten only when bed capacity supports it', () => {
+    const huge = new HugeHouse(new Vector3(200, 64, 0));
+    huge.state = 4;
+    stubEntityService([huge]);
+
+    const service = new SpawnService(new Vector3(101, 64, 0));
+    for (let i = 0; i < huge.GetLimit(); i++) {
+      service.TrySpawn();
+    }
+
+    expect(EntityService.Instance.dwarfs).toHaveLength(huge.GetLimit());
+    expect(huge.residence).toHaveLength(huge.GetLimit());
+  });
+
+  it('SP-07: Tick spawns at thirty-second intervals', () => {
+    stubEntityService([]);
+    const service = new SpawnService(new Vector3(101, 64, 0));
+    service.status = 0;
+
+    service.Tick(29);
+    expect(DwarfFactory.Build).not.toHaveBeenCalled();
+
+    service.Tick(1);
+    expect(DwarfFactory.Build).toHaveBeenCalledTimes(1);
   });
 });

@@ -8,6 +8,8 @@ class SpawnService {
   status: number = Infinity;
 
   public static Instance: SpawnService;
+  public static readonly DEFAULT_DWARF_COUNT = 10;
+  public static readonly SPAWN_INTERVAL = 30;
 
   constructor(position: Vector3) {
     this.position = position;
@@ -50,38 +52,40 @@ class SpawnService {
       }
     });
 
-    let totalPop = 0;
+    let bedCapacity = 0;
 
     EntityService.Instance.houses.forEach(house => {
       if (house.name !== 'MainHouse') {
-        totalPop += house.GetLimit();
+        bedCapacity += house.GetLimit();
       }
     });
 
-    if (EntityService.Instance.dwarfs.length < totalPop) {
-      let home = this.FindHome();
+    // The player starts with ten dwarfs. Beds determine only whether the
+    // population can grow beyond that default: homeless dwarfs never make
+    // additional population slots, and the MainHouse is intentionally excluded.
+    const targetPopulation = Math.max(
+      SpawnService.DEFAULT_DWARF_COUNT,
+      bedCapacity,
+    );
+
+    if (EntityService.Instance.dwarfs.length < targetPopulation) {
+      const home = this.FindHome();
       let dwarfId = Math.floor(Math.random() * 3);
       let dwarf = DwarfFactory.Build(dwarfId, this.position.clone(), home);
       if (home !== null) {
         home.Add(dwarf);
       }
       EntityService.Instance.AddDwarf(dwarf);
-    } else if (totalPop === 0 && EntityService.Instance.dwarfs.length === 0) {
-      // With no eligible house yet, allow one homeless dwarf to exist. It
-      // retries FindHome on every spawn tick until a completed house is
-      // available.
-      let dwarfId = Math.floor(Math.random() * 3);
-      let dwarf = DwarfFactory.Build(dwarfId, this.position.clone(), null);
-      EntityService.Instance.AddDwarf(dwarf);
     }
   }
 
   Tick(delta: number) {
-    if (this.status > 30) {
+    this.status += delta;
+    if (this.status >= SpawnService.SPAWN_INTERVAL) {
       this.TrySpawn();
-      this.status = 0;
-    } else {
-      this.status += delta;
+      this.status = Number.isFinite(this.status)
+        ? this.status - SpawnService.SPAWN_INTERVAL
+        : 0;
     }
   }
 }
