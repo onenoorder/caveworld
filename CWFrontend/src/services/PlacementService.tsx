@@ -1,8 +1,10 @@
 import { Vector3 } from 'three';
 import { BuildingFactory, ConstructionFactory, JobFactory } from '_factories/index';
 import { Placement, TempJobPlacement } from '_entities/index';
-import { EntityService, MapService } from '_services/index';
+import { EntityService, MapService, InventoryService } from '_services/index';
 import { BuildingIds, JobIds } from '_utilities/Enums';
+import { EvaluatePrerequisites } from '_buildings/prerequisites/EvaluatePrerequisites';
+import { GetBuildingGoodsRequirements } from '_buildings/inventory/ConstructionGoodsConfig';
 
 class PlacementService {
   scene: THREE.Scene;
@@ -169,11 +171,34 @@ class PlacementService {
     }
   }
 
-  TryBuild(position: Vector3) {
+    TryBuild(position: Vector3) {
     if (this.placementPreview.buildingId > 0) {
       let building = BuildingFactory.Build(this.placementPreview.buildingId, position.clone());
-      
-      if (!EntityService.Instance.TryAddBuilding(building)) {
+
+      // CAV-017 (architecture D3): the placement prerequisite gate. Evaluated
+      // AFTER Build — the factory result is the authoritative type info (name
+      // from the concrete constructor, width/height from the instance) — and
+      // BEFORE TryAddBuilding, whose AddBuilding would push the building,
+      // build its mesh, mark the map and auto-create the ConstructionFactory
+      // construction (registering the BuildingConstructionJob and, via
+      // EntityService's CAV-023 hook, the GoodsPrepJob). Unmet: the throwaway
+      // instance is destroyed (never registered, never in the scene) and the
+      // existing refusal arm disarms the tool — no building, no construction
+      // job. Read-only over stock: only CountWorldStock is touched; goods are
+      // never consumed at placement (CAV-023 owns every write, AC-5). The
+      // icon gate is the visualization (≤ one 100ms poll stale); this
+      // click-time check is the authority. Plants/mines/MainHouse/unknown
+      // names resolve to [] requirements → vacuously met → today's flow.
+      const requirements = GetBuildingGoodsRequirements(building.name, building.width, building.height);
+      const evaluation = EvaluatePrerequisites(requirements,
+        item => InventoryService.Instance.CountWorldStock(item));
+
+      if (evaluation.met) {
+        if (!EntityService.Instance.TryAddBuilding(building)) {
+          building.Destroy();
+          this.PlaceBuilding(this.placementPreview.buildingId);
+        }
+      } else {
         building.Destroy();
         this.PlaceBuilding(this.placementPreview.buildingId);
       }

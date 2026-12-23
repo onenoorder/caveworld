@@ -115,8 +115,16 @@ module.exports = {
     'src/goals/WithdrawGoodsGoal.tsx',
     'src/goals/DepositStagedGoal.tsx',
     'src/goals/GoodsSourceFinder.tsx',
-    'src/goals/CraftStairGoal.tsx',
+        'src/goals/CraftStairGoal.tsx',
     'src/goals/DeconstructScaffoldingGoal.tsx',
+    // Gated files (CAV-017, building construction prerequisites): the pure
+    // evaluator (new prerequisites/ folder) and the extracted menu strip +
+    // its bridge hook (components/Menu/ enters the pool for the first time —
+    // test design §6 ratchet delta). InventoryService, PlacementService and
+    // GameComponent are already gated above; their suites extend.
+    'src/entities/buildings/prerequisites/EvaluatePrerequisites.tsx',
+    'src/components/Menu/usePrerequisiteGate.tsx',
+    'src/components/Menu/BuildingMenu.tsx',
     // Test-strategy allow-list: excluded from the gate entirely.
     '!src/services/TextureService.tsx',
     '!src/entities/Cave.tsx',

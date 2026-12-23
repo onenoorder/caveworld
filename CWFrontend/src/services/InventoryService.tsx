@@ -1,5 +1,6 @@
 import { IBuilding, GetSlotStatus, SlotView, GetStartingGoods, ValidateStartingGoods } from '_buildings/index';
 import { ItemIds } from '_utilities/Enums';
+import { EntityService } from '_services/index';
 import { IDwarf } from '_dwarfs/index';
 import { AddResult, RemoveResult, TransferResult, IInventory } from '_buildings/inventory/IInventory';
 import { GiveCarried, TakeCarried, DWARF_CARRY_LIMIT } from '_dwarfs/CarriedGoods';
@@ -51,12 +52,38 @@ class InventoryService {
     return { moved };
   }
 
-  // Total count of an item currently held by a building (read API).
+    // Total count of an item currently held by a building (read API).
   Count(building: IBuilding, item: ItemIds): number {
     let total = 0;
     for (const slot of building.inventory.GetSlots()) {
       if (slot.itemType === item) {
         total += slot.count;
+      }
+    }
+    return total;
+  }
+
+  // CAV-017 (architecture D2): the world aggregate read behind the placement
+  // prerequisite gate — Σ Count(b, item) over the entity registry filtered to
+  // built buildings (state === 4, never IsBuild()). The built-state filter is
+  // a stock-read policy this service already owns (Add/CanAccept/
+  // ApplyStartingGoods), so the world aggregate belongs here rather than
+  // being reimplemented at the UI hook and the gate. Aggregates over ALL
+  // built building kinds (not storages only), which is what includes the
+  // MainHouse boot stock (CAV-024) and lets the gate open at boot. Always
+  // live, never cached — stock legitimately moves in both directions
+  // (transfers in, CAV-023 consumption out) and the gate re-reads on every
+  // evaluation. Read-only: no write API is reachable from here (AC-5 holds
+  // by construction). EntityService resolves through Instance at call time —
+  // the tolerated runtime-only cross-service read (acyclic: EntityService
+  // never reaches back into this service). Callers guarantee the boot order
+  // (the menu hook and TryBuild both run only once the services exist), so
+  // there is no pre-boot branch here — the same discipline as Count.
+  CountWorldStock(item: ItemIds): number {
+    let total = 0;
+    for (const building of EntityService.Instance.buildings) {
+      if (building.state === 4) {
+        total += this.Count(building, item);
       }
     }
     return total;

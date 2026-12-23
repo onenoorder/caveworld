@@ -1212,6 +1212,114 @@ describe('InventoryService.DepositToInventory (CAV-023 DTI)', () => {
     service.DepositToInventory(second, staging, 6);
 
     // Assert — plain Add slot semantics: one partial stack, no waste.
-    expect(staging.GetSlots()[0]).toEqual({ itemType: ItemIds.Bamboo, count: 12 });
+        expect(staging.GetSlots()[0]).toEqual({ itemType: ItemIds.Bamboo, count: 12 });
+  });
+});
+
+// CAV-017 test design suite 2 (T-IS-01..T-IS-06): CountWorldStock — the world
+// aggregate read behind the placement prerequisite gate (architecture D2).
+// Sums Count over EntityService.buildings with state === 4: built-state
+// policy reuse, MainHouse boot-stock inclusion (the AC-4 boot reality),
+// registry heterogeneity (plants), and the manual-sum consistency pin. The
+// EntityService double carries a real `buildings` array, the seam the
+// aggregate scans.
+describe('InventoryService.CountWorldStock (CAV-017 IS)', () => {
+  beforeEach(() => {
+    setupTextureDouble();
+    (EntityService as any).Instance = { GetSeedCells: jest.fn(() => []), EnqueueSeed: jest.fn(), buildings: [] } as any;
+    (MapService as any).Instance = { CanPlace: jest.fn(() => false) } as any;
+  });
+
+  it('T-IS-01: sums across two built buildings holding the same item (aggregation core)', () => {
+    // Arrange — MainHouse born state 4; TinyHouse through the real Build path.
+    const service = setupService();
+    const mainHouse = new MainHouse(new Vector3(0, 0, 0));
+    const house = buildTinyHouse();
+    service.Add(mainHouse, ItemIds.Bamboo, 5);
+    service.Add(house, ItemIds.Bamboo, 7);
+    ((EntityService as any).Instance.buildings as any[]).push(mainHouse, house);
+
+    // Act
+    const total = service.CountWorldStock(ItemIds.Bamboo);
+
+    // Assert
+    expect(total).toBe(12);
+  });
+
+  it('T-IS-02: excludes buildings with state < 4 — under construction holds nothing countable', () => {
+    // Arrange — a building forced below state 4 AFTER being stocked: the
+    // aggregate filter, not the Add gate, is what excludes it here.
+    const service = setupService();
+    const mainHouse = new MainHouse(new Vector3(0, 0, 0));
+    service.Add(mainHouse, ItemIds.Wood, 9);
+    ((EntityService as any).Instance.buildings as any[]).push(mainHouse);
+    expect(service.CountWorldStock(ItemIds.Wood)).toBe(9);
+
+    // Act — the building drops out of the built set.
+    mainHouse.state = 2;
+
+    // Assert
+    expect(service.CountWorldStock(ItemIds.Wood)).toBe(0);
+  });
+
+  it('T-IS-03: returns 0 for an empty registry or an item nobody holds', () => {
+    // Arrange
+    const service = setupService();
+    const house = buildTinyHouse();
+    ((EntityService as any).Instance.buildings as any[]).push(house);
+
+    // Act + Assert
+    expect(service.CountWorldStock(ItemIds.Steel)).toBe(0);
+    ((EntityService as any).Instance.buildings as any[]).length = 0;
+    expect(service.CountWorldStock(ItemIds.Bamboo)).toBe(0);
+  });
+
+  it('T-IS-04: includes the MainHouse boot stock — ApplyStartingGoods gives Bamboo 128 / Stone 22 / Wood 6 (AC-4 boot reality)', () => {
+    // Arrange — the exact WorldRuntime boot sequence: construct, then apply.
+    const service = setupService();
+    const mainHouse = new MainHouse(new Vector3(0, 0, 0));
+    service.ApplyStartingGoods(mainHouse);
+    ((EntityService as any).Instance.buildings as any[]).push(mainHouse);
+
+    // Act + Assert — the aggregate the gate reads at boot; these values are
+    // what open the small-tier gates without any player action.
+    expect(service.CountWorldStock(ItemIds.Bamboo)).toBe(128);
+    expect(service.CountWorldStock(ItemIds.Stone)).toBe(22);
+    expect(service.CountWorldStock(ItemIds.Wood)).toBe(6);
+  });
+
+  it('T-IS-05: plants in the registry contribute 0 and never throw (registry heterogeneity)', () => {
+    // Arrange — Bamboo (0-slot inventory, state 0) beside a built house.
+    const service = setupService();
+    const plant = new Bamboo(new Vector3(0, 0, 0));
+    const house = buildTinyHouse();
+    service.Add(house, ItemIds.Stone, 3);
+    ((EntityService as any).Instance.buildings as any[]).push(plant, house);
+
+    // Act + Assert
+    expect(service.CountWorldStock(ItemIds.Stone)).toBe(3);
+    expect(service.CountWorldStock(ItemIds.Bamboo)).toBe(0);
+  });
+
+  it('T-IS-06: consistency — CountWorldStock equals the manual sum of Count over state === 4 fixtures', () => {
+    // Arrange — two built + one unbuilt building, mixed stock.
+    const service = setupService();
+    const mainHouse = new MainHouse(new Vector3(0, 0, 0));
+    const built = buildTinyHouse();
+    const unbuilt = new TinyHouse(new Vector3(5, 5, 0));
+    service.Add(mainHouse, ItemIds.Bamboo, 128);
+    service.Add(built, ItemIds.Bamboo, 10);
+    service.Add(built, ItemIds.Stone, 4);
+    ((EntityService as any).Instance.buildings as any[]).push(mainHouse, built, unbuilt);
+
+    // Act
+    const buildings = (EntityService as any).Instance.buildings as any[];
+    const manualBamboo = buildings.reduce((sum, b) => b.state === 4 ? sum + service.Count(b, ItemIds.Bamboo) : sum, 0);
+    const manualStone = buildings.reduce((sum, b) => b.state === 4 ? sum + service.Count(b, ItemIds.Stone) : sum, 0);
+
+    // Assert — the aggregate is the single policy point, not a divergent copy.
+    expect(service.CountWorldStock(ItemIds.Bamboo)).toBe(manualBamboo);
+    expect(service.CountWorldStock(ItemIds.Stone)).toBe(manualStone);
+    expect(service.CountWorldStock(ItemIds.Bamboo)).toBe(138);
   });
 });
