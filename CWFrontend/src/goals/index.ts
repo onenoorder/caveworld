@@ -2,6 +2,7 @@ export type { IGoal } from './IGoal';
 export { Goal } from './Goal';
 export * from './CompositeGoal';
 export * from './LifeGoal';
+export * from './SleepGoal';
 export * from './WalkGoal';
 export * from './ClimbGoal';
 export * from './TurnGoal';

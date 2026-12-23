@@ -7,6 +7,16 @@ import { IJob } from '_jobs/index';
 import { DwarfKind } from '_utilities/Enums';
 import { CarriedBadge } from './CarriedBadge';
 
+// CAV-026 (architecture D2): fatigue cadence in delta-seconds — the sole time
+// source is the per-frame delta (World.tick's THREE.Clock.getDelta). 30
+// minutes of accumulated awake time trigger the sleep cycle; the sleep hold
+// lasts 1 minute ("30 minutes / 1 minute" are real-time minutes per the
+// story's recorded interpretation; a game clock would only change these
+// constants). Exported for SleepGoal, the unit suites and the e2e spec;
+// re-exported through the dwarfs barrel.
+export const SLEEP_INTERVAL = 30 * 60;
+export const SLEEP_DURATION = 60;
+
 class Dwarf implements IDwarf {
 	position: Vector3;
 	object: Mesh<BufferGeometry, Material | Material[]>;
@@ -22,9 +32,11 @@ class Dwarf implements IDwarf {
   rotation: number;
   goal: IGoal;
 	job: IJob | null;
-	carriedItem: IDwarf['carriedItem'];
+		carriedItem: IDwarf['carriedItem'];
 	carriedCount: number;
 	badge: CarriedBadge;
+	awakeTime: number;
+	tired: boolean;
 
 	constructor(position: Vector3, home: IHouse | null, kind: DwarfKind) {
     this.position = position;
@@ -47,7 +59,13 @@ class Dwarf implements IDwarf {
     this.carriedItem = null;
     this.carriedCount = 0;
 
-    this.badge = new CarriedBadge();
+        this.badge = new CarriedBadge();
+
+    // CAV-026 (architecture D1): fatigue need state — plain per-dwarf data,
+    // the serializable phase-2 shape. Dwarf is the single writer (UpdateNeeds
+    // accumulates/evaluates, Wake resets); IDwarf exposes the read surface.
+    this.awakeTime = 0;
+    this.tired = false;
 
     this.goal = new LifeGoal(this);
     this.job = null;
@@ -73,8 +91,21 @@ class Dwarf implements IDwarf {
     });
   }
 
-  UpdateNeeds(delta: number) {
-    
+    UpdateNeeds(delta: number) {
+    // CAV-026 (architecture D2/D6): accumulate awake time every frame; a
+    // dwarf only tires when it has a home to sleep in (null-home guard —
+    // a dwarf without a home skips the sleep cycle entirely, AC 7).
+    this.awakeTime += delta;
+    if (this.awakeTime >= SLEEP_INTERVAL && this.home !== null) {
+      this.tired = true;
+    }
+  }
+
+  Wake() {
+    // CAV-026 (architecture D1/D6): SleepGoal calls this at the end of the
+    // sleep hold — the interval resets so the next cycle starts fresh (AC 5).
+    this.awakeTime = 0;
+    this.tired = false;
   }
 
   Tick(delta: number) {

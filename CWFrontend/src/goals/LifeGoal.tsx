@@ -1,7 +1,7 @@
 import { JobService } from '_services/index';
 import { Vector3 } from 'three';
 import { IDwarf } from '_entities/dwarfs/index';
-import { CompositeGoal, IdleGoal } from '_goals/index';
+import { CompositeGoal, IdleGoal, SleepGoal } from '_goals/index';
 
 export class LifeGoal extends CompositeGoal {
   target: Vector3;
@@ -11,9 +11,21 @@ export class LifeGoal extends CompositeGoal {
     this.target = this.dwarf.position;
   }
 
-  WhatsNext() {
+    WhatsNext() {
     if (this.dwarf.job !== null && this.dwarf.job?.IsCompleted())
       this.dwarf.job = null;
+
+    // CAV-026 (architecture D5): tiredness preempts both job acquisition and
+    // continuation, after the completed-job cleanup above. Tiredness is only
+    // evaluated at this decision point — a mid-task dwarf finishes its
+    // current task step first (AC 6). While the SleepGoal occupies the stack,
+    // WhatsNext is not re-entered; the job stays assigned (slot reserved —
+    // there is no job-release API by design) and the dwarf resumes it or
+    // picks a new one on the first WhatsNext after wake.
+    if (this.dwarf.tired && this.dwarf.home !== null) {
+      this.subGoals.Push(new SleepGoal(this.dwarf));
+      return;
+    }
 
     if (!this.dwarf.job) {
       this.dwarf.job = JobService.Instance.Find(this.dwarf);

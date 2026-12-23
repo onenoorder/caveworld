@@ -215,7 +215,7 @@ describe('World (CAV-002)', () => {
 
     it('addDwarf registers a dwarf at the requested cell via the real service', () => {
       // Arrange
-      const { sceneAdds } = makeWorld();
+      const { world, sceneAdds } = makeWorld();
       const hook = (window as any).__cw;
 
       // Act
@@ -226,6 +226,11 @@ describe('World (CAV-002)', () => {
       expect(sceneAdds).toContain(dwarf.object);
       expect(dwarf.position.x).toBe(30);
       expect(dwarf.position.y).toBe(20);
+      // CAV-026 (D9 parity): the seed helper registers the home like
+      // production TrySpawn — the residence is populated and the dwarf's
+      // home is the boot MainHouse.
+      expect(dwarf.home).toBe(world.runtime.mainHouse);
+            expect(world.runtime.mainHouse.residence).toContain(dwarf);
     });
 
     it('addStair registers a stair at the requested cell via the real service', () => {

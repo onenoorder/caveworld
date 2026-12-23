@@ -78,8 +78,12 @@ class World {
             y: rect.top + ((1 - projected.y) / 2) * rect.height,
           };
         },
-        addDwarf: (x: number, y: number) => {
+                addDwarf: (x: number, y: number) => {
           const dwarf = new RedDwarf(new Vector3(x, y, 0), this.runtime.mainHouse);
+          // CAV-026 (D9 parity): production TrySpawn registers the dwarf via
+          // house.Add — the seed helper must match so e2e seeds behave like
+          // spawned dwarfs (residence populated, capacity accounted).
+          this.runtime.mainHouse.Add(dwarf);
           EntityService.Instance.AddDwarf(dwarf);
           return dwarf;
         },

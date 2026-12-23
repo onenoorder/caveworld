@@ -1,8 +1,9 @@
 import { Vector3 } from 'three';
-import { Dwarf, RedDwarf, BlueDwarf, GreenDwarf, IDwarf } from '_dwarfs/index';
+import { Dwarf, RedDwarf, BlueDwarf, GreenDwarf, IDwarf, SLEEP_INTERVAL, SLEEP_DURATION } from '_dwarfs/index';
 import { GiveCarried, TakeCarried, DWARF_CARRY_LIMIT, CarriedGoods } from '_dwarfs/index';
 import { JobService, MapService, TextureService, InventoryService } from '_services/index';
 import { ItemIds, DwarfKind } from '_utilities/Enums';
+import { MainHouse } from '_houses/index';
 
 // CAV-019 test design suite C (DRF-01..DRF-08): Dwarf constructor carried-goods
 // init across all kinds, the badge attach in BuildObject (render spec), the
@@ -240,8 +241,108 @@ describe('Dwarf carried goods and badge (CAV-019 DRF)', () => {
     expect(dwarf.object.position.x).toBeCloseTo(dwarf.position.x + 0.5, 5);
     expect(dwarf.object.position.y).toBeCloseTo(dwarf.position.y + 0.5, 5);
 
-    // IdleGoal's walk target quantizes to integer x; the dwarf's position
+        // IdleGoal's walk target quantizes to integer x; the dwarf's position
     // moved along x toward it (or sits on it already).
     expect(Number.isInteger(Math.floor(dwarf.position.x))).toBe(true);
+  });
+});
+
+// CAV-026 test design suite DW (DW-01..DW-06): the fatigue need lives in the
+// designated UpdateNeeds hook — accumulated awake time, the tired threshold,
+// the null-home guard, the Wake reset, and the exported cadence constants.
+// Time driving is delta-only (no clock mocks — strategy mocking rules); the
+// decision surface is plain data on the dwarf (D1).
+describe('Dwarf fatigue (CAV-026 DW)', () => {
+  beforeEach(() => {
+    stubCanvas2d();
+    setupTextureDouble();
+    JobService.Setup();
+    (MapService as any).Instance = {
+      CanBeReached: jest.fn(() => true),
+      CanPlace: jest.fn(() => false),
+    } as any;
+    InventoryService.Setup();
+  });
+
+  afterEach(() => {
+    restoreCanvas2d();
+  });
+
+  function makeHomedDwarf(): Dwarf {
+    // A real completed MainHouse (state 4, limit 10, fractional door offset)
+    // — the boot home every spawned dwarf gets.
+    return new RedDwarf(new Vector3(1, 1, 0), new MainHouse(new Vector3(10, 1, 0)));
+  }
+
+  it('DW-01: UpdateNeeds accumulates awakeTime across frames (AC 3)', () => {
+    // Arrange
+    const dwarf = makeHomedDwarf();
+
+    // Act
+    dwarf.UpdateNeeds(10);
+    dwarf.UpdateNeeds(15);
+
+    // Assert
+    expect(dwarf.awakeTime).toBe(25);
+  });
+
+  it('DW-02: tired flips at the threshold — UpdateNeeds(SLEEP_INTERVAL) with a home (AC 3)', () => {
+    // Arrange
+    const dwarf = makeHomedDwarf();
+
+    // Act
+    dwarf.UpdateNeeds(SLEEP_INTERVAL);
+
+    // Assert
+    expect(dwarf.tired).toBe(true);
+  });
+
+  it('DW-03: boundary below the threshold never tires (AC 3)', () => {
+    // Arrange
+    const dwarf = makeHomedDwarf();
+
+    // Act — just under the threshold, then a final sub-threshold frame.
+    dwarf.UpdateNeeds(SLEEP_INTERVAL - 1);
+    expect(dwarf.tired).toBe(false);
+    dwarf.UpdateNeeds(0.5);
+
+    // Assert — still awake at interval − 0.5.
+    expect(dwarf.tired).toBe(false);
+    expect(dwarf.awakeTime).toBeCloseTo(SLEEP_INTERVAL - 0.5, 5);
+  });
+
+  it('DW-04: a null-home dwarf never tires and does not crash (AC 7)', () => {
+    // Arrange
+    const dwarf = new RedDwarf(new Vector3(1, 1, 0), null);
+
+    // Act
+    dwarf.UpdateNeeds(SLEEP_INTERVAL * 2);
+
+    // Assert — awake time accumulated, but no home ⇒ never tired.
+    expect(dwarf.awakeTime).toBe(SLEEP_INTERVAL * 2);
+    expect(dwarf.tired).toBe(false);
+  });
+
+  it('DW-05: Wake() resets the interval — the next cycle starts fresh (AC 5)', () => {
+    // Arrange
+    const dwarf = makeHomedDwarf();
+    dwarf.UpdateNeeds(SLEEP_INTERVAL);
+    expect(dwarf.tired).toBe(true);
+
+    // Act
+    dwarf.Wake();
+
+    // Assert
+    expect(dwarf.awakeTime).toBe(0);
+    expect(dwarf.tired).toBe(false);
+    dwarf.UpdateNeeds(SLEEP_INTERVAL - 1);
+    expect(dwarf.tired).toBe(false);
+  });
+
+  it('DW-06: cadence constants are exported through the barrel — 1800 / 60 (R7)', () => {
+    // Assert — the tune points themselves (R7: silent retune breaks the
+    // story's 30-minute/1-minute cadence contract).
+    expect(SLEEP_INTERVAL).toBe(1800);
+    expect(SLEEP_DURATION).toBe(60);
   });
 });

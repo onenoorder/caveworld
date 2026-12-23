@@ -84,11 +84,21 @@ module.exports = {
     'src/services/PlacementService.tsx',
     'src/controls/KeyBoard.tsx',
     'src/GameComponent.tsx',
-    'src/components/Panel/SelectionPanel.tsx',
+        'src/components/Panel/SelectionPanel.tsx',
     'src/components/Panel/BuildingInventoryView.tsx',
     'src/components/Panel/DwarfCarriedView.tsx',
     'src/components/Panel/useSelection.tsx',
     'src/components/Panel/panelViews.tsx',
+    // Gated files (CAV-026, sleep cycle): the two goal modules this story
+    // creates/touches (SleepGoal is pure logic — NOT allow-list eligible),
+    // the spawn policy + factory pass-through it modifies, and the goals
+    // barrel it extends (0/0 counters — tsc + the re-export/export-surface
+    // tests gate it; same family rule as the dwarfs/buildings barrels).
+    'src/goals/SleepGoal.tsx',
+    'src/goals/LifeGoal.tsx',
+    'src/services/SpawnService.tsx',
+    'src/factories/DwarfFactory.tsx',
+    'src/goals/index.ts',
     // Test-strategy allow-list: excluded from the gate entirely.
     '!src/services/TextureService.tsx',
     '!src/entities/Cave.tsx',
