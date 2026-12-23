@@ -218,7 +218,7 @@ describe('World (CAV-002)', () => {
 
     it('addDwarf registers a dwarf at the requested cell via the real service', () => {
       // Arrange
-      const { sceneAdds } = makeWorld();
+      const { world, sceneAdds } = makeWorld();
       const hook = (window as any).__cw;
 
       // Act
@@ -229,6 +229,10 @@ describe('World (CAV-002)', () => {
       expect(sceneAdds).toContain(dwarf.object);
       expect(dwarf.position.x).toBe(30);
       expect(dwarf.position.y).toBe(20);
+      // CAV-026: the seed helper creates a homeless dwarf, matching the
+      // spawn policy that excludes the MainHouse.
+      expect(dwarf.home).toBeNull();
+      expect(world.runtime.mainHouse.residence).not.toContain(dwarf);
     });
 
         it('addStair registers a stair at the requested cell via the real service', () => {

@@ -86,6 +86,11 @@ function stubSeams(dwarfs: IDwarf[] = []) {
     GetBuildingStock: jest.fn(() => [
       { itemType: ItemIds.Wood, count: 20, status: SlotStatus.Partial },
     ]),
+    // CAV-017: the gated building strip reads world stock through the hook.
+    // Met by default so GC-06's dispatch contract (every icon dispatches when
+    // its requirements are met) holds; the gate-specific suites double this
+    // per case.
+    CountWorldStock: jest.fn(() => 999),
   };
   (EntityService as any).Instance = { dwarfs };
 }
@@ -237,8 +242,46 @@ describe('GameComponent (GC)', () => {
     // Act + Assert — job icons.
     for (const [alt, id] of [['Dig', JobIds.Dig], ['Stair', JobIds.Stair]] as Array<[string, JobIds]>) {
       (placeJob as jest.Mock).mockClear();
-      act(() => screen.getByAltText(alt).click());
+            act(() => screen.getByAltText(alt).click());
       expect(placeJob).toHaveBeenCalledWith(id);
     }
+  });
+
+  it('T-GC-01: the bottom strip lives only inside BuildingMenu (extraction purity)', async () => {
+    // Arrange — wait for texture preloading and world startup before asserting
+    // the ready-state menu.
+    setupInteractionDouble(null);
+    stubSeams();
+    (PlacementService as any).Instance = { PlaceBuilding: jest.fn(), PlaceJob: jest.fn() };
+
+    // Act
+    await renderReadyGame();
+
+    // Assert — the TinyHouse icon appears exactly once and inside the menu.
+    const tinyHouse = screen.getAllByAltText('TinyHouse');
+    expect(tinyHouse).toHaveLength(1);
+    expect(tinyHouse[0].closest('[data-testid="building-menu"]')).not.toBeNull();
+    // Every strip icon is owned by BuildingMenu (20 there, none outside).
+    expect(screen.getAllByTestId('menu-icon')).toHaveLength(20);
+  });
+
+  it('T-GC-02: after startup, BuildingMenu mounts; mines and dig/stair strips remain (R6)', async () => {
+    // Arrange
+    setupInteractionDouble(null);
+    stubSeams();
+    (PlacementService as any).Instance = { PlaceBuilding: jest.fn(), PlaceJob: jest.fn() };
+
+    // Act
+    await renderReadyGame();
+
+    // Assert — the building menu and the untouched mine/dig/stair strips are
+    // present once the world has completed startup.
+    expect(screen.getByTestId('building-menu')).toBeInTheDocument();
+    expect(screen.getByAltText('Coal Mine')).toBeInTheDocument();
+    expect(screen.getByAltText('Mithril Mine')).toBeInTheDocument();
+    expect(screen.getByAltText('Dig')).toBeInTheDocument();
+    expect(screen.getByAltText('Stair')).toBeInTheDocument();
+    // The extracted strip renders the building icons through BuildingMenu.
+    expect(screen.getAllByTestId('menu-icon').length).toBe(20);
   });
 });

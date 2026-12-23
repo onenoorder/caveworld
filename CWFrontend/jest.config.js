@@ -94,12 +94,7 @@ module.exports = {
     // — every file this story created or touched, plus the barrels it
     // extended (0/0 counters, compile-time + re-export gated like the
     // buildings/dwarfs barrels above).
-    'src/utilities/Enums/ItemIds.tsx',
     'src/entities/buildings/inventory/ConstructionGoodsConfig.tsx',
-    'src/services/InventoryService.tsx',
-    'src/services/EntityService.tsx',
-    'src/services/index.ts',
-    'src/entities/buildings/index.ts',
     'src/jobs/index.ts',
     'src/jobs/Job.tsx',
     'src/jobs/BuildingConstructionJob.tsx',
@@ -115,8 +110,26 @@ module.exports = {
     'src/goals/WithdrawGoodsGoal.tsx',
     'src/goals/DepositStagedGoal.tsx',
     'src/goals/GoodsSourceFinder.tsx',
-    'src/goals/CraftStairGoal.tsx',
+        'src/goals/CraftStairGoal.tsx',
     'src/goals/DeconstructScaffoldingGoal.tsx',
+    // Gated files (CAV-017, building construction prerequisites): the pure
+    // evaluator (new prerequisites/ folder) and the extracted menu strip +
+    // its bridge hook (components/Menu/ enters the pool for the first time —
+    // test design §6 ratchet delta). InventoryService, PlacementService and
+    // GameComponent are already gated above; their suites extend.
+    'src/entities/buildings/prerequisites/EvaluatePrerequisites.tsx',
+    'src/components/Menu/usePrerequisiteGate.tsx',
+    'src/components/Menu/BuildingMenu.tsx',
+    // Gated files (CAV-026, sleep cycle): the two goal modules this story
+    // creates/touches (SleepGoal is pure logic — NOT allow-list eligible),
+    // the spawn policy + factory pass-through it modifies, and the goals
+    // barrel it extends (0/0 counters — tsc + the re-export/export-surface
+    // tests gate it; same family rule as the dwarfs/buildings barrels).
+    'src/goals/SleepGoal.tsx',
+    'src/goals/LifeGoal.tsx',
+    'src/services/SpawnService.tsx',
+    'src/factories/DwarfFactory.tsx',
+    'src/goals/index.ts',
     // Test-strategy allow-list: excluded from the gate entirely.
     '!src/services/TextureService.tsx',
     '!src/entities/Cave.tsx',

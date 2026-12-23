@@ -83,8 +83,10 @@ class World {
             y: rect.top + ((1 - projected.y) / 2) * rect.height,
           };
         },
-        addDwarf: (x: number, y: number) => {
-          const dwarf = new RedDwarf(new Vector3(x, y, 0), this.runtime.mainHouse);
+                addDwarf: (x: number, y: number) => {
+          const dwarf = new RedDwarf(new Vector3(x, y, 0), null);
+          // CAV-026: seed dwarfs start homeless and are assigned by the
+          // SpawnService when an eligible non-main house has capacity.
           EntityService.Instance.AddDwarf(dwarf);
           return dwarf;
         },

@@ -54,6 +54,15 @@ export function DwarfCarriedView({ view }: { view: DwarfPanelView }): JSX.Elemen
           <span className="row__label" style={labelStyle}>Kind</span>
           <span className="row__value" data-dwarf-kind style={valueStyle}>{view.kindLabel}</span>
         </li>
+        <li className="row row--home" data-home style={rowStyle}>
+          <span className="row__label" style={labelStyle}>Home</span>
+          <span
+            className="row__value"
+            style={view.homeName ? valueStyle : { ...valueStyle, color: COLORS.parchmentDim }}
+          >
+            {view.homeName ?? 'Homeless'}
+          </span>
+        </li>
         <CarriedRow view={view} />
       </ul>
     </div>

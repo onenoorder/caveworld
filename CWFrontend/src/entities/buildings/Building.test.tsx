@@ -69,6 +69,14 @@ describe('Building inventory attach point (CAV-022 BLD)', () => {
     expect(house.inventory.GetSlots()).toHaveLength(2);
   });
 
+  it('BLD-07: a completed TinyHouse has capacity for five dwarfs', () => {
+    const house = new TinyHouse(new Vector3(0, 0, 0));
+    expect(house.GetLimit()).toBe(0);
+
+    house.state = 4;
+    expect(house.GetLimit()).toBe(5);
+  });
+
   it('BLD-02: every catalogue type attaches its configured inventory (AC-1) — both construction paths', () => {
     // Arrange + Act — direct construction of all 19 types (factory path is
     // covered by FTY-01; the base constructor is shared by both).

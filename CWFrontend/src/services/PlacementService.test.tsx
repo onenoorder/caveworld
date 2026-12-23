@@ -2,10 +2,10 @@ import { Vector3, Texture } from 'three';
 // Import order matters: entering the buildings -> services -> factories ->
 // houses cycle from the services side first is the established convention
 // (InventoryService.test / Plant.test).
-import { PlacementService, EntityService, MapService, TextureService, JobService } from '_services/index';
+import { PlacementService, EntityService, MapService, TextureService, JobService, InventoryService } from '_services/index';
 import { IJob } from '_jobs/index';
 import { IConstruction } from '_constructions/index';
-import { BuildingIds, JobIds } from '_utilities/Enums';
+import { BuildingIds, JobIds, ItemIds } from '_utilities/Enums';
 
 // CAV-021 test design suite PLS: PlacementService joins the coverage pool for
 // the first time (ratchet — every touched file at 100% lines/statements/
@@ -47,6 +47,19 @@ function setupServices(scene: any = { add: jest.fn(), remove: jest.fn() }) {
     AddConstruction: jest.fn(),
     AddDwarf: jest.fn(),
     dwarfs: [],
+  };
+  // CAV-017: the gate reads world stock through InventoryService — a met
+  // default keeps the pre-existing PLS cases on today's flow; the gate suite
+  // below re-doubles it per case (shortage, write-API spies).
+  (InventoryService as any).Instance = {
+    CountWorldStock: jest.fn(() => 999),
+    Add: jest.fn(),
+    Remove: jest.fn(),
+    Transfer: jest.fn(),
+    Give: jest.fn(),
+    Take: jest.fn(),
+    Deposit: jest.fn(),
+    Withdraw: jest.fn(),
   };
   // The job-placement path constructs a Construction, whose constructor
   // registers with the (real, queue-only) JobService singleton.
@@ -470,8 +483,228 @@ describe('PlacementService.IsArmed (CAV-021 PLS)', () => {
     // Assert — disarmed; a second click on Stair re-arms it.
     expect(service.placementPreview.jobId).toBe(0);
     expect(service.IsArmed()).toBe(false);
-    service.PlaceJob(JobIds.Stair);
+        service.PlaceJob(JobIds.Stair);
     expect(service.placementPreview.jobId).toBe(JobIds.Stair);
     expect(service.IsArmed()).toBe(true);
+  });
+});
+
+// CAV-017 test design suite 3 (T-PS-01..T-PS-11): the TryBuild prerequisite
+// gate (architecture D3). Ordering contract (R1): the gate runs AFTER
+// BuildingFactory.Build and BEFORE EntityService.TryAddBuilding; refusal
+// destroys the factory instance and disarms through the existing
+// Destroy + PlaceBuilding arm — never registering the building, never
+// creating a construction job (AC-3). The gate is read-only (R2/AC-5): no
+// write API on InventoryService is reachable. Requirements resolve from the
+// factory instance (name/width/height), so the real TinyHouse (2x2) needs
+// Bamboo 8 / Stone 4 per ConstructionGoodsConfig.
+describe('PlacementService.TryBuild prerequisite gate (CAV-017 PS)', () => {
+  function inventoryDouble(stock: (item: ItemIds) => number) {
+    (InventoryService as any).Instance = {
+      CountWorldStock: jest.fn(stock),
+      Add: jest.fn(),
+      Remove: jest.fn(),
+      Transfer: jest.fn(),
+      Give: jest.fn(),
+      Take: jest.fn(),
+      Deposit: jest.fn(),
+      Withdraw: jest.fn(),
+    };
+    return (InventoryService as any).Instance;
+  }
+
+  // Installs the inventory double AFTER setupServices — setupServices lays
+  // its own met default, and the LAST double installed is the one the gate
+  // reads through the live Instance reference. Default stock is ample (the
+  // met path); shortage cases pass their own stock function.
+  function armAndClick(cell: Vector3 = new Vector3(10, 10, 0), stock: (item: ItemIds) => number = () => 999): any {
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+    const inventory = inventoryDouble(stock);
+    service.PlaceBuilding(BuildingIds.TinyHouse);
+    service.SetPosition(cell);
+    service.TryPlace(cell);
+    return inventory;
+  }
+
+  it('T-PS-01: requirements met, the building registers through TryAddBuilding (today flow preserved)', () => {
+    // Arrange — world stock covers TinyHouse (Bamboo 8, Stone 4).
+    inventoryDouble(item => (item === ItemIds.Bamboo ? 21 : item === ItemIds.Stone ? 22 : 0));
+
+    // Act
+    armAndClick();
+
+    // Assert
+    expect((EntityService as any).Instance.TryAddBuilding).toHaveBeenCalledTimes(1);
+    expect((EntityService as any).Instance.AddJob).not.toHaveBeenCalled();
+  });
+
+  it('T-PS-02: requirements unmet, TryAddBuilding NOT invoked; refusal disarms the tool (R1)', () => {
+    // Act — zero stock (fresh boot before the MainHouse lands).
+    armAndClick(new Vector3(10, 10, 0), () => 0);
+
+    // Assert — the refusal arm (existing blocked-placement behavior).
+    expect((EntityService as any).Instance.TryAddBuilding).not.toHaveBeenCalled();
+    expect(PlacementService.Instance.IsArmed()).toBe(false);
+  });
+
+  it('T-PS-03: the evaluation precedes any TryAddBuilding attempt — CountWorldStock is read first (R1 ordering pin)', () => {
+    // Arrange — met stock; spies capture the read and the registration.
+    const calls: string[] = [];
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+    const double = inventoryDouble(() => 999);
+    (double.CountWorldStock as jest.Mock).mockImplementation(() => { calls.push('stock-read'); return 999; });
+    ((EntityService as any).Instance.TryAddBuilding as jest.Mock).mockImplementation(() => { calls.push('try-add'); return true; });
+
+    // Act
+    service.PlaceBuilding(BuildingIds.TinyHouse);
+    service.SetPosition(new Vector3(10, 10, 0));
+    service.TryPlace(new Vector3(10, 10, 0));
+
+    // Assert — the gate reads before the registry is ever consulted.
+    expect(calls[0]).toBe('stock-read');
+    expect(calls).toContain('try-add');
+    expect(calls.indexOf('stock-read')).toBeLessThan(calls.indexOf('try-add'));
+  });
+
+  it('T-PS-04: an unmet refusal creates no construction and no job (AC-3: nothing downstream fires)', () => {
+    // Act — shortage (Bamboo short).
+    armAndClick(new Vector3(10, 10, 0), item => (item === ItemIds.Bamboo ? 2 : item === ItemIds.Stone ? 22 : 0));
+
+    // Assert — EntityService.AddJob/AddConstruction would carry the prep and
+    // build registrations; the EntityService double's TryAddBuilding not
+    // firing is the pin — no construction flow can start from a refusal.
+    expect((EntityService as any).Instance.TryAddBuilding).not.toHaveBeenCalled();
+    expect((EntityService as any).Instance.AddJob).not.toHaveBeenCalled();
+    expect((EntityService as any).Instance.AddConstruction).not.toHaveBeenCalled();
+    expect(PlacementService.Instance.IsArmed()).toBe(false);
+  });
+
+  it('T-PS-05: plant placement (Bamboo) passes vacuously — plants are never gated (R5)', () => {
+    // Arrange — zero stock everywhere; [] requirements still place.
+    inventoryDouble(() => 0);
+
+    // Act
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+    service.PlaceBuilding(BuildingIds.Bamboo);
+    service.SetPosition(new Vector3(10, 10, 0));
+    service.TryPlace(new Vector3(10, 10, 0));
+
+    // Assert
+    expect((EntityService as any).Instance.TryAddBuilding).toHaveBeenCalledTimes(1);
+  });
+
+  it('T-PS-06: mine placement with zero stock is ungated — mines resolve to [] (R5)', () => {
+    // Arrange
+    inventoryDouble(() => 0);
+
+    // Act
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+    service.PlaceBuilding(BuildingIds.CoalMine);
+    service.SetPosition(new Vector3(10, 10, 0));
+    service.TryPlace(new Vector3(10, 10, 0));
+
+    // Assert
+    expect((EntityService as any).Instance.TryAddBuilding).toHaveBeenCalledTimes(1);
+  });
+
+  it('T-PS-07: the fail-safe holds for an unconfigured name — vacuous met, no throw', () => {
+    // Arrange — no toolbar id maps to an unconfigured construction name, so
+    // the fail-safe is pinned at the exact functions the gate composes: a
+    // foreign name resolves to [] and an empty row set evaluates met.
+    const { GetBuildingGoodsRequirements } = require('_buildings/inventory/ConstructionGoodsConfig');
+    const { EvaluatePrerequisites } = require('_buildings/prerequisites/EvaluatePrerequisites');
+
+    // Act + Assert
+    expect(GetBuildingGoodsRequirements('Misthall', 2, 2)).toEqual([]);
+    expect(EvaluatePrerequisites(GetBuildingGoodsRequirements('Misthall', 2, 2), () => 0).met).toBe(true);
+    expect(() => armAndClick(new Vector3(10, 10, 0), () => 0)).not.toThrow();
+  });
+
+  it('T-PS-08: the map-refusal path (TryAddBuilding false) still destroys and disarms — unchanged from today', () => {
+    // Arrange — met gate, blocked map.
+    inventoryDouble(() => 999);
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+    service.PlaceBuilding(BuildingIds.TinyHouse);
+    service.SetPosition(new Vector3(10, 10, 0));
+    (EntityService as any).Instance.TryAddBuilding = jest.fn(() => false);
+
+    // Act
+    service.TryPlace(new Vector3(10, 10, 0));
+
+    // Assert — the existing refusal arm, now downstream of the gate.
+    expect(PlacementService.Instance.IsArmed()).toBe(false);
+    expect((EntityService as any).Instance.AddJob).not.toHaveBeenCalled();
+  });
+
+  it('T-PS-09: TryPlaceJob (dig) performs no prerequisite evaluation and behaves exactly as before (R6)', () => {
+    // Arrange — zero stock everywhere: the job path must not consult it.
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+    const double = inventoryDouble(() => 0);
+    service.PlaceJob(JobIds.Dig);
+    service.SetPosition(new Vector3(5, 5, 0));
+
+    // Act — start + commit the dig path with zero world stock.
+    service.TryPlace(new Vector3(5, 5, 0));
+    service.SetPosition(new Vector3(8, 5, 0));
+    service.TryPlace(new Vector3(8, 5, 0));
+
+    // Assert — the job registered through the untouched path; the gate's
+    // stock read never fired (TryBuild was never entered).
+    expect((EntityService as any).Instance.AddJob).toHaveBeenCalled();
+    expect(double.CountWorldStock).not.toHaveBeenCalled();
+  });
+
+  it('T-PS-10: the gate is read-only — no InventoryService write API fires on either path (R2, AC-5)', () => {
+    // Arrange — one unmet click, then one met click; the inventory double is
+    // (re-)installed after setupServices each time.
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+    const unmet = inventoryDouble(() => 0);
+    service.PlaceBuilding(BuildingIds.TinyHouse);
+    service.SetPosition(new Vector3(10, 10, 0));
+
+    // Act — unmet refusal, then re-arm with met stock and place.
+    service.TryPlace(new Vector3(10, 10, 0));
+    inventoryDouble(() => 999);
+    service.PlaceBuilding(BuildingIds.TinyHouse);
+    service.SetPosition(new Vector3(10, 10, 0));
+    service.TryPlace(new Vector3(10, 10, 0));
+
+    // Assert — only the reads happened; the write surface is untouched.
+    expect(unmet.CountWorldStock).toHaveBeenCalled();
+    for (const write of ['Add', 'Remove', 'Transfer', 'Give', 'Take', 'Deposit', 'Withdraw']) {
+      expect((InventoryService as any).Instance[write]).not.toHaveBeenCalled();
+    }
+  });
+
+  it('T-PS-11: race backstop — armed while met, stock drops, the click still refuses (TryBuild re-evaluates live)', () => {
+    // Arrange — armed with surplus; the world then drains below the needs.
+    let bamboo = 128;
+    let stone = 22;
+    const scene = { add: jest.fn(), remove: jest.fn() };
+    const service = setupServices(scene);
+    inventoryDouble(item => {
+      if (item === ItemIds.Bamboo) return bamboo;
+      if (item === ItemIds.Stone) return stone;
+      return 0;
+    });
+    service.PlaceBuilding(BuildingIds.TinyHouse);
+    service.SetPosition(new Vector3(10, 10, 0));
+
+    // Act — the poll window passes and stock moves (transfers out, CAV-023
+    // consumption); the click-time check must see the CURRENT world.
+    bamboo = 2;
+    stone = 1;
+    service.TryPlace(new Vector3(10, 10, 0));
+
+    // Assert
+    expect((EntityService as any).Instance.TryAddBuilding).not.toHaveBeenCalled();
+    expect(service.IsArmed()).toBe(false);
   });
 });
