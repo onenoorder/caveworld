@@ -45,7 +45,6 @@ function IconImageStyle(icon: GatedIcon): React.CSSProperties {
     height: 40,
     float: 'left',
     objectFit: 'scale-down',
-    imageRendering: 'pixelated' as any,
   };
   if (icon.state === 'unmet') {
     style.filter = 'grayscale(40%)';
