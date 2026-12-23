@@ -7,7 +7,8 @@ import { ItemIds } from '_utilities/Enums';
 // transport legs. Scans EntityService.buildings for IStorage buildings that
 // currently hold stock of the item (InventoryService.Count — the built-state
 // gate makes unbuilt storages stockless by construction) and returns the
-// nearest by position — the JobService.Find distance precedent.
+// nearest by position — the JobService.Find distance precedent. MainHouse is
+// checked only when no storage holds the requested item.
 //
 // Selection happens at goal activation (or per wait-poll tick), never cached:
 // a placement-time snapshot would be stale the moment any stock moves
@@ -18,36 +19,38 @@ import { ItemIds } from '_utilities/Enums';
 // inside the function body — the tolerated services→jobs→tasks→goals→services
 // cycle shape never resolves at module init.
 
-export function FindNearestStorageWithStock(item: ItemIds, from: Vector3): IStorage | null {
+export function FindNearestStorageWithStock(item: ItemIds, from: Vector3): IBuilding | null {
   const buildings: IBuilding[] = EntityService.Instance.buildings;
 
-  let nearest: IStorage | null = null;
+  let nearest: IBuilding | null = null;
   let nearestDistance = Infinity;
 
   for (const building of buildings) {
-    const storage = building as IStorage;
-    if (!IsStorage(storage)) {
+    if (!IsStorage(building)) {
       continue;
     }
 
-    if (InventoryService.Instance.Count(storage, item) <= 0) {
+    if (InventoryService.Instance.Count(building, item) <= 0) {
       continue;
     }
 
-    const distance = storage.position.distanceTo(from);
+    const distance = building.position.distanceTo(from);
     if (distance < nearestDistance) {
       nearestDistance = distance;
-      nearest = storage;
+      nearest = building;
     }
   }
 
-  return nearest;
+  if (nearest) {
+    return nearest;
+  }
+
+  const mainHouse = buildings.find(building =>
+    building.name === 'MainHouse' && InventoryService.Instance.Count(building, item) > 0
+  );
+  return mainHouse || null;
 }
 
-// The storages family is duck-typed by its worker fields (workers/maxWorkers)
-// — IStorage adds those to IBuilding, and every concrete storage exposes them.
-// An IBuilding-typed entry without them is a house/factory/mine and never a
-// stock source (the same IsPlant-style duck typing EntityService uses).
-function IsStorage(building: IBuilding): boolean {
+function IsStorage(building: IBuilding): building is IStorage {
   return 'maxWorkers' in building && 'workers' in building;
 }

@@ -2,11 +2,11 @@ import { Vector3 } from 'three';
 import { EntityService, InventoryService } from '_services/index';
 import { ItemIds } from '_utilities/Enums';
 import { SmallStorageHouse, BigStorageHouse } from '_buildings/index';
+import { MainHouse } from '_houses/index';
 import { FindNearestStorageWithStock } from './GoodsSourceFinder';
 
-// CAV-023 test design suite GSF: the storage-selection helper — nearest
-// IStorage holding stock (JobService.Find distance convention), non-storages
-// and stockless storages skipped, null when nothing holds stock.
+// CAV-023 test design suite GSF: nearest stocked storage is preferred; the
+// stocked MainHouse is a fallback, while other non-storages are ignored.
 
 // A Destroy stub: EntityService.Setup destroys the previous instance's
 // registry, so anything left in buildings[] must carry the method.
@@ -64,6 +64,29 @@ describe('GoodsSourceFinder (CAV-023 GSF)', () => {
 
     // Assert
     expect(found).toBeNull();
+  });
+
+  it('GSF-03b: includes the stocked MainHouse as a construction-goods source', () => {
+    const mainHouse = new MainHouse(new Vector3(1, 1, 0));
+    InventoryService.Instance.ApplyStartingGoods(mainHouse);
+    EntityService.Instance.buildings.push(mainHouse);
+
+    const found = FindNearestStorageWithStock(ItemIds.Bamboo, new Vector3(0, 0, 0));
+
+    expect(found).toBe(mainHouse);
+  });
+
+  it('GSF-03c: prefers a stocked storage over the nearer MainHouse', () => {
+    const storage = new SmallStorageHouse(new Vector3(20, 20, 0));
+    storage.state = 4;
+    InventoryService.Instance.Add(storage, ItemIds.Bamboo, 5);
+    const mainHouse = new MainHouse(new Vector3(1, 1, 0));
+    InventoryService.Instance.ApplyStartingGoods(mainHouse);
+    EntityService.Instance.buildings.push(mainHouse, storage);
+
+    const found = FindNearestStorageWithStock(ItemIds.Bamboo, new Vector3(0, 0, 0));
+
+    expect(found).toBe(storage);
   });
 
   it('GSF-04: null when no storage holds the item (wait-state signal)', () => {
