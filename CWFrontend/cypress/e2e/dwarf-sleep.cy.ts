@@ -69,11 +69,15 @@ describe('E2E-02: a tired dwarf goes home and stays there for the sleep window',
     const getDwarf = seedTiredDwarf(AWAY_CELL.x, AWAY_CELL.y);
 
     // Converge: generous bounded window for the walk (turn cadence + seek
-    // velocity put the ~4-cell walk well under 90 s).
+    // velocity put the ~4-cell walk well under 90 s). The walk SNAPS to the
+    // exact door cell on completion (WalkGoal zeroes velocity and clones the
+    // target into position), so converge tight: a ±0.5 band admits a
+    // mid-walk poll and lets the sampling window below start before the walk
+    // has finished — the flake this spec originally shipped with.
     cy.window({ timeout: 90000 }).should((win: any) => {
       const dwarf = getDwarf();
-      expect(dwarf.position.x, 'dwarf x converged to the door cell').to.be.closeTo(DOOR_CELL.x, 0.5);
-      expect(dwarf.position.y, 'dwarf y converged to the door cell').to.be.closeTo(DOOR_CELL.y, 0.5);
+      expect(dwarf.position.x, 'dwarf x converged to the door cell').to.be.closeTo(DOOR_CELL.x, 0.05);
+      expect(dwarf.position.y, 'dwarf y converged to the door cell').to.be.closeTo(DOOR_CELL.y, 0.05);
     });
 
     // Sampling window: hold — the position must not change at all.
