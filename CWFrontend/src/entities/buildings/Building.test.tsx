@@ -102,10 +102,12 @@ describe('Building inventory attach point (CAV-022 BLD)', () => {
       new CrystalLoadingstation(new Vector3(0, 0, 0)),
     ];
 
-    // Assert — every construction type has its configured slot count, every
-    // slot starts empty, and no type is silently missing from the catalogue.
+    // Assert — every construction type has its configured slot count (the
+    // Woodworks via its CAV-027 production recipe), every slot starts empty,
+        // and no type is silently missing from the catalogue.
     for (const building of buildings) {
-      expect(building.inventory.slotCount).toBe((BUILDING_SLOT_COUNTS as any)[building.name]);
+      const expected = building.name === 'Woodworks' ? 4 : (BUILDING_SLOT_COUNTS as any)[building.name];
+      expect(building.inventory.slotCount).toBe(expected);
       expect(building.inventory.GetSlots()).toHaveLength(building.inventory.slotCount);
       for (const slot of building.inventory.GetSlots()) {
         expect(slot.itemType).toBeNull();
@@ -123,7 +125,7 @@ describe('Building inventory attach point (CAV-022 BLD)', () => {
     // forever (buildProgress 0 < buildTotal 120).
     expect(mainHouse.state).toBe(4);
     expect(mainHouse.IsBuild()).toBe(false);
-    const result = mainHouse.inventory.Add(ItemIds.Wood, 5);
+    const result = mainHouse.inventory.Add(ItemIds.Planks, 5);
     expect(result).toEqual({ accepted: 5, rejected: 0 });
   });
 
@@ -135,7 +137,7 @@ describe('Building inventory attach point (CAV-022 BLD)', () => {
     // Assert — Bamboo/Tree exist as buildings but can never hold stock.
     expect(bamboo.inventory.slotCount).toBe(0);
     expect(tree.inventory.slotCount).toBe(0);
-    expect(bamboo.inventory.Add(ItemIds.Wood, 1)).toEqual({ accepted: 0, rejected: 1 });
+    expect(bamboo.inventory.Add(ItemIds.Planks, 1)).toEqual({ accepted: 0, rejected: 1 });
     expect(tree.inventory.Add(ItemIds.Food, 1)).toEqual({ accepted: 0, rejected: 1 });
   });
 

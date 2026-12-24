@@ -17,6 +17,9 @@ export * from './inventory/BuildingInventoryConfig';
 // CAV-024: starting-goods config module — same barrel convention as the
 // inventory domain above.
 export * from './inventory/StartingGoods';
+// CAV-027: production-recipe config module (the ConstructionGoodsConfig
+// pattern) — the recipe, constants, and slot-kind projection.
+export * from './inventory/ProductionRecipes';
 export * from './houses';
 export * from './storages';
 export * from './factories';

@@ -13,8 +13,9 @@ import { IInventory, STACK_SIZE_LIMIT } from './IInventory';
 //   - buildings: scaffolding Bamboo = width × height (computed, never a
 //     table entry), half of it refunded to stock when the scaffolding is
 //     removed;
-//   - tier materials: small = Bamboo + Stone, bigger = + Wood, biggest
-//     = + Steel.
+//   - tier materials: small = Bamboo + Stone, bigger = + Planks, biggest
+//     = + Steel. (CAV-027 D1: the former Wood line is now Planks — same
+//     numeric id 0; construction consumes the processed good.)
 
 export interface GoodsRequirement {
   itemType: ItemIds;
@@ -67,12 +68,12 @@ export const TIER_GOODS_QUANTITIES: Record<SizeTier, GoodsRequirement[]> = {
   bigger: [
     { itemType: ItemIds.Bamboo, count: 6 },
     { itemType: ItemIds.Stone, count: 6 },
-    { itemType: ItemIds.Wood, count: 6 },
+    { itemType: ItemIds.Planks, count: 6 },
   ],
   biggest: [
     { itemType: ItemIds.Bamboo, count: 10 },
     { itemType: ItemIds.Stone, count: 10 },
-    { itemType: ItemIds.Wood, count: 10 },
+    { itemType: ItemIds.Planks, count: 10 },
     { itemType: ItemIds.Steel, count: 10 },
   ],
 };

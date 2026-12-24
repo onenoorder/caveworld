@@ -3,7 +3,7 @@ import { Vector3 } from 'three';
 // houses require cycle from the services side first is the established
 // convention (Plant.test / EntityService.test).
 import { InventoryService, JobService, TextureService, EntityService, MapService } from '_services/index';
-import { Bamboo, BambooField, Tree, Slot, SlotStatus, SlotView, STACK_SIZE_LIMIT, Woodworks, SmallStorageHouse, STARTING_GOODS, StartingGoodsEntry, Inventory } from '_buildings/index';
+import { Bamboo, BambooField, Tree, Slot, SlotStatus, SlotView, STACK_SIZE_LIMIT, Stoneworks, SmallStorageHouse, STARTING_GOODS, StartingGoodsEntry, Inventory } from '_buildings/index';
 import { MainHouse, TinyHouse, SmallHouse } from '_houses/index';
 import { ItemIds } from '_utilities/Enums';
 import { RedDwarf, DWARF_CARRY_LIMIT, GiveCarried, TakeCarried } from '_dwarfs/index';
@@ -74,7 +74,7 @@ describe('InventoryService (CAV-022 SVC)', () => {
     expect(unbuilt.state).toBe(0);
 
     // Act
-    const result = service.Add(unbuilt, ItemIds.Wood, 10);
+    const result = service.Add(unbuilt, ItemIds.Planks, 10);
 
     // Assert
     expect(result).toEqual({ accepted: 0, rejected: 10 });
@@ -95,7 +95,7 @@ describe('InventoryService (CAV-022 SVC)', () => {
     house.Build(10);
     house.Build(10);
     expect(house.state).toBe(4);
-    const result = service.Add(house, ItemIds.Wood, 10);
+    const result = service.Add(house, ItemIds.Planks, 10);
 
     // Assert
     expect(result).toEqual({ accepted: 10, rejected: 0 });
@@ -137,8 +137,8 @@ describe('InventoryService (CAV-022 SVC)', () => {
 
     // Act — 129 Wood: slot 0 takes 64, slot 1 takes 64, the 129th does not
     // fit a full slot and is rejected; a further add has no room at all.
-    const over = service.Add(house, ItemIds.Wood, 129);
-    const more = service.Add(house, ItemIds.Wood, 10);
+    const over = service.Add(house, ItemIds.Planks, 129);
+    const more = service.Add(house, ItemIds.Planks, 10);
 
     // Assert — the per-slot 64 cap splits the first add across both slots
     // (the single-slot 65th-item case is INV-03); both slots end full.
@@ -151,15 +151,15 @@ describe('InventoryService (CAV-022 SVC)', () => {
     // Arrange
     const service = setupService();
     const house = buildTinyHouse();
-    service.Add(house, ItemIds.Wood, 64);
+    service.Add(house, ItemIds.Planks, 64);
 
     // Act
-    const result = service.Remove(house, ItemIds.Wood, 5);
+    const result = service.Remove(house, ItemIds.Planks, 5);
 
     // Assert — 59 remain in the slot; the stack was decremented, not removed.
     expect(result).toEqual({ removed: 5, missing: 0 });
     const slots = service.GetBuildingStock(house);
-    expect(slots[0].itemType).toBe(ItemIds.Wood);
+    expect(slots[0].itemType).toBe(ItemIds.Planks);
     expect(slots[0].count).toBe(59);
   });
 
@@ -183,7 +183,7 @@ describe('InventoryService (CAV-022 SVC)', () => {
     const unbuilt = new TinyHouse(new Vector3(0, 0, 0));
 
     // Act
-    const result = service.Remove(unbuilt, ItemIds.Wood, 4);
+    const result = service.Remove(unbuilt, ItemIds.Planks, 4);
 
     // Assert — no gate, no crash: unbuilt stock is empty by construction.
     expect(result).toEqual({ removed: 0, missing: 4 });
@@ -195,16 +195,16 @@ describe('InventoryService (CAV-022 SVC)', () => {
     const service = setupService();
     const source = new MainHouse(new Vector3(0, 0, 0));
     const target = buildTinyHouse();
-    service.Add(source, ItemIds.Wood, 70);
-    service.Add(target, ItemIds.Wood, 40);
+    service.Add(source, ItemIds.Planks, 70);
+    service.Add(target, ItemIds.Planks, 40);
 
     // Act — request 100: source available 70, target capacity 88 → moves 70.
-    const result = service.Transfer(source, target, ItemIds.Wood, 100);
+    const result = service.Transfer(source, target, ItemIds.Planks, 100);
 
     // Assert — clamped by the SOURCE: nothing rolled back, nothing lost,
     // nothing created.
     expect(result.moved).toBe(70);
-    expect(service.Count(source, ItemIds.Wood)).toBe(0);
+    expect(service.Count(source, ItemIds.Planks)).toBe(0);
     expect(service.GetBuildingStock(source).every(slot => slot.count === 0)).toBe(true);
     const targetCounts = service.GetBuildingStock(target).map(slot => slot.count);
     expect(targetCounts).toEqual([64, 46]);
@@ -217,15 +217,15 @@ describe('InventoryService (CAV-022 SVC)', () => {
     const service = setupService();
     const source = new MainHouse(new Vector3(0, 0, 0));
     const target = buildTinyHouse();
-    service.Add(source, ItemIds.Wood, 100);
+    service.Add(source, ItemIds.Planks, 100);
     service.Add(target, ItemIds.Stone, 100);
 
     // Act — plenty available, zero capacity → moves 0, source intact.
-    const result = service.Transfer(source, target, ItemIds.Wood, 100);
+    const result = service.Transfer(source, target, ItemIds.Planks, 100);
 
     // Assert
     expect(result.moved).toBe(0);
-    expect(service.Count(source, ItemIds.Wood)).toBe(100);
+    expect(service.Count(source, ItemIds.Planks)).toBe(100);
   });
 
   it('SVC-11: plants hold no stock through the service — Add accepted 0 (scope guard, R5)', () => {
@@ -234,10 +234,10 @@ describe('InventoryService (CAV-022 SVC)', () => {
     const plant = new BambooField(new Vector3(0, 0, 0));
 
     // Act + Assert — born state 0 and 0 slots: rejected on both grounds.
-    expect(service.Add(plant, ItemIds.Wood, 1)).toEqual({ accepted: 0, rejected: 1 });
-    expect(service.CanAccept(plant, ItemIds.Wood, 1)).toBe(0);
+    expect(service.Add(plant, ItemIds.Planks, 1)).toEqual({ accepted: 0, rejected: 1 });
+    expect(service.CanAccept(plant, ItemIds.Planks, 1)).toBe(0);
     expect(service.GetBuildingStock(plant)).toEqual([]);
-    expect(service.Transfer(plant, new MainHouse(new Vector3(0, 0, 0)), ItemIds.Wood, 1).moved).toBe(0);
+    expect(service.Transfer(plant, new MainHouse(new Vector3(0, 0, 0)), ItemIds.Planks, 1).moved).toBe(0);
   });
 
   it('SVC-12: CanAccept is 0 while unbuilt and free capacity once built (D7, CAV-023 planning query)', () => {
@@ -246,18 +246,18 @@ describe('InventoryService (CAV-022 SVC)', () => {
     const unbuilt = new TinyHouse(new Vector3(0, 0, 0));
 
     // Act + Assert
-    expect(service.CanAccept(unbuilt, ItemIds.Wood, 10)).toBe(0);
+    expect(service.CanAccept(unbuilt, ItemIds.Planks, 10)).toBe(0);
     const built = buildTinyHouse();
-    expect(service.CanAccept(built, ItemIds.Wood, 999)).toBe(128); // 2 slots
-    service.Add(built, ItemIds.Wood, 30);
-    expect(service.CanAccept(built, ItemIds.Wood, 999)).toBe(98); // partial room 34 + empty 64
+    expect(service.CanAccept(built, ItemIds.Planks, 999)).toBe(128); // 2 slots
+    service.Add(built, ItemIds.Planks, 30);
+    expect(service.CanAccept(built, ItemIds.Planks, 999)).toBe(98); // partial room 34 + empty 64
   });
 
   it('SVC-13: GetBuildingStock returns snapshot copies — mutating them cannot affect the building', () => {
     // Arrange
     const service = setupService();
     const house = buildTinyHouse();
-    service.Add(house, ItemIds.Wood, 5);
+    service.Add(house, ItemIds.Planks, 5);
 
     // Act
     const stock: Slot[] = service.GetBuildingStock(house);
@@ -266,7 +266,7 @@ describe('InventoryService (CAV-022 SVC)', () => {
 
     // Assert — the building's real state is unchanged.
     expect(service.GetBuildingStock(house)[0].count).toBe(5);
-    expect(service.GetBuildingStock(house)[0].itemType).toBe(ItemIds.Wood);
+    expect(service.GetBuildingStock(house)[0].itemType).toBe(ItemIds.Planks);
   });
 
   it('SVC-14: repurpose regression — the job-queue code is gone; JobService is untouched (D9, R6)', () => {
@@ -335,16 +335,16 @@ describe('InventoryService read API and stacking pins (CAV-020 SVW/CAP/DWF/TRF/N
     // status; a stored status field would drift, a derived one cannot.
     expect(service.GetBuildingStock(house)[0]).toEqual({ itemType: null, count: 0, status: SlotStatus.Empty });
 
-    service.Add(house, ItemIds.Wood, 1);
-    expect(service.GetBuildingStock(house)[0]).toEqual({ itemType: ItemIds.Wood, count: 1, status: SlotStatus.Partial });
+    service.Add(house, ItemIds.Planks, 1);
+    expect(service.GetBuildingStock(house)[0]).toEqual({ itemType: ItemIds.Planks, count: 1, status: SlotStatus.Partial });
 
-    service.Add(house, ItemIds.Wood, 63);
-    expect(service.GetBuildingStock(house)[0]).toEqual({ itemType: ItemIds.Wood, count: 64, status: SlotStatus.Full });
+    service.Add(house, ItemIds.Planks, 63);
+    expect(service.GetBuildingStock(house)[0]).toEqual({ itemType: ItemIds.Planks, count: 64, status: SlotStatus.Full });
 
-    service.Remove(house, ItemIds.Wood, 1);
-    expect(service.GetBuildingStock(house)[0]).toEqual({ itemType: ItemIds.Wood, count: 63, status: SlotStatus.Partial });
+    service.Remove(house, ItemIds.Planks, 1);
+    expect(service.GetBuildingStock(house)[0]).toEqual({ itemType: ItemIds.Planks, count: 63, status: SlotStatus.Partial });
 
-    service.Remove(house, ItemIds.Wood, 63);
+    service.Remove(house, ItemIds.Planks, 63);
     expect(service.GetBuildingStock(house)[0]).toEqual({ itemType: null, count: 0, status: SlotStatus.Empty });
   });
 
@@ -352,7 +352,7 @@ describe('InventoryService read API and stacking pins (CAV-020 SVW/CAP/DWF/TRF/N
     // Arrange
     const service = InventoryService.Instance;
     const house = buildTinyHouse();
-    service.Add(house, ItemIds.Wood, 5);
+    service.Add(house, ItemIds.Planks, 5);
 
     // Act
     const views: SlotView[] = service.GetBuildingStock(house);
@@ -363,7 +363,7 @@ describe('InventoryService read API and stacking pins (CAV-020 SVW/CAP/DWF/TRF/N
     // Assert — a second call returns fresh, correct views: the internal
     // Slot[] never handed out directly (S1 tradeoff, accepted).
     const reRead = service.GetBuildingStock(house);
-    expect(reRead[0]).toEqual({ itemType: ItemIds.Wood, count: 5, status: SlotStatus.Partial });
+    expect(reRead[0]).toEqual({ itemType: ItemIds.Planks, count: 5, status: SlotStatus.Partial });
     expect(service.GetBuildingStock(house)[0].count).toBe(5);
   });
 
@@ -384,13 +384,13 @@ describe('InventoryService read API and stacking pins (CAV-020 SVW/CAP/DWF/TRF/N
   });
 
   it('CAP-01: the 64 cap holds identically across building types — houses, factories, storages (AC-5, S2, CAP-02)', () => {
-    // Arrange — one per family: TinyHouse (2 slots), Woodworks (8),
+    // Arrange — one per family: TinyHouse (2 slots), Stoneworks (8, the ungated factory stand-in — CAV-027 re-laid the Woodworks out as 2 input + 2 output slots, covered by its own suites),
     // SmallStorageHouse (12), MainHouse (10). None is built except MainHouse
     // (born state 4); the others are built through the real Build path. The
     // factory: h 3, w 5 → buildTotal 150; the storage: h 2, w 2 → 40.
     const service = InventoryService.Instance;
     const tiny = buildTinyHouse();
-    const factory = new Woodworks(new Vector3(0, 0, 0));
+    const factory = new Stoneworks(new Vector3(0, 0, 0));
     factory.BuildObject();
     for (let i = 0; i < 15; i++) {
       factory.Build(10);
@@ -424,7 +424,7 @@ describe('InventoryService read API and stacking pins (CAV-020 SVW/CAP/DWF/TRF/N
 
       // Saturate the remaining slots with Wood — full foreign slots are
       // skipped by both allocation passes (STK-04/07).
-      const saturate = service.Add(building, ItemIds.Wood, 64 * (slots - 1));
+      const saturate = service.Add(building, ItemIds.Planks, 64 * (slots - 1));
       expect(saturate).toEqual({ accepted: 64 * (slots - 1), rejected: 0 });
 
       // The 65th Stone: zero remaining capacity → reported, not thrown.
@@ -518,7 +518,7 @@ describe('InventoryService read API and stacking pins (CAV-020 SVW/CAP/DWF/TRF/N
     }
     expect(target.state).toBe(4);
     service.Add(target, ItemIds.Stone, 63);
-    service.Add(target, ItemIds.Wood, 64);
+    service.Add(target, ItemIds.Planks, 64);
 
     // Act — request 70: source available 70, target Stone capacity
     // 1 (partial) + 128 (two empties) = 129 → moves the full 70.
@@ -534,7 +534,7 @@ describe('InventoryService read API and stacking pins (CAV-020 SVW/CAP/DWF/TRF/N
 
     const targetViews = service.GetBuildingStock(target);
     expect(targetViews[0]).toEqual({ itemType: ItemIds.Stone, count: 64, status: SlotStatus.Full });
-    expect(targetViews[1]).toEqual({ itemType: ItemIds.Wood, count: 64, status: SlotStatus.Full });
+    expect(targetViews[1]).toEqual({ itemType: ItemIds.Planks, count: 64, status: SlotStatus.Full });
     expect(targetViews[2]).toEqual({ itemType: ItemIds.Stone, count: 64, status: SlotStatus.Full });
     expect(targetViews[3]).toEqual({ itemType: ItemIds.Stone, count: 5, status: SlotStatus.Partial });
   });
@@ -595,14 +595,14 @@ describe('InventoryService.ApplyStartingGoods (CAV-024 SVC)', () => {
     expect(stock[0]).toEqual({ itemType: ItemIds.Bamboo, count: 64, status: SlotStatus.Full });
     expect(stock[1]).toEqual({ itemType: ItemIds.Bamboo, count: 64, status: SlotStatus.Full });
     expect(stock[2]).toEqual({ itemType: ItemIds.Stone, count: 22, status: SlotStatus.Partial });
-    expect(stock[3]).toEqual({ itemType: ItemIds.Wood, count: 6, status: SlotStatus.Partial });
+    expect(stock[3]).toEqual({ itemType: ItemIds.Planks, count: 6, status: SlotStatus.Partial });
     for (const slot of stock.slice(4)) {
       expect(slot).toEqual({ itemType: null, count: 0, status: SlotStatus.Empty });
     }
     expect(stock.filter(slot => slot.count > 0)).toHaveLength(4);
     expect(service.Count(mainHouse, ItemIds.Bamboo)).toBe(128);
     expect(service.Count(mainHouse, ItemIds.Stone)).toBe(22);
-    expect(service.Count(mainHouse, ItemIds.Wood)).toBe(6);
+    expect(service.Count(mainHouse, ItemIds.Planks)).toBe(6);
     expect(STARTING_GOODS.MainHouse).toEqual(REAL_MAINHOUSE_GOODS);
   });
 
@@ -630,8 +630,8 @@ describe('InventoryService.ApplyStartingGoods (CAV-024 SVC)', () => {
     // Arrange — test-only table mutation: two Wood entries.
     const service = setupService();
     (STARTING_GOODS as any).MainHouse = [
-      { itemType: ItemIds.Wood, count: 10 },
-      { itemType: ItemIds.Wood, count: 10 },
+      { itemType: ItemIds.Planks, count: 10 },
+      { itemType: ItemIds.Planks, count: 10 },
     ];
     const mainHouse = new MainHouse(new Vector3(0, 0, 0));
 
@@ -644,7 +644,7 @@ describe('InventoryService.ApplyStartingGoods (CAV-024 SVC)', () => {
     // Arrange
     const service = setupService();
     (STARTING_GOODS as any).MainHouse = [
-      { itemType: ItemIds.Wood, count: 0 },
+      { itemType: ItemIds.Planks, count: 0 },
       { itemType: ItemIds.Stone, count: 10 },
     ];
     const mainHouse = new MainHouse(new Vector3(0, 0, 0));
@@ -658,7 +658,7 @@ describe('InventoryService.ApplyStartingGoods (CAV-024 SVC)', () => {
     // Arrange
     const service = setupService();
     (STARTING_GOODS as any).MainHouse = [
-      { itemType: ItemIds.Wood, count: 641 },
+      { itemType: ItemIds.Planks, count: 641 },
       { itemType: ItemIds.Stone, count: 10 },
     ];
     const mainHouse = new MainHouse(new Vector3(0, 0, 0));
@@ -671,7 +671,7 @@ describe('InventoryService.ApplyStartingGoods (CAV-024 SVC)', () => {
   it('SVC-18d: invalid config — 12 entries vs 10 slots throw and nothing is applied (D4/D3, AC-4, R3)', () => {
     // Arrange — 12 distinct ItemIds members vs the MainHouse's 10 slots.
     const service = setupService();
-    const itemTypes = [ItemIds.Wood, ItemIds.Stone, ItemIds.Steel, ItemIds.Tool, ItemIds.Cogwheel, ItemIds.Food, ItemIds.Charcoal, ItemIds.Water, ItemIds.Crystal];
+    const itemTypes = [ItemIds.Planks, ItemIds.Stone, ItemIds.Steel, ItemIds.Tool, ItemIds.Cogwheel, ItemIds.Food, ItemIds.Charcoal, ItemIds.Water, ItemIds.Crystal];
     const entries: StartingGoodsEntry[] = itemTypes.map(itemType => ({ itemType, count: 5 }));
     (STARTING_GOODS as any).MainHouse = entries.concat([entries[0], entries[1], entries[2]]);
     const mainHouse = new MainHouse(new Vector3(0, 0, 0));
@@ -729,7 +729,7 @@ describe('InventoryService.ApplyStartingGoods (CAV-024 SVC)', () => {
     const stock = service.GetBuildingStock(mainHouse);
     expect(service.Count(mainHouse, ItemIds.Bamboo)).toBe(256);
     expect(service.Count(mainHouse, ItemIds.Stone)).toBe(44);
-    expect(service.Count(mainHouse, ItemIds.Wood)).toBe(12);
+    expect(service.Count(mainHouse, ItemIds.Planks)).toBe(12);
     expect(stock.filter(slot => slot.count > 0)).toHaveLength(6);
     expect(stock.slice(0, 6).map(slot => slot.count)).toEqual([64, 64, 44, 12, 64, 64]);
     expect(stock.slice(4, 6).every(slot => slot.itemType === ItemIds.Bamboo)).toBe(true);
@@ -789,15 +789,15 @@ describe('InventoryService dwarf ops (CAV-019 DWF)', () => {
 
     const cases: Array<{ qty: number; accepted: number; rejected: number; count: number; kind: ItemIds | null }> = [
       { qty: 0, accepted: 0, rejected: 0, count: 0, kind: null },
-      { qty: 1, accepted: 1, rejected: 0, count: 1, kind: ItemIds.Wood },
-      { qty: 6, accepted: 6, rejected: 0, count: 6, kind: ItemIds.Wood },
-      { qty: 7, accepted: 6, rejected: 1, count: 6, kind: ItemIds.Wood },
+      { qty: 1, accepted: 1, rejected: 0, count: 1, kind: ItemIds.Planks },
+      { qty: 6, accepted: 6, rejected: 0, count: 6, kind: ItemIds.Planks },
+      { qty: 7, accepted: 6, rejected: 1, count: 6, kind: ItemIds.Planks },
     ];
 
     for (const c of cases) {
       // Act
       const dwarf = spawnDwarf();
-      const result = service.Give(dwarf, ItemIds.Wood, c.qty);
+      const result = service.Give(dwarf, ItemIds.Planks, c.qty);
 
       // Assert — identical to the pure-rule matrix (CGD-03); the dwarf shape
       // gains carriedItem/carriedCount but stays slotless (REG-02).
@@ -815,14 +815,14 @@ describe('InventoryService dwarf ops (CAV-019 DWF)', () => {
     // Arrange
     const service = InventoryService.Instance;
     const dwarf = spawnDwarf();
-    service.Give(dwarf, ItemIds.Wood, 3);
+    service.Give(dwarf, ItemIds.Planks, 3);
 
     // Act
     const result = service.Give(dwarf, ItemIds.Stone, 2);
 
     // Assert
     expect(result).toEqual({ accepted: 0, rejected: 2 });
-    expect(dwarf.carriedItem).toBe(ItemIds.Wood);
+    expect(dwarf.carriedItem).toBe(ItemIds.Planks);
     expect(dwarf.carriedCount).toBe(3);
   });
 
@@ -830,11 +830,11 @@ describe('InventoryService dwarf ops (CAV-019 DWF)', () => {
     // Arrange
     const service = InventoryService.Instance;
     const dwarf = spawnDwarf();
-    service.Give(dwarf, ItemIds.Wood, 6);
+    service.Give(dwarf, ItemIds.Planks, 6);
 
     // Act
-    const partial = service.Take(dwarf, ItemIds.Wood, 2);
-    const over = service.Take(dwarf, ItemIds.Wood, 10);
+    const partial = service.Take(dwarf, ItemIds.Planks, 2);
+    const over = service.Take(dwarf, ItemIds.Planks, 10);
 
     // Assert — 4 left, then the over-request clamps to 4 and clears.
     expect(partial).toEqual({ removed: 2, missing: 0 });
@@ -847,7 +847,7 @@ describe('InventoryService dwarf ops (CAV-019 DWF)', () => {
     // Arrange — dwarf carrying Wood 6, a built house.
     const service = InventoryService.Instance;
     const dwarf = spawnDwarf();
-    service.Give(dwarf, ItemIds.Wood, 6);
+    service.Give(dwarf, ItemIds.Planks, 6);
     const house = buildTinyHouse();
 
     // Act
@@ -857,15 +857,15 @@ describe('InventoryService dwarf ops (CAV-019 DWF)', () => {
     expect(result).toEqual({ moved: 6 });
     expect(dwarf.carriedItem).toBeNull();
     expect(dwarf.carriedCount).toBe(0);
-    expect(service.Count(house, ItemIds.Wood)).toBe(6);
-    expect(service.GetBuildingStock(house)[0]).toEqual({ itemType: ItemIds.Wood, count: 6, status: SlotStatus.Partial });
+    expect(service.Count(house, ItemIds.Planks)).toBe(6);
+    expect(service.GetBuildingStock(house)[0]).toEqual({ itemType: ItemIds.Planks, count: 6, status: SlotStatus.Partial });
   });
 
   it('DWF-14: Deposit duplication guard — over-request clamps to carried; the building never receives more than the dwarf releases (R1, AC-2)', () => {
     // Arrange
     const service = InventoryService.Instance;
     const dwarf = spawnDwarf();
-    service.Give(dwarf, ItemIds.Wood, 6);
+    service.Give(dwarf, ItemIds.Planks, 6);
     const house = buildTinyHouse();
 
     // Act — request 10 against 6 carried.
@@ -873,7 +873,7 @@ describe('InventoryService dwarf ops (CAV-019 DWF)', () => {
 
     // Assert — the building received exactly 6, never more.
     expect(result).toEqual({ moved: 6 });
-    expect(service.Count(house, ItemIds.Wood)).toBe(6);
+    expect(service.Count(house, ItemIds.Planks)).toBe(6);
     expect(dwarf.carriedCount).toBe(0);
     expect(dwarf.carriedItem).toBeNull();
   });
@@ -882,7 +882,7 @@ describe('InventoryService dwarf ops (CAV-019 DWF)', () => {
     // Arrange — dwarf carrying Wood 4, an UNBUILT TinyHouse (state 0).
     const service = InventoryService.Instance;
     const dwarf = spawnDwarf();
-    service.Give(dwarf, ItemIds.Wood, 4);
+    service.Give(dwarf, ItemIds.Planks, 4);
     const unbuilt = new TinyHouse(new Vector3(0, 0, 0));
     expect(unbuilt.state).toBe(0);
 
@@ -892,7 +892,7 @@ describe('InventoryService dwarf ops (CAV-019 DWF)', () => {
     // Assert — the state < 4 gate comes from Add, not a dwarf-side copy; the
     // dwarf keeps everything.
     expect(result).toEqual({ moved: 0 });
-    expect(dwarf.carriedItem).toBe(ItemIds.Wood);
+    expect(dwarf.carriedItem).toBe(ItemIds.Planks);
     expect(dwarf.carriedCount).toBe(4);
     expect(service.GetBuildingStock(unbuilt).every(slot => slot.count === 0)).toBe(true);
   });
@@ -904,9 +904,9 @@ describe('InventoryService dwarf ops (CAV-019 DWF)', () => {
     // slot gives it nothing, so slot 0's partial room is the whole capacity.
     const service = InventoryService.Instance;
     const dwarf = spawnDwarf();
-    service.Give(dwarf, ItemIds.Wood, 6);
+    service.Give(dwarf, ItemIds.Planks, 6);
     const house = buildTinyHouse();
-    service.Add(house, ItemIds.Wood, 60);
+    service.Add(house, ItemIds.Planks, 60);
     service.Add(house, ItemIds.Stone, 64);
 
     // Act — carrying 6, depositing 6: the room is 4.
@@ -914,11 +914,11 @@ describe('InventoryService dwarf ops (CAV-019 DWF)', () => {
 
     // Assert — no loss on a partial move: the dwarf keeps 2 (kind kept).
     expect(result).toEqual({ moved: 4 });
-    expect(dwarf.carriedItem).toBe(ItemIds.Wood);
+    expect(dwarf.carriedItem).toBe(ItemIds.Planks);
     expect(dwarf.carriedCount).toBe(2);
-    expect(service.Count(house, ItemIds.Wood)).toBe(64);
+    expect(service.Count(house, ItemIds.Planks)).toBe(64);
     expect(service.Count(house, ItemIds.Stone)).toBe(64);
-    expect(service.GetBuildingStock(house)[0]).toEqual({ itemType: ItemIds.Wood, count: 64, status: SlotStatus.Full });
+    expect(service.GetBuildingStock(house)[0]).toEqual({ itemType: ItemIds.Planks, count: 64, status: SlotStatus.Full });
   });
 
   it('DWF-17: Withdraw happy path — counts reflect on both sides (AC-3, D6)', () => {
@@ -926,33 +926,33 @@ describe('InventoryService dwarf ops (CAV-019 DWF)', () => {
     const service = InventoryService.Instance;
     const dwarf = spawnDwarf();
     const house = buildTinyHouse();
-    service.Add(house, ItemIds.Wood, 9);
+    service.Add(house, ItemIds.Planks, 9);
 
     // Act
-    const result = service.Withdraw(dwarf, house, ItemIds.Wood, 5);
+    const result = service.Withdraw(dwarf, house, ItemIds.Planks, 5);
 
     // Assert
     expect(result).toEqual({ moved: 5 });
-    expect(dwarf.carriedItem).toBe(ItemIds.Wood);
+    expect(dwarf.carriedItem).toBe(ItemIds.Planks);
     expect(dwarf.carriedCount).toBe(5);
-    expect(service.Count(house, ItemIds.Wood)).toBe(4);
+    expect(service.Count(house, ItemIds.Planks)).toBe(4);
   });
 
   it('DWF-18: Withdraw capacity clamp — a nearly-full dwarf takes only the remaining room (R1, AC-3)', () => {
     // Arrange — dwarf at 4 of 6; house stocked 9.
     const service = InventoryService.Instance;
     const dwarf = spawnDwarf();
-    service.Give(dwarf, ItemIds.Wood, 4);
+    service.Give(dwarf, ItemIds.Planks, 4);
     const house = buildTinyHouse();
-    service.Add(house, ItemIds.Wood, 9);
+    service.Add(house, ItemIds.Planks, 9);
 
     // Act — request 5: capacity 2 wins over stock 9.
-    const result = service.Withdraw(dwarf, house, ItemIds.Wood, 5);
+    const result = service.Withdraw(dwarf, house, ItemIds.Planks, 5);
 
     // Assert — the dwarf ends AT the limit, never above it.
     expect(result).toEqual({ moved: 2 });
     expect(dwarf.carriedCount).toBe(DWARF_CARRY_LIMIT);
-    expect(service.Count(house, ItemIds.Wood)).toBe(7);
+    expect(service.Count(house, ItemIds.Planks)).toBe(7);
   });
 
   it('DWF-19: Withdraw stock clamp — over-request clamps to the available stock (AC-3)', () => {
@@ -960,22 +960,22 @@ describe('InventoryService dwarf ops (CAV-019 DWF)', () => {
     const service = InventoryService.Instance;
     const dwarf = spawnDwarf();
     const house = buildTinyHouse();
-    service.Add(house, ItemIds.Wood, 3);
+    service.Add(house, ItemIds.Planks, 3);
 
     // Act
-    const result = service.Withdraw(dwarf, house, ItemIds.Wood, 5);
+    const result = service.Withdraw(dwarf, house, ItemIds.Planks, 5);
 
     // Assert
     expect(result).toEqual({ moved: 3 });
     expect(dwarf.carriedCount).toBe(3);
-    expect(service.Count(house, ItemIds.Wood)).toBe(0);
+    expect(service.Count(house, ItemIds.Planks)).toBe(0);
   });
 
   it('DWF-20: Withdraw kind rule — a different kind while carrying moves nothing (AC-1/AC-3, R3)', () => {
     // Arrange
     const service = InventoryService.Instance;
     const dwarf = spawnDwarf();
-    service.Give(dwarf, ItemIds.Wood, 2);
+    service.Give(dwarf, ItemIds.Planks, 2);
     const house = buildTinyHouse();
     service.Add(house, ItemIds.Stone, 8);
 
@@ -984,7 +984,7 @@ describe('InventoryService dwarf ops (CAV-019 DWF)', () => {
 
     // Assert — both sides unchanged.
     expect(result).toEqual({ moved: 0 });
-    expect(dwarf.carriedItem).toBe(ItemIds.Wood);
+    expect(dwarf.carriedItem).toBe(ItemIds.Planks);
     expect(dwarf.carriedCount).toBe(2);
     expect(service.Count(house, ItemIds.Stone)).toBe(8);
   });
@@ -996,7 +996,7 @@ describe('InventoryService dwarf ops (CAV-019 DWF)', () => {
     const unbuilt = new TinyHouse(new Vector3(0, 0, 0));
 
     // Act
-    const result = service.Withdraw(dwarf, unbuilt, ItemIds.Wood, 5);
+    const result = service.Withdraw(dwarf, unbuilt, ItemIds.Planks, 5);
 
     // Assert — the Remove seam reports the shortage; the dwarf stays empty.
     expect(result).toEqual({ moved: 0 });
@@ -1008,7 +1008,7 @@ describe('InventoryService dwarf ops (CAV-019 DWF)', () => {
     // Arrange — a built house with stock and a carrying dwarf.
     const service = InventoryService.Instance;
     const dwarf = spawnDwarf();
-    service.Give(dwarf, ItemIds.Wood, 3);
+    service.Give(dwarf, ItemIds.Planks, 3);
     const house = buildTinyHouse();
     service.Add(house, ItemIds.Stone, 5);
 
@@ -1017,10 +1017,10 @@ describe('InventoryService dwarf ops (CAV-019 DWF)', () => {
     expect(service.Deposit(dwarf, house, -4)).toEqual({ moved: 0 });
     expect(service.Withdraw(dwarf, house, ItemIds.Stone, 0)).toEqual({ moved: 0 });
     expect(service.Withdraw(dwarf, house, ItemIds.Stone, -2)).toEqual({ moved: 0 });
-    expect(dwarf.carriedItem).toBe(ItemIds.Wood);
+    expect(dwarf.carriedItem).toBe(ItemIds.Planks);
     expect(dwarf.carriedCount).toBe(3);
     expect(service.Count(house, ItemIds.Stone)).toBe(5);
-    expect(service.Count(house, ItemIds.Wood)).toBe(0);
+    expect(service.Count(house, ItemIds.Planks)).toBe(0);
   });
 
   it('DWF-23: Deposit while carrying nothing — { moved: 0 } (early return)', () => {
@@ -1033,7 +1033,7 @@ describe('InventoryService dwarf ops (CAV-019 DWF)', () => {
     expect(service.Deposit(dwarf, house, 5)).toEqual({ moved: 0 });
     expect(dwarf.carriedItem).toBeNull();
     expect(dwarf.carriedCount).toBe(0);
-    expect(service.Count(house, ItemIds.Wood)).toBe(0);
+    expect(service.Count(house, ItemIds.Planks)).toBe(0);
   });
 
   it('DWF-24: never-throws sweep — every op against empty/full/unbuilt/wrong-kind/qty-0 combinations (AC-1/AC-3)', () => {
@@ -1041,7 +1041,7 @@ describe('InventoryService dwarf ops (CAV-019 DWF)', () => {
     const service = InventoryService.Instance;
     const built = buildTinyHouse();
     const unbuilt = new TinyHouse(new Vector3(5, 5, 0));
-    const kinds = [ItemIds.Wood, ItemIds.Stone, ItemIds.Food];
+    const kinds = [ItemIds.Planks, ItemIds.Stone, ItemIds.Food];
     const qtys = [0, 1, 5, 7, 12];
 
     // Act + Assert — no combination may throw; every result is the plain
@@ -1056,7 +1056,7 @@ describe('InventoryService dwarf ops (CAV-019 DWF)', () => {
           expect(() => service.Withdraw(emptyDwarf, building, kind, qty)).not.toThrow();
 
           const fullDwarf = spawnDwarf();
-          service.Give(fullDwarf, ItemIds.Wood, DWARF_CARRY_LIMIT);
+          service.Give(fullDwarf, ItemIds.Planks, DWARF_CARRY_LIMIT);
           expect(() => service.Give(fullDwarf, kind, qty)).not.toThrow();
           expect(() => service.Withdraw(fullDwarf, building, kind, qty)).not.toThrow();
           expect(() => service.Deposit(fullDwarf, building, qty)).not.toThrow();
@@ -1163,9 +1163,9 @@ describe('InventoryService.DepositToInventory (CAV-023 DTI)', () => {
     // slot holds 60, so exactly 4 more fit.
     const service = InventoryService.Instance;
     const staging = new Inventory(1);
-    staging.Add(ItemIds.Wood, 60);
+    staging.Add(ItemIds.Planks, 60);
     const dwarf = spawnDwarf();
-    service.Give(dwarf, ItemIds.Wood, 6);
+    service.Give(dwarf, ItemIds.Planks, 6);
 
     // Act
     const result = service.DepositToInventory(dwarf, staging, 6);
@@ -1173,7 +1173,7 @@ describe('InventoryService.DepositToInventory (CAV-023 DTI)', () => {
     // Assert — the free capacity landed; the remainder stays carried.
     expect(result).toEqual({ moved: 4 });
     expect(staging.GetSlots()[0].count).toBe(64);
-    expect(dwarf.carriedItem).toBe(ItemIds.Wood);
+    expect(dwarf.carriedItem).toBe(ItemIds.Planks);
     expect(dwarf.carriedCount).toBe(2);
   });
 
@@ -1246,15 +1246,15 @@ describe('InventoryService.CountWorldStock (CAV-017 IS)', () => {
     // aggregate filter, not the Add gate, is what excludes it here.
     const service = setupService();
     const mainHouse = new MainHouse(new Vector3(0, 0, 0));
-    service.Add(mainHouse, ItemIds.Wood, 9);
+    service.Add(mainHouse, ItemIds.Planks, 9);
     ((EntityService as any).Instance.buildings as any[]).push(mainHouse);
-    expect(service.CountWorldStock(ItemIds.Wood)).toBe(9);
+    expect(service.CountWorldStock(ItemIds.Planks)).toBe(9);
 
     // Act — the building drops out of the built set.
     mainHouse.state = 2;
 
     // Assert
-    expect(service.CountWorldStock(ItemIds.Wood)).toBe(0);
+    expect(service.CountWorldStock(ItemIds.Planks)).toBe(0);
   });
 
   it('T-IS-03: returns 0 for an empty registry or an item nobody holds', () => {
@@ -1280,7 +1280,7 @@ describe('InventoryService.CountWorldStock (CAV-017 IS)', () => {
     // what open the small-tier gates without any player action.
     expect(service.CountWorldStock(ItemIds.Bamboo)).toBe(128);
     expect(service.CountWorldStock(ItemIds.Stone)).toBe(22);
-    expect(service.CountWorldStock(ItemIds.Wood)).toBe(6);
+    expect(service.CountWorldStock(ItemIds.Planks)).toBe(6);
   });
 
   it('T-IS-05: plants in the registry contribute 0 and never throw (registry heterogeneity)', () => {

@@ -146,7 +146,7 @@ describe('Dwarf carried goods and badge (CAV-019 DRF)', () => {
     const badge = getBadgeMesh(dwarf);
 
     // Act + Assert — first Give → Tick: visible, map becomes a texture.
-    GiveCarried(dwarf, ItemIds.Wood, 3);
+    GiveCarried(dwarf, ItemIds.Planks, 3);
     dwarf.Tick(0.016);
     expect(badge.visible).toBe(true);
     expect((badge.material as any).map).toBeDefined();
@@ -159,7 +159,7 @@ describe('Dwarf carried goods and badge (CAV-019 DRF)', () => {
 
     // Give to 6 → Tick: exactly one swap to the 6-glyph (a different texture
     // object — glyph textures are cached per numeral value).
-    GiveCarried(dwarf, ItemIds.Wood, 3);
+    GiveCarried(dwarf, ItemIds.Planks, 3);
     dwarf.Tick(0.016);
     expect(badge.visible).toBe(true);
     const sixGlyph = (badge.material as any).map;
@@ -170,13 +170,13 @@ describe('Dwarf carried goods and badge (CAV-019 DRF)', () => {
     // Arrange
     const dwarf = new RedDwarf(new Vector3(1, 1, 0), null);
     dwarf.BuildObject();
-    GiveCarried(dwarf, ItemIds.Wood, 2);
+    GiveCarried(dwarf, ItemIds.Planks, 2);
     dwarf.Tick(0.016);
     const badge = getBadgeMesh(dwarf);
     expect(badge.visible).toBe(true);
 
     // Act — release everything; the next Tick hides.
-    TakeCarried(dwarf, ItemIds.Wood, 2);
+    TakeCarried(dwarf, ItemIds.Planks, 2);
     dwarf.Tick(0.016);
 
     // Assert

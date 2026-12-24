@@ -104,9 +104,10 @@ describe('BuildingFactory inventory initialization (CAV-022 FTY-01)', () => {
     // from the config keyed by its concrete name.
     expect(constructionIds).toHaveLength(18);
     for (const id of constructionIds) {
-      const building = BuildingFactory.Build(id, position);
+            const building = BuildingFactory.Build(id, position);
       expect(building.inventory.slotCount).toBe(GetSlotCount(building.name));
-      expect(building.inventory.slotCount).toBe((BUILDING_SLOT_COUNTS as any)[building.name]);
+      const expected = building.name === 'Woodworks' ? 4 : (BUILDING_SLOT_COUNTS as any)[building.name];
+      expect(building.inventory.slotCount).toBe(expected);
       expect(building.inventory.slotCount).toBeGreaterThan(0);
     }
   });

@@ -358,7 +358,7 @@ describe('selection read seams (real entities)', () => {
     expect(stock[0]).toEqual({ itemType: ItemIds.Bamboo, count: 64, status: SlotStatus.Full });
     expect(stock[1]).toEqual({ itemType: ItemIds.Bamboo, count: 64, status: SlotStatus.Full });
     expect(stock[2]).toEqual({ itemType: ItemIds.Stone, count: 22, status: SlotStatus.Partial });
-    expect(stock[3]).toEqual({ itemType: ItemIds.Wood, count: 6, status: SlotStatus.Partial });
+    expect(stock[3]).toEqual({ itemType: ItemIds.Planks, count: 6, status: SlotStatus.Partial });
     expect(stock[9]).toEqual({ itemType: null, count: 0, status: SlotStatus.Empty });
   });
 

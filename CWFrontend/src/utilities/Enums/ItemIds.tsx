@@ -1,11 +1,15 @@
 // CAV-022 (architecture D4): provisional item id taxonomy for the building
 // inventory system, beside BuildingIds (same convention, same folder).
-// Members: Wood, Stone, Steel, Tool, Cogwheel, Food, Charcoal, Water, Crystal,
-// Bamboo. CAV-023 appends Bamboo as the 10th member (numeric append — nothing
-// existing shifts, keeping the ids stable for phase-2 serialization).
+// Members: Planks, Stone, Steel, Tool, Cogwheel, Food, Charcoal, Water,
+// Crystal, Bamboo. CAV-023 appends Bamboo as the 10th member (numeric append —
+// nothing existing shifts, keeping the ids stable for phase-2 serialization).
+// CAV-027 (architecture D1): Wood renames to Planks — a member-name-only
+// change (numeric id 0 stable, so phase-2 serialization ids stay unchanged) —
+// and Log is appended as the 11th member (id 10): the production input trees
+// yield through the existing harvest pipeline and the Woodworks consumes.
 // Extending this enum later is a data change, not a logic change.
 export enum ItemIds {
-  Wood,
+  Planks,
   Stone,
   Steel,
   Tool,
@@ -14,5 +18,6 @@ export enum ItemIds {
   Charcoal,
   Water,
   Crystal,
-  Bamboo
+  Bamboo,
+  Log
 }

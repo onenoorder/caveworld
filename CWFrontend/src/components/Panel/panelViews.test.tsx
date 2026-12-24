@@ -70,7 +70,7 @@ describe('GetBuildingPanelView (PVW)', () => {
   it('PVW-01: projects name, state, and the seam slots in order', () => {
     // Arrange
     const slots: SlotView[] = [
-      { itemType: ItemIds.Wood, count: 20, status: SlotStatus.Partial },
+      { itemType: ItemIds.Planks, count: 20, status: SlotStatus.Partial },
       { itemType: null, count: 0, status: SlotStatus.Empty },
     ];
     stubInventoryService(slots);
@@ -142,7 +142,7 @@ describe('GetDwarfPanelView (PVW)', () => {
     // Arrange
     const red = makeDwarf(DwarfKind.RED, ItemIds.Stone, 3);
     const green = makeDwarf(DwarfKind.GREEN, null, 0);
-    const blue = makeDwarf(DwarfKind.BLUE, ItemIds.Wood, 6);
+    const blue = makeDwarf(DwarfKind.BLUE, ItemIds.Planks, 6);
     stubEntityService([red, green, blue]);
 
     // Act

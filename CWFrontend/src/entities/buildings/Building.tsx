@@ -5,6 +5,7 @@ import { TextureService } from '_services/index';
 import { Inventory } from './inventory/Inventory';
 import { IInventory } from './inventory/IInventory';
 import { GetSlotCount } from './inventory/BuildingInventoryConfig';
+import { GetSlotAllowedKinds } from './inventory/ProductionRecipes';
 
 abstract class Building implements IBuilding {
   position: THREE.Vector3;
@@ -26,10 +27,13 @@ abstract class Building implements IBuilding {
     this.door = door;
     this.buildTotal = height * width * 10;
     this.object = new THREE.Mesh();
-    // CAV-022 (architecture D2): one attach point covers both construction
+        // CAV-022 (architecture D2): one attach point covers both construction
     // paths (BuildingFactory and the direct MainHouse spawn); plants and any
     // unconfigured name resolve to an inert 0-slot inventory.
-    this.inventory = new Inventory(GetSlotCount(name));
+    // CAV-027 (architecture D4): a production building's inventory is
+    // kind-gated — Woodworks slots 0–1 accept Log, slots 2–3 accept Planks;
+    // every other building gets undefined and keeps today's any-kind slots.
+    this.inventory = new Inventory(GetSlotCount(name), GetSlotAllowedKinds(name));
   }
 
   BuildObject() {

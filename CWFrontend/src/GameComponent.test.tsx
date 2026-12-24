@@ -84,7 +84,7 @@ function makeDwarf(): IDwarf {
 function stubSeams(dwarfs: IDwarf[] = []) {
   (InventoryService as any).Instance = {
     GetBuildingStock: jest.fn(() => [
-      { itemType: ItemIds.Wood, count: 20, status: SlotStatus.Partial },
+      { itemType: ItemIds.Planks, count: 20, status: SlotStatus.Partial },
     ]),
     // CAV-017: the gated building strip reads world stock through the hook.
     // Met by default so GC-06's dispatch contract (every icon dispatches when
@@ -139,6 +139,189 @@ describe('GameComponent (GC)', () => {
     expect(screen.getByAltText('TinyHouse')).toBeInTheDocument();
     expect((World as any).mock.instances).toHaveLength(1);
     expect((World as any).mock.instances[0].start).toHaveBeenCalledTimes(1);
+  });
+
+  // CAV-027: boot-path coverage completion — the unmount-before-boot branch
+  // (lines 58-59, 81-82), the post-load mounted guard (106-107), and the
+  // failure/retry UI path (113-114, 129-131, 142-150). The caches-clearing
+  // path (67-71) is covered by GC-07 below; the early-return guards by
+  // unmounting mid-load.
+  it('GC-07: caches are cleared once before the first boot (jsdom CacheStorage double)', async () => {
+    // Arrange — jsdom has no CacheStorage; the component feature-detects it,
+    // so a minimal double enables the real clear path.
+    const deletes: string[] = [];
+    const keys = jest.fn()
+      .mockResolvedValueOnce(['cw-assets', 'cw-stale'])
+      .mockResolvedValueOnce([]);
+    (window as any).caches = {
+      keys,
+      delete: jest.fn((name: string) => {
+        deletes.push(name);
+        return Promise.resolve();
+      }),
+    };
+    setupInteractionDouble(null);
+    stubSeams();
+
+    // Act
+    await renderReadyGame();
+
+    // Assert — both stale caches deleted; the verify pass sees none left.
+    expect(deletes).toEqual(['cw-assets', 'cw-stale']);
+    expect(keys).toHaveBeenCalledTimes(2);
+    delete (window as any).caches;
+  });
+
+  it('GC-07b: caches that refuse to clear fail the boot loudly (GC-07 continuation)', async () => {
+    // Arrange — the verify pass still sees a stuck cache: clearSiteAssetCache
+    // throws, the catch flips to failed with the message.
+    (window as any).caches = {
+      keys: jest.fn().mockResolvedValue(['cw-stuck']),
+      delete: jest.fn().mockResolvedValue(undefined),
+    };
+    setupInteractionDouble(null);
+    stubSeams();
+
+    // Act
+    render(<GameComponent />);
+    await screen.findByText('Unable to clear site asset caches: cw-stuck');
+
+    // Assert — the failure screen carries the exact message; no World booted.
+    expect(screen.getByText('Some game images could not be loaded.')).toBeInTheDocument();
+    expect((World as any).mock.instances).toHaveLength(0);
+    delete (window as any).caches;
+  });
+
+  it('GC-08: a texture-load failure renders the failure screen with the retry path wired', async () => {
+    // Arrange — PreloadTextures rejects with one failed texture: the catch
+    // flips the phase, and the failure screen renders the message, the
+    // failure list entry, and the retry button.
+    jest.spyOn(TextureService, 'Setup').mockImplementation(() => {
+      (TextureService as any).Instance = {
+        SubscribeToLoadProgress: jest.fn(() => jest.fn()),
+        PreloadTextures: jest.fn(() => Promise.reject(new Error('texture load exploded'))),
+        RetryFailedTextures: jest.fn(() => Promise.resolve()),
+        GetLoadProgress: jest.fn(() => ({
+          loaded: 0,
+          total: 2,
+          failures: [{ name: 'cave.png', message: '404' }],
+        })),
+        Destroy: jest.fn(),
+      };
+    });
+    setupInteractionDouble(null);
+    stubSeams();
+
+    // Act
+    render(<GameComponent />);
+    await screen.findByText('texture load exploded');
+
+    // Assert — the failure UI carries the message, the failed-texture entry
+    // (name + message across separate text nodes), and the retry control.
+    expect(screen.getByText('Some game images could not be loaded.')).toBeInTheDocument();
+    expect(screen.getByText('cave.png')).toBeInTheDocument();
+    const failureEntry = screen.getAllByText((_, element) => element?.textContent === 'cave.png: 404');
+    expect(failureEntry.length).toBeGreaterThan(0);
+    const retry = screen.getByRole('button', { name: /retry/i });
+    expect(retry).toBeInTheDocument();
+
+    // Act — the retry click flips back to loading (RetryFailedTextures path).
+    (TextureService as any).Instance.RetryFailedTextures = jest.fn(() => Promise.resolve());
+    retry.click();
+    await screen.findByAltText('Dig');
+
+    // Assert — booted on the retry (the toolbar chrome renders again).
+    expect(screen.getByAltText('Dig')).toBeInTheDocument();
+  });
+
+  it('GC-09: unmounting mid-load skips the world boot (mounted guards)', async () => {
+    // Arrange — caches resolve immediately; PreloadTextures defers. The boot
+    // runs normally up to the pending load; unmounting THERE hits the
+    // post-load mounted guard (106-107) and the texture-only teardown
+    // fallback (58-59) — line 82's guard is covered by the mounted boots.
+    (window as any).caches = {
+      keys: jest.fn().mockResolvedValue([]),
+      delete: jest.fn(() => Promise.resolve()),
+    };
+    let resolveLoad: (() => void) | null = null;
+    jest.spyOn(TextureService, 'Setup').mockImplementation(() => {
+      (TextureService as any).Instance = {
+        SubscribeToLoadProgress: jest.fn(() => jest.fn()),
+        PreloadTextures: jest.fn(() => new Promise<void>(resolve => {
+          resolveLoad = () => resolve();
+        })),
+        RetryFailedTextures: jest.fn(() => Promise.resolve()),
+        GetLoadProgress: jest.fn(() => ({ loaded: 0, total: 0, failures: [] })),
+        Destroy: jest.fn(),
+      };
+    });
+    setupInteractionDouble(null);
+    stubSeams();
+
+    // Act — flush the boot into the pending texture load (cache keys x2,
+    // the deletes, the verify pass, Setup, subscribe), unmount mid-load,
+    // then let the load settle.
+    const { unmount } = render(<GameComponent />);
+    for (let i = 0; i < 10; i++) {
+      await Promise.resolve();
+    }
+    expect(resolveLoad).not.toBeNull();
+    unmount();
+    resolveLoad!();
+    for (let i = 0; i < 4; i++) {
+      await Promise.resolve();
+    }
+
+    // Cleanup BEFORE asserting — a failed assertion must never leak the
+    // caches double into sibling tests.
+    delete (window as any).caches;
+
+    // Assert — no World was ever constructed; teardown used the
+    // textureServiceInitialized fallback (line 58-59) instead of world.destroy.
+    expect((World as any).mock.instances).toHaveLength(0);
+    expect((TextureService as any).Instance.Destroy).toHaveBeenCalled();
+  });
+
+  it('GC-09b: unmounting mid-cache-clear aborts before the texture setup (line-82 guard)', async () => {
+    // Arrange — the FIRST cache-key read defers (the boot stalls inside the
+    // cache clear); later reads resolve immediately (the verify pass).
+    // Unmounting while the clear is pending drives the mounted guard between
+    // the clear and TextureService.Setup — the boot must return early.
+    let firstKeysResolve: ((names: string[]) => void) | null = null;
+    const firstKeys = new Promise<string[]>(resolve => {
+      firstKeysResolve = resolve;
+    });
+    let keysCalls = 0;
+    (window as any).caches = {
+      keys: jest.fn(() => {
+        keysCalls++;
+        return keysCalls === 1 ? firstKeys : Promise.resolve([]);
+      }),
+      delete: jest.fn(() => Promise.resolve()),
+    };
+    const textureSetupSpy = jest.spyOn(TextureService, 'Setup');
+    setupInteractionDouble(null);
+    stubSeams();
+
+    // Act — flush the boot into the pending key read, unmount, then release.
+    const { unmount } = render(<GameComponent />);
+    for (let i = 0; i < 6; i++) {
+      await Promise.resolve();
+    }
+    unmount();
+    firstKeysResolve!([]);
+    for (let i = 0; i < 6; i++) {
+      await Promise.resolve();
+    }
+
+    // Cleanup BEFORE asserting — a failed assertion must never leak the
+    // caches double into sibling tests.
+    delete (window as any).caches;
+
+    // Assert — the cache clear consumed the keys but TextureService.Setup
+    // never ran (the line-82 mounted guard returned) and no World booted.
+    expect(textureSetupSpy).not.toHaveBeenCalled();
+    expect((World as any).mock.instances).toHaveLength(0);
   });
 
   it('GC-04: the booted flag flips once after componentDidMount (panel layer armed)', async () => {

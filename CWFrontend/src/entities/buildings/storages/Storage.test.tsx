@@ -141,7 +141,7 @@ describe('Storage houses (CAV-018 STG)', () => {
     service.Add(storage, ItemIds.Stone, 30);
 
     // Act — a foreign type add.
-    const result = service.Add(storage, ItemIds.Wood, 5);
+    const result = service.Add(storage, ItemIds.Planks, 5);
 
     // Assert — Wood occupies the first EMPTY slot (index 1); the Stone
     // partial at index 0 is untouched; the remainder contract holds.
@@ -149,20 +149,20 @@ describe('Storage houses (CAV-018 STG)', () => {
     expect(result.accepted + result.rejected).toBe(5);
     const slots = service.GetBuildingStock(storage);
     expect(slots[0]).toEqual({ itemType: ItemIds.Stone, count: 30, status: SlotStatus.Partial });
-    expect(slots[1]).toEqual({ itemType: ItemIds.Wood, count: 5, status: SlotStatus.Partial });
+    expect(slots[1]).toEqual({ itemType: ItemIds.Planks, count: 5, status: SlotStatus.Partial });
 
     // Act again — saturate every slot: 11 Stone into the Stone partial +
     // Stone empties... first fill Stone: partial room 34 + 10 empty slots ×
     // 64; then fill the remaining room with Wood. Then all 12 slots are
     // Stone/Wood full: a further Wood add has nowhere to go.
     service.Add(storage, ItemIds.Stone, 674); // 34 partial room + 640 empty = 674 → Stone fills slots 0 and 2..11
-    service.Add(storage, ItemIds.Wood, 59); // Wood partial 5 → 64
-    const overflow = service.Add(storage, ItemIds.Wood, 3);
+    service.Add(storage, ItemIds.Planks, 59); // Wood partial 5 → 64
+    const overflow = service.Add(storage, ItemIds.Planks, 3);
 
     // Assert — full storage rejects the new add entirely, still loss-free.
     expect(overflow).toEqual({ accepted: 0, rejected: 3 });
     expect(overflow.accepted + overflow.rejected).toBe(3);
-    expect(service.Count(storage, ItemIds.Wood)).toBe(64);
+    expect(service.Count(storage, ItemIds.Planks)).toBe(64);
     expect(service.Count(storage, ItemIds.Stone)).toBe(704);
   });
 
@@ -255,8 +255,8 @@ describe('Storage houses (CAV-018 STG)', () => {
       expect(unbuilt.state).toBe(0);
 
       // Act — gate's reject side.
-      const rejected = service.Add(unbuilt, ItemIds.Wood, 10);
-      const free = service.CanAccept(unbuilt, ItemIds.Wood, 10);
+      const rejected = service.Add(unbuilt, ItemIds.Planks, 10);
+      const free = service.CanAccept(unbuilt, ItemIds.Planks, 10);
       const stock = service.GetBuildingStock(unbuilt);
 
       // Assert — nothing accepted, reads still work (empty slots).
@@ -267,11 +267,11 @@ describe('Storage houses (CAV-018 STG)', () => {
 
       // Act — gate's accept side: the real Build path to state 4.
       const built = buildStorage(id);
-      const accepted = service.Add(built, ItemIds.Wood, 10);
+      const accepted = service.Add(built, ItemIds.Planks, 10);
 
       // Assert — per slot rules now.
       expect(accepted).toEqual({ accepted: 10, rejected: 0 });
-      expect(service.Count(built, ItemIds.Wood)).toBe(10);
+      expect(service.Count(built, ItemIds.Planks)).toBe(10);
     });
   });
 
@@ -382,22 +382,22 @@ describe('Storage houses (CAV-018 STG)', () => {
     // the constrained-target case with fresh storages.
     const constrainedSource = buildStorage(BuildingIds.BigStorageHouse);
     const constrainedTarget = buildStorage(BuildingIds.SmallStorageHouse);
-    service.Add(constrainedSource, ItemIds.Wood, 1000);
+    service.Add(constrainedSource, ItemIds.Planks, 1000);
     service.Add(constrainedTarget, ItemIds.Stone, 64 * 11); // 11 slots Stone, 1 empty
-    const constrained = service.Transfer(constrainedSource, constrainedTarget, ItemIds.Wood, 100);
+    const constrained = service.Transfer(constrainedSource, constrainedTarget, ItemIds.Planks, 100);
 
     // Assert — target Wood capacity = 1 empty slot × 64 → moves 64, source
     // keeps the remainder.
     expect(constrained.moved).toBe(64);
-    expect(service.Count(constrainedSource, ItemIds.Wood)).toBe(1000 - 64);
+    expect(service.Count(constrainedSource, ItemIds.Planks)).toBe(1000 - 64);
 
     // Act — unbuilt target: nothing moves, source intact.
     const unbuiltTarget = makeUnbuiltStorage(BuildingIds.MediumStorageHouse);
-    const toUnbuilt = service.Transfer(constrainedSource, unbuiltTarget, ItemIds.Wood, 10);
+    const toUnbuilt = service.Transfer(constrainedSource, unbuiltTarget, ItemIds.Planks, 10);
 
     // Assert
     expect(toUnbuilt.moved).toBe(0);
-    expect(service.Count(constrainedSource, ItemIds.Wood)).toBe(936);
+    expect(service.Count(constrainedSource, ItemIds.Planks)).toBe(936);
 
     // Act — unbuilt source: nothing to move.
     const unbuiltSource = makeUnbuiltStorage(BuildingIds.SmallStorageHouse);
@@ -413,11 +413,11 @@ describe('Storage houses (CAV-018 STG)', () => {
     // Arrange — built Small with 70 Wood.
     const service = InventoryService.Instance;
     const storage = buildStorage(BuildingIds.SmallStorageHouse);
-    service.Add(storage, ItemIds.Wood, 70);
+    service.Add(storage, ItemIds.Planks, 70);
 
     // Act — read a snapshot and mutate it (array and objects).
     const snapshot: SlotView[] = service.GetBuildingStock(storage);
-    const held = service.Count(storage, ItemIds.Wood);
+    const held = service.Count(storage, ItemIds.Planks);
     snapshot[0].count = 999;
     snapshot[0].itemType = null;
     snapshot[0].status = SlotStatus.Full;
@@ -429,9 +429,9 @@ describe('Storage houses (CAV-018 STG)', () => {
     expect(snapshot).toHaveLength(13); // the pushed entry lives only in the snapshot
     const reRead = service.GetBuildingStock(storage);
     expect(reRead).toHaveLength(12);
-    expect(reRead[0]).toEqual({ itemType: ItemIds.Wood, count: 64, status: SlotStatus.Full });
-    expect(reRead[1]).toEqual({ itemType: ItemIds.Wood, count: 6, status: SlotStatus.Partial });
-    expect(service.Count(storage, ItemIds.Wood)).toBe(70);
+    expect(reRead[0]).toEqual({ itemType: ItemIds.Planks, count: 64, status: SlotStatus.Full });
+    expect(reRead[1]).toEqual({ itemType: ItemIds.Planks, count: 6, status: SlotStatus.Partial });
+    expect(service.Count(storage, ItemIds.Planks)).toBe(70);
   });
 
   // STG-16 — AC-2: zero/negative quantities are loss-free no-ops through the

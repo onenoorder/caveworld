@@ -125,11 +125,27 @@ module.exports = {
     // the spawn policy + factory pass-through it modifies, and the goals
     // barrel it extends (0/0 counters — tsc + the re-export/export-surface
     // tests gate it; same family rule as the dwarfs/buildings barrels).
-    'src/goals/SleepGoal.tsx',
+        'src/goals/SleepGoal.tsx',
     'src/goals/LifeGoal.tsx',
     'src/services/SpawnService.tsx',
     'src/factories/DwarfFactory.tsx',
     'src/goals/index.ts',
+    // Gated files (CAV-027, Woodworks production): the pure-data recipe module
+    // and the kind-gated Inventory (extended, existing suite + new gating
+    // suite), the new job/task/goal/leaf files with their suites, the recipe-
+    // re-laid Woodworks (Tick state machine suite), and the barrels this story
+    // extends (0/0 counters — compile-time + re-export gated, the established
+    // family rule). Tree.tsx's one-line yield flip stays OUT of the pool: it
+    // is covered behaviorally by the existing TreeHarvestJob suite (Log ×3
+    // assertions, TC-T1/T2) and adding the Three.js-flavored entity wholesale
+    // would pull untestable render plumbing into the gate — the same
+    // ctor-only-subclass rationale the CAV-018 entry documents.
+    'src/entities/buildings/inventory/ProductionRecipes.tsx',
+    'src/jobs/ProductionJob.tsx',
+    'src/tasks/OperateProductionTask.tsx',
+    'src/goals/OperateProductionGoal.tsx',
+    'src/goals/DepositGoodsGoal.tsx',
+    'src/entities/buildings/factories/Woodworks.tsx',
     // Test-strategy allow-list: excluded from the gate entirely.
     '!src/services/TextureService.tsx',
     '!src/entities/Cave.tsx',

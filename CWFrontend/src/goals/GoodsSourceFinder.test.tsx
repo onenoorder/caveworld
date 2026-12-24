@@ -96,7 +96,7 @@ describe('GoodsSourceFinder (CAV-023 GSF)', () => {
     EntityService.Instance.buildings.push(storage);
 
     // Act
-    const found = FindNearestStorageWithStock(ItemIds.Wood, new Vector3(0, 0, 0));
+    const found = FindNearestStorageWithStock(ItemIds.Planks, new Vector3(0, 0, 0));
 
     // Assert
     expect(found).toBeNull();
@@ -140,14 +140,14 @@ describe('GoodsSourceFinder (CAV-023 GSF)', () => {
     // (farther) candidate must NOT replace the first.
     const near = new SmallStorageHouse(new Vector3(1, 1, 0));
     near.state = 4;
-    InventoryService.Instance.Add(near, ItemIds.Wood, 5);
+    InventoryService.Instance.Add(near, ItemIds.Planks, 5);
     const far = new SmallStorageHouse(new Vector3(40, 40, 0));
     far.state = 4;
-    InventoryService.Instance.Add(far, ItemIds.Wood, 5);
+    InventoryService.Instance.Add(far, ItemIds.Planks, 5);
     EntityService.Instance.buildings.push(near, far);
 
     // Act
-    const found = FindNearestStorageWithStock(ItemIds.Wood, new Vector3(0, 0, 0));
+    const found = FindNearestStorageWithStock(ItemIds.Planks, new Vector3(0, 0, 0));
 
     // Assert
     expect(found).toBe(near);

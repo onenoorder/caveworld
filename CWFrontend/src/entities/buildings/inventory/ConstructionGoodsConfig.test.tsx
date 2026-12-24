@@ -46,7 +46,7 @@ describe('ConstructionGoodsConfig (CAV-023 CFG)', () => {
       expect(requirements).toEqual([
         { itemType: ItemIds.Bamboo, count: 12 },
         { itemType: ItemIds.Stone, count: 6 },
-        { itemType: ItemIds.Wood, count: 6 },
+        { itemType: ItemIds.Planks, count: 6 },
       ]);
     });
 
@@ -59,7 +59,7 @@ describe('ConstructionGoodsConfig (CAV-023 CFG)', () => {
       expect(requirements).toEqual([
         { itemType: ItemIds.Bamboo, count: 30 },
         { itemType: ItemIds.Stone, count: 10 },
-        { itemType: ItemIds.Wood, count: 10 },
+        { itemType: ItemIds.Planks, count: 10 },
         { itemType: ItemIds.Steel, count: 10 },
       ]);
     });
@@ -74,18 +74,18 @@ describe('ConstructionGoodsConfig (CAV-023 CFG)', () => {
       expect(GetBuildingGoodsRequirements('BigStorageHouse', 2, 2)).toEqual([
         { itemType: ItemIds.Bamboo, count: 14 },
         { itemType: ItemIds.Stone, count: 10 },
-        { itemType: ItemIds.Wood, count: 10 },
+        { itemType: ItemIds.Planks, count: 10 },
         { itemType: ItemIds.Steel, count: 10 },
       ]);
       expect(GetBuildingGoodsRequirements('Woodworks', 2, 2)).toEqual([
         { itemType: ItemIds.Bamboo, count: 10 },
         { itemType: ItemIds.Stone, count: 6 },
-        { itemType: ItemIds.Wood, count: 6 },
+        { itemType: ItemIds.Planks, count: 6 },
       ]);
       expect(GetBuildingGoodsRequirements('Steelworks', 2, 2)).toEqual([
         { itemType: ItemIds.Bamboo, count: 14 },
         { itemType: ItemIds.Stone, count: 10 },
-        { itemType: ItemIds.Wood, count: 10 },
+        { itemType: ItemIds.Planks, count: 10 },
         { itemType: ItemIds.Steel, count: 10 },
       ]);
     });
@@ -121,7 +121,7 @@ describe('ConstructionGoodsConfig (CAV-023 CFG)', () => {
       // Act
       const bamboo = CountItem(inventory, ItemIds.Bamboo);
       const stone = CountItem(inventory, ItemIds.Stone);
-      const wood = CountItem(inventory, ItemIds.Wood);
+      const wood = CountItem(inventory, ItemIds.Planks);
 
       // Assert
       expect(bamboo).toBe(70);

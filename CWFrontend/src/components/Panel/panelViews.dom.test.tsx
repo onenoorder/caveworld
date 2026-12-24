@@ -19,7 +19,7 @@ import { ItemIds, DwarfKind } from '_utilities/Enums';
 
 function makeSlots(): SlotView[] {
   return [
-    { itemType: ItemIds.Wood, count: 20, status: SlotStatus.Partial },
+    { itemType: ItemIds.Planks, count: 20, status: SlotStatus.Partial },
     { itemType: ItemIds.Stone, count: STACK_SIZE_LIMIT, status: SlotStatus.Full },
     { itemType: null, count: 0, status: SlotStatus.Empty },
   ];
@@ -54,7 +54,7 @@ describe('BuildingInventoryView (BIV)', () => {
     const rows = container.querySelectorAll('[data-slot-index]');
     expect(rows).toHaveLength(3);
 
-    expect(screen.getByText('Wood')).toBeInTheDocument();
+    expect(screen.getByText('Planks')).toBeInTheDocument();
     expect(screen.getByText('20/64')).toBeInTheDocument();
     expect(screen.getByText('Partial')).toBeInTheDocument();
 

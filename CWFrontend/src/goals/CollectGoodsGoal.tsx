@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import { IDwarf } from '_entities/dwarfs/index';
-import { CompositeGoal, FollowPathGoal } from '_goals/index';
+import { CompositeGoal, FollowPathGoal, WalkGoal } from '_goals/index';
 import { MapService } from '_services/index';
 import { ItemIds } from '_utilities/Enums';
 import { FindNearestStorageWithStock } from './GoodsSourceFinder';
@@ -48,8 +48,11 @@ export class CollectGoodsGoal extends CompositeGoal {
     from.y = Math.floor(from.y);
     from.z = 0;
 
-    // Reverse execution order (LIFO): the return walk runs last → pushed first.
-    this.subGoals.Push(new FollowPathGoal(this.dwarf, MapService.Instance.paths.ShortestUnweightedPath(storageCell, returnCell)));
+    // CAV-027: the return leg is a bare WalkGoal — WalkGoal snaps the dwarf
+    // to the exact cell on completion (FollowPathGoal does not), and the production
+    // deposit acts on exact cell equality (LIFO: the return walk runs last, first-pushed
+    // last-popped).
+    this.subGoals.Push(new WalkGoal(this.dwarf, returnCell));
     this.subGoals.Push(new WithdrawGoodsGoal(this.dwarf, storage, this.item, this.qty, storageCell));
     this.subGoals.Push(new FollowPathGoal(this.dwarf, MapService.Instance.paths.ShortestUnweightedPath(from, storageCell)));
 

@@ -29,3 +29,7 @@ export * from './WithdrawGoodsGoal';
 export * from './DepositStagedGoal';
 export * from './GoodsSourceFinder';
 export * from './StoreCarriedGoodsGoal';
+// CAV-027: the production worker cycle — the phase machine and its
+// deposit-at-door leaf (architecture D7).
+export * from './OperateProductionGoal';
+export * from './DepositGoodsGoal';

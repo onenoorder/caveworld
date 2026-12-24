@@ -188,7 +188,7 @@ describe('Bamboo field harvesting', () => {
     field.Tick(320);
 
     const job = JobService.Instance.jobs[0] as BambooHarvestJob;
-    const carryingDwarf = makeDwarf(ItemIds.Wood, 1);
+    const carryingDwarf = makeDwarf(ItemIds.Planks, 1);
     const firstHarvester = makeDwarf();
     const secondHarvester = makeDwarf();
 

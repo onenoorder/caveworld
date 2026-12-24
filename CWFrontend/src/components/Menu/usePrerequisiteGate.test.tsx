@@ -56,7 +56,7 @@ describe('usePrerequisiteGate (CAV-017 UG)', () => {
     // Arrange — Bamboo+Stone+Wood ample → TinyHouse met; Wood absent →
     // MediumHouse unmet; Bamboo (plant) has [] requirements → free.
     stockDouble(item =>
-      item === ItemIds.Wood ? 0 : 999);
+      item === ItemIds.Planks ? 0 : 999);
 
     // Act
     const { state } = mountHarness();
@@ -67,7 +67,7 @@ describe('usePrerequisiteGate (CAV-017 UG)', () => {
     expect(iconOf(state(), 'Bamboo')?.state).toBe('free');
     // Rows carry the full requirement set for the tooltip (AC-1).
     expect(iconOf(state(), 'MediumHouse')?.evaluation.rows.map(row => row.itemType))
-      .toEqual([ItemIds.Bamboo, ItemIds.Stone, ItemIds.Wood]);
+      .toEqual([ItemIds.Bamboo, ItemIds.Stone, ItemIds.Planks]);
   });
 
   it('T-UG-02: live enable — seeding stock flips unmet to met within one poll, no remount (AC-4, R3)', () => {

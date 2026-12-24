@@ -97,7 +97,7 @@ describe('Tree forest harvesting', () => {
     expect(selected.map(section => section.position.y)).toEqual([10, 22, 13, 19]);
   });
 
-  it('keeps the mature visual unchanged for the full 60-second harvest, then removes the tree and grants 3 Wood', () => {
+  it('keeps the mature visual unchanged for the full 60-second harvest, then removes the tree and grants 3 Logs (CAV-027 yield flip)', () => {
     const forest = makePlantedForest([
       new Vector3(10, 10, 0),
       new Vector3(11, 10, 0),
@@ -125,7 +125,7 @@ describe('Tree forest harvesting', () => {
     forest.Tick(1);
     goal.Run(1);
 
-    expect(dwarf.carriedItem).toBe(ItemIds.Wood);
+    expect(dwarf.carriedItem).toBe(ItemIds.Log);
     expect(dwarf.carriedCount).toBe(3);
     expect(forest.sections.some(section => section.id === sectionId)).toBe(false);
     expect(forest.sections).toHaveLength(2);
@@ -134,10 +134,10 @@ describe('Tree forest harvesting', () => {
 
     expect(goal.completed).toBe(true);
     expect(dwarf.carriedCount).toBe(0);
-    expect(InventoryService.Instance.Count(storage, ItemIds.Wood)).toBe(3);
+        expect(InventoryService.Instance.Count(storage, ItemIds.Log)).toBe(3);
     forest.Tick(Tree.HarvestSeconds);
     expect(dwarf.carriedCount).toBe(0);
-    expect(InventoryService.Instance.Count(storage, ItemIds.Wood)).toBe(3);
+    expect(InventoryService.Instance.Count(storage, ItemIds.Log)).toBe(3);
   });
 
   it('only enqueues seeds beside mature trees', () => {

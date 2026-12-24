@@ -85,7 +85,7 @@ function makeDwarf(): IDwarf {
 function stubSeams(dwarfs: IDwarf[] = []) {
   (InventoryService as any).Instance = {
     GetBuildingStock: jest.fn(() => [
-      { itemType: ItemIds.Wood, count: 20, status: SlotStatus.Partial },
+      { itemType: ItemIds.Planks, count: 20, status: SlotStatus.Partial },
       { itemType: null, count: 0, status: SlotStatus.Empty },
     ]),
   };

@@ -1,4 +1,4 @@
-import { Mesh, MeshBasicMaterial, PerspectiveCamera, Vector3 } from 'three';
+import { Group, Mesh, MeshBasicMaterial, MeshLambertMaterial, PerspectiveCamera, Vector3 } from 'three';
 import World from './World';
 import WorldRuntime from './WorldRuntime';
 import { EntityService, InteractionService, InventoryService, JobService, MapService, PlacementService, TextureService } from '_services/index';
@@ -284,11 +284,11 @@ describe('World (CAV-002)', () => {
       // Act — the string form (specs outside the bundle cannot import ItemIds)
       // and the numeric form must seed identically.
       const byName = hook.helpers.seedStorage(40, 30, 'Bamboo', 20);
-      const byId = hook.helpers.seedStorage(46, 30, 0 /* ItemIds.Wood */, 5);
+      const byId = hook.helpers.seedStorage(46, 30, 0 /* ItemIds.Planks */, 5);
 
       // Assert
       expect(InventoryService.Instance.Count(byName, 9 /* ItemIds.Bamboo */)).toBe(20);
-      expect(InventoryService.Instance.Count(byId, 0 /* ItemIds.Wood */)).toBe(5);
+      expect(InventoryService.Instance.Count(byId, 0 /* ItemIds.Planks */)).toBe(5);
     });
   });
 
@@ -407,7 +407,58 @@ describe('World (CAV-002)', () => {
     });
   });
 
-  describe('UC-10: hover detection is read-only toward positions and game logic', () => {
+    describe('UC-10: hover detection is read-only toward positions and game logic', () => {
+    // CAV-027: covers getMaterials' non-mesh-child and non-basic-material
+    // guards + the getMaterial accessor (World.tsx lines 193-208) — the
+    // traverse helpers the highlight loop runs through every frame.
+    it('getMaterials skips non-mesh children and non-basic materials; getMaterial returns the primary material', () => {
+      // Arrange — an entity whose object carries a plain Group child (a real
+      // Object3D without isMesh) and a mesh child with a non-basic material.
+      const { world } = makeWorld();
+      const entity = makeEntity(5, 5, 0xffff00);
+      const groupChild = new Group();
+      const lambertChild = new Mesh(undefined, new MeshLambertMaterial());
+      entity.object.add(groupChild);
+      entity.object.add(lambertChild);
+
+      // Act — the private scan through the real highlight path.
+      (EntityService.Instance as any).buildings = [entity as any];
+      world.userInput.selectedCell.set(5, 5, 0);
+      (world.userInput.mouse as any).isMouseOver = true;
+      world.updateHover();
+
+      // Assert — only the entity's own basic material was tinted; the
+      // non-mesh and non-basic children were skipped without throwing.
+      expect((entity.object.material as MeshBasicMaterial).color.getHex()).toBe(HIGHLIGHT_COLOR);
+      expect((lambertChild.material as any).color.getHex()).toBe(0xffffff);
+      // The accessor returns the primary material untouched.
+      expect(world.getMaterial(entity)).toBe(entity.object.material);
+    });
+
+    // CAV-027: a hoverable whose object carries NO basic material at all —
+    // the original-color fallback records null (World.tsx line 172) and the
+    // revert path leaves the material-less entity untouched.
+    it('highlights a material-less entity: the original color fallback records null', () => {
+      // Arrange — a hoverable whose object is a bare mesh with no material.
+      const { world } = makeWorld();
+      const entity = makeEntity(5, 5, 0xffff00);
+      entity.object.material = new MeshBasicMaterial();
+      Object.defineProperty(entity.object, 'material', { value: undefined });
+      EntityService.Instance.buildings = [entity as any];
+      world.userInput.selectedCell.set(5, 5, 0);
+      (world.userInput.mouse as any).isMouseOver = true;
+
+      // Act — the scan yields no basic materials: the fallback branch runs.
+      world.updateHover();
+
+      // Assert — the fallback recorded null; no materials were tinted; the
+      // hover is still tracked (the highlight contract is entity-level).
+      expect((world as any).hoveredEntityOriginalColor).toBeNull();
+      expect(world.hoveredEntity).toBe(entity);
+      // getMaterial reflects through even where the scan found nothing.
+      expect(world.getMaterial(entity)).toBeUndefined();
+    });
+
     it('runs from the tick loop after placement and before entity ticking', () => {
       // Arrange
       const { world, mapTick } = makeWorld();

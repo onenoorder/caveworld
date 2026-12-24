@@ -29,7 +29,7 @@ function placeBuildingSpy(): jest.Mock {
 // Boot-shaped board: Wood absent (blocks every bigger/biggest tier + 
 // MediumHouse), Bamboo/Stone ample (small tier passes).
 function bootBoard(): jest.Mock {
-  return stockDouble(item => (item === ItemIds.Wood ? 0 : 999));
+  return stockDouble(item => (item === ItemIds.Planks ? 0 : 999));
 }
 
 describe('BuildingMenu (CAV-017 BM)', () => {
@@ -138,7 +138,7 @@ describe('BuildingMenu (CAV-017 BM)', () => {
 
     // Assert — the popover IS the explanation; the Wood row is unmet.
     expect(screen.getByText('MediumHouse')).toBeInTheDocument();
-    const woodRow = screen.getAllByText('Wood')[0].closest('[data-met]');
+    const woodRow = screen.getAllByText('Planks')[0].closest('[data-met]');
     expect(woodRow).not.toBeNull();
     expect(woodRow).toHaveAttribute('data-met', 'false');
     const woodCount = woodRow!.querySelector('[data-have]');
@@ -193,7 +193,7 @@ describe('BuildingMenu (CAV-017 BM)', () => {
     expect(screen.getByAltText('TinyHouse').closest('[data-testid="menu-icon"]'))
       .toHaveAttribute('aria-label', 'TinyHouse. Requirements met.');
     expect(screen.getByAltText('MediumHouse').closest('[data-testid="menu-icon"]'))
-      .toHaveAttribute('aria-label', 'MediumHouse. Needs 12 Bamboo, 6 Stone, 6 Wood. Materials short.');
+      .toHaveAttribute('aria-label', 'MediumHouse. Needs 12 Bamboo, 6 Stone, 6 Planks. Materials short.');
   });
 
   it('T-BM-11: the popover is aria-hidden and gated icons carry no title (no double tooltip)', () => {

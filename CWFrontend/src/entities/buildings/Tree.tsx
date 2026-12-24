@@ -7,6 +7,8 @@ import { Plant, SeedCellSource } from '_buildings/index';
 import { IPlant } from '_buildings/index';
 
 const TREE_HARVEST_SECONDS = 60;
+// CAV-027 (architecture D2): LogsPerTree now names the Log yield (the value
+// semantics are unchanged — 3 items per mature section).
 const TREE_LOGS_PER_TREE = 3;
 
 class Tree extends Plant {
@@ -85,8 +87,11 @@ class Tree extends Plant {
     if (!dwarf)
       return false;
 
+        // CAV-027 (architecture D2): the yield flips Wood → Log. Trees stay the
+    // only log origin (harvest semantics reused from master as-is); planks
+    // enter the world only through the Woodworks production loop.
     const reward = InventoryService.Instance.Give(
-      dwarf, ItemIds.Wood, Tree.LogsPerTree);
+      dwarf, ItemIds.Log, Tree.LogsPerTree);
     if (reward.accepted !== Tree.LogsPerTree) {
       throw new Error(
         `Tree harvest could not grant all ${Tree.LogsPerTree} Logs`);

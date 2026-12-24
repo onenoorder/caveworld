@@ -16,24 +16,24 @@ describe('CarriedGoods pure rules (CAV-019 CGD)', () => {
     const goods = emptyGoods();
 
     // Act
-    const result = GiveCarried(goods, ItemIds.Wood, 3);
+    const result = GiveCarried(goods, ItemIds.Planks, 3);
 
     // Assert — the plain-data state contract (D1): a serializable pair.
     expect(result).toEqual({ accepted: 3, rejected: 0 });
-    expect(goods.carriedItem).toBe(ItemIds.Wood);
+    expect(goods.carriedItem).toBe(ItemIds.Planks);
     expect(goods.carriedCount).toBe(3);
   });
 
   it('CGD-02: kind-change rejection — a second kind while carrying moves nothing (AC-1, I3)', () => {
     // Arrange
-    const goods: CarriedGoods = { carriedItem: ItemIds.Wood, carriedCount: 3 };
+    const goods: CarriedGoods = { carriedItem: ItemIds.Planks, carriedCount: 3 };
 
     // Act
     const result = GiveCarried(goods, ItemIds.Stone, 2);
 
     // Assert — rejected whole; state deep-unchanged.
     expect(result).toEqual({ accepted: 0, rejected: 2 });
-    expect(goods.carriedItem).toBe(ItemIds.Wood);
+    expect(goods.carriedItem).toBe(ItemIds.Planks);
     expect(goods.carriedCount).toBe(3);
   });
 
@@ -41,15 +41,15 @@ describe('CarriedGoods pure rules (CAV-019 CGD)', () => {
     // Arrange — table-driven: the off-by-one boundaries of the 6-cap.
     const cases: Array<{ qty: number; accepted: number; rejected: number; count: number; item: ItemIds | null }> = [
       { qty: 0, accepted: 0, rejected: 0, count: 0, item: null },
-      { qty: 1, accepted: 1, rejected: 0, count: 1, item: ItemIds.Wood },
-      { qty: 6, accepted: 6, rejected: 0, count: 6, item: ItemIds.Wood }, // exact fill
-      { qty: 7, accepted: 6, rejected: 1, count: 6, item: ItemIds.Wood }, // overflow remainder
+      { qty: 1, accepted: 1, rejected: 0, count: 1, item: ItemIds.Planks },
+      { qty: 6, accepted: 6, rejected: 0, count: 6, item: ItemIds.Planks }, // exact fill
+      { qty: 7, accepted: 6, rejected: 1, count: 6, item: ItemIds.Planks }, // overflow remainder
     ];
 
     for (const c of cases) {
       // Act
       const goods = emptyGoods();
-      const result = GiveCarried(goods, ItemIds.Wood, c.qty);
+      const result = GiveCarried(goods, ItemIds.Planks, c.qty);
 
       // Assert
       expect(result).toEqual({ accepted: c.accepted, rejected: c.rejected });
@@ -61,23 +61,23 @@ describe('CarriedGoods pure rules (CAV-019 CGD)', () => {
 
   it('CGD-04: partial fill — top-up to the limit reports the remainder', () => {
     // Arrange
-    const goods: CarriedGoods = { carriedItem: ItemIds.Wood, carriedCount: 3 };
+    const goods: CarriedGoods = { carriedItem: ItemIds.Planks, carriedCount: 3 };
 
     // Act
-    const result = GiveCarried(goods, ItemIds.Wood, 5);
+    const result = GiveCarried(goods, ItemIds.Planks, 5);
 
     // Assert
     expect(result).toEqual({ accepted: 3, rejected: 2 });
     expect(goods.carriedCount).toBe(6);
-    expect(goods.carriedItem).toBe(ItemIds.Wood);
+    expect(goods.carriedItem).toBe(ItemIds.Planks);
   });
 
   it('CGD-05: kind clears when the count reaches zero (AC-4, I1)', () => {
     // Arrange
-    const goods: CarriedGoods = { carriedItem: ItemIds.Wood, carriedCount: 4 };
+    const goods: CarriedGoods = { carriedItem: ItemIds.Planks, carriedCount: 4 };
 
     // Act
-    const result = TakeCarried(goods, ItemIds.Wood, 4);
+    const result = TakeCarried(goods, ItemIds.Planks, 4);
 
     // Assert — I1: count 0 ⇔ kind null.
     expect(result).toEqual({ removed: 4, missing: 0 });
@@ -87,10 +87,10 @@ describe('CarriedGoods pure rules (CAV-019 CGD)', () => {
 
   it('CGD-06: take-clamp — requesting more than carried reports the shortage (AC-1/AC-3 analogue)', () => {
     // Arrange
-    const goods: CarriedGoods = { carriedItem: ItemIds.Wood, carriedCount: 3 };
+    const goods: CarriedGoods = { carriedItem: ItemIds.Planks, carriedCount: 3 };
 
     // Act
-    const result = TakeCarried(goods, ItemIds.Wood, 7);
+    const result = TakeCarried(goods, ItemIds.Planks, 7);
 
     // Assert — clamped to carried; count never negative; kind cleared.
     expect(result).toEqual({ removed: 3, missing: 4 });
@@ -100,14 +100,14 @@ describe('CarriedGoods pure rules (CAV-019 CGD)', () => {
 
   it('CGD-07: take of a kind not carried — nothing moves (R3)', () => {
     // Arrange
-    const goods: CarriedGoods = { carriedItem: ItemIds.Wood, carriedCount: 3 };
+    const goods: CarriedGoods = { carriedItem: ItemIds.Planks, carriedCount: 3 };
 
     // Act
     const result = TakeCarried(goods, ItemIds.Stone, 2);
 
     // Assert — missing 2; state deep-unchanged.
     expect(result).toEqual({ removed: 0, missing: 2 });
-    expect(goods.carriedItem).toBe(ItemIds.Wood);
+    expect(goods.carriedItem).toBe(ItemIds.Planks);
     expect(goods.carriedCount).toBe(3);
   });
 
@@ -117,10 +117,10 @@ describe('CarriedGoods pure rules (CAV-019 CGD)', () => {
     const carrying: CarriedGoods = { carriedItem: ItemIds.Stone, carriedCount: 2 };
 
     // Act + Assert — zero and negative quantities are no-ops on every rule.
-    expect(GiveCarried(goods, ItemIds.Wood, 0)).toEqual({ accepted: 0, rejected: 0 });
-    expect(GiveCarried(goods, ItemIds.Wood, -3)).toEqual({ accepted: 0, rejected: 0 });
-    expect(TakeCarried(goods, ItemIds.Wood, 0)).toEqual({ removed: 0, missing: 0 });
-    expect(TakeCarried(goods, ItemIds.Wood, -2)).toEqual({ removed: 0, missing: -2 });
+    expect(GiveCarried(goods, ItemIds.Planks, 0)).toEqual({ accepted: 0, rejected: 0 });
+    expect(GiveCarried(goods, ItemIds.Planks, -3)).toEqual({ accepted: 0, rejected: 0 });
+    expect(TakeCarried(goods, ItemIds.Planks, 0)).toEqual({ removed: 0, missing: 0 });
+    expect(TakeCarried(goods, ItemIds.Planks, -2)).toEqual({ removed: 0, missing: -2 });
     expect(goods).toEqual({ carriedItem: null, carriedCount: 0 });
 
     expect(GiveCarried(carrying, ItemIds.Stone, 0)).toEqual({ accepted: 0, rejected: 0 });
@@ -132,11 +132,11 @@ describe('CarriedGoods pure rules (CAV-019 CGD)', () => {
     // Arrange — every goods shape the rules can meet × every qty boundary.
     const states: CarriedGoods[] = [
       { carriedItem: null, carriedCount: 0 },
-      { carriedItem: ItemIds.Wood, carriedCount: 3 },
-      { carriedItem: ItemIds.Wood, carriedCount: DWARF_CARRY_LIMIT },
+      { carriedItem: ItemIds.Planks, carriedCount: 3 },
+      { carriedItem: ItemIds.Planks, carriedCount: DWARF_CARRY_LIMIT },
     ];
     const quantities = [0, 1, 2, 3, 5, 6, 7, 10];
-    const kinds = [ItemIds.Wood, ItemIds.Stone];
+    const kinds = [ItemIds.Planks, ItemIds.Stone];
 
     for (const goods of states) {
       for (const kind of kinds) {
@@ -164,10 +164,10 @@ describe('CarriedGoods pure rules (CAV-019 CGD)', () => {
 
   it('CGD-10: kind change is allowed only at count 0 (I3 positive path)', () => {
     // Arrange
-    const goods: CarriedGoods = { carriedItem: ItemIds.Wood, carriedCount: 2 };
+    const goods: CarriedGoods = { carriedItem: ItemIds.Planks, carriedCount: 2 };
 
     // Act — exhaust Wood to 0, then switch to Stone.
-    TakeCarried(goods, ItemIds.Wood, 2);
+    TakeCarried(goods, ItemIds.Planks, 2);
     expect(goods).toEqual({ carriedItem: null, carriedCount: 0 });
     const result = GiveCarried(goods, ItemIds.Stone, 2);
 

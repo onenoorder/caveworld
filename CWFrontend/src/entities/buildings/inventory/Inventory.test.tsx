@@ -33,12 +33,12 @@ describe('Inventory slot model (CAV-022 INV)', () => {
     const inventory = new Inventory(1);
 
     // Act
-    const result = inventory.Add(ItemIds.Wood, 65);
+    const result = inventory.Add(ItemIds.Planks, 65);
 
     // Assert
     expect(result).toEqual({ accepted: 64, rejected: 1 });
     const slots = inventory.GetSlots();
-    expect(slots[0].itemType).toBe(ItemIds.Wood);
+    expect(slots[0].itemType).toBe(ItemIds.Planks);
     expect(slots[0].count).toBe(64);
   });
 
@@ -47,13 +47,13 @@ describe('Inventory slot model (CAV-022 INV)', () => {
     const inventory = new Inventory(2);
 
     // Act
-    inventory.Add(ItemIds.Wood, 10);
+    inventory.Add(ItemIds.Planks, 10);
     const result = inventory.Add(ItemIds.Stone, 5);
 
     // Assert
     expect(result).toEqual({ accepted: 5, rejected: 0 });
     const slots = inventory.GetSlots();
-    expect(slots[0].itemType).toBe(ItemIds.Wood);
+    expect(slots[0].itemType).toBe(ItemIds.Planks);
     expect(slots[0].count).toBe(10);
     expect(slots[1].itemType).toBe(ItemIds.Stone);
     expect(slots[1].count).toBe(5);
@@ -62,14 +62,14 @@ describe('Inventory slot model (CAV-022 INV)', () => {
   it('INV-05: a different item type with no empty slot is rejected with a reported remainder', () => {
     // Arrange — one slot, fully held by Wood.
     const inventory = new Inventory(1);
-    inventory.Add(ItemIds.Wood, 64);
+    inventory.Add(ItemIds.Planks, 64);
 
     // Act
     const result = inventory.Add(ItemIds.Stone, 5);
 
     // Assert
     expect(result).toEqual({ accepted: 0, rejected: 5 });
-    expect(inventory.GetSlots()[0].itemType).toBe(ItemIds.Wood);
+    expect(inventory.GetSlots()[0].itemType).toBe(ItemIds.Planks);
     expect(inventory.GetSlots()[0].count).toBe(64);
   });
 
@@ -78,17 +78,17 @@ describe('Inventory slot model (CAV-022 INV)', () => {
     // Stone 9, slot2 empty. A same-type add always fills the existing partial
     // before touching an empty slot (D6).
     const inventory = new Inventory(3);
-    inventory.Add(ItemIds.Wood, 5);      // slot 0: Wood 5
+    inventory.Add(ItemIds.Planks, 5);      // slot 0: Wood 5
     inventory.Add(ItemIds.Stone, 9);     // slot 1: Stone 9
                                        // slot 2: empty
 
     // Act — 30 Wood fits entirely in the partial (room 59).
-    const result = inventory.Add(ItemIds.Wood, 30);
+    const result = inventory.Add(ItemIds.Planks, 30);
 
     // Assert
     expect(result).toEqual({ accepted: 30, rejected: 0 });
     const slots = inventory.GetSlots();
-    expect(slots[0].itemType).toBe(ItemIds.Wood);
+    expect(slots[0].itemType).toBe(ItemIds.Planks);
     expect(slots[0].count).toBe(35);  // 5 + 30 — partial filled first
     expect(slots[1].count).toBe(9);   // different type untouched
     expect(slots[2].itemType).toBeNull(); // empty slot not used while partial had room
@@ -97,16 +97,16 @@ describe('Inventory slot model (CAV-022 INV)', () => {
   it('INV-06b: after partials are full, allocation continues into empty slots in index order', () => {
     // Arrange — slot 0: Wood 60 (room for 4).
     const inventory = new Inventory(3);
-    inventory.Add(ItemIds.Wood, 60);
+    inventory.Add(ItemIds.Planks, 60);
 
     // Act — 70 Wood: 4 fill slot 0, 64 fill slot 1, 2 go to slot 2.
-    const result = inventory.Add(ItemIds.Wood, 70);
+    const result = inventory.Add(ItemIds.Planks, 70);
 
     // Assert
     expect(result).toEqual({ accepted: 70, rejected: 0 });
     const slots = inventory.GetSlots();
     expect(slots[0].count).toBe(64);
-    expect(slots[1].itemType).toBe(ItemIds.Wood);
+    expect(slots[1].itemType).toBe(ItemIds.Planks);
     expect(slots[1].count).toBe(64);
     expect(slots[2].count).toBe(2);
   });
@@ -114,7 +114,7 @@ describe('Inventory slot model (CAV-022 INV)', () => {
   it('INV-07: accepted + rejected === qty — nothing is silently dropped on every add', () => {
     // Arrange
     const cases: { slots: number, items: ItemIds, qty: number }[] = [
-      { slots: 1, items: ItemIds.Wood, qty: 65 },
+      { slots: 1, items: ItemIds.Planks, qty: 65 },
       { slots: 1, items: ItemIds.Stone, qty: 200 },
       { slots: 2, items: ItemIds.Food, qty: 129 },
       { slots: 0, items: ItemIds.Tool, qty: 10 },
@@ -136,10 +136,10 @@ describe('Inventory slot model (CAV-022 INV)', () => {
     const inventory = new Inventory(2);
 
     // Act
-    expect(inventory.Add(ItemIds.Wood, 0)).toEqual({ accepted: 0, rejected: 0 });
-    expect(inventory.Add(ItemIds.Wood, -3)).toEqual({ accepted: 0, rejected: 0 });
-    expect(inventory.Remove(ItemIds.Wood, 0)).toEqual({ removed: 0, missing: 0 });
-    expect(inventory.Remove(ItemIds.Wood, -2)).toEqual({ removed: 0, missing: 0 });
+    expect(inventory.Add(ItemIds.Planks, 0)).toEqual({ accepted: 0, rejected: 0 });
+    expect(inventory.Add(ItemIds.Planks, -3)).toEqual({ accepted: 0, rejected: 0 });
+    expect(inventory.Remove(ItemIds.Planks, 0)).toEqual({ removed: 0, missing: 0 });
+    expect(inventory.Remove(ItemIds.Planks, -2)).toEqual({ removed: 0, missing: 0 });
 
     // Assert — state untouched.
     expect(inventory.GetSlots()).toEqual([
@@ -151,24 +151,24 @@ describe('Inventory slot model (CAV-022 INV)', () => {
   it('INV-09: removal decrements counts — removing 5 from a 64-stack leaves 59', () => {
     // Arrange
     const inventory = new Inventory(1);
-    inventory.Add(ItemIds.Wood, 64);
+    inventory.Add(ItemIds.Planks, 64);
 
     // Act
-    const result = inventory.Remove(ItemIds.Wood, 5);
+    const result = inventory.Remove(ItemIds.Planks, 5);
 
     // Assert — the stack is decremented, never implicitly removed.
     expect(result).toEqual({ removed: 5, missing: 0 });
-    expect(inventory.GetSlots()[0].itemType).toBe(ItemIds.Wood);
+    expect(inventory.GetSlots()[0].itemType).toBe(ItemIds.Planks);
     expect(inventory.GetSlots()[0].count).toBe(59);
   });
 
   it('INV-10: removing more than available reports the shortage; counts never go negative', () => {
     // Arrange
     const inventory = new Inventory(1);
-    inventory.Add(ItemIds.Wood, 10);
+    inventory.Add(ItemIds.Planks, 10);
 
     // Act
-    const result = inventory.Remove(ItemIds.Wood, 15);
+    const result = inventory.Remove(ItemIds.Planks, 15);
 
     // Assert
     expect(result).toEqual({ removed: 10, missing: 5 });
@@ -181,25 +181,25 @@ describe('Inventory slot model (CAV-022 INV)', () => {
     // (A same-type add fills the existing partial first, so a spread requires
     // filling one slot to 64 first.)
     const inventory = new Inventory(2);
-    inventory.Add(ItemIds.Wood, 64); // slot 0: Wood 64 (full)
-    inventory.Add(ItemIds.Wood, 30); // slot 1: Wood 30 (partial)
+    inventory.Add(ItemIds.Planks, 64); // slot 0: Wood 64 (full)
+    inventory.Add(ItemIds.Planks, 30); // slot 1: Wood 30 (partial)
 
     // Act — remove 80: slot 0 gives 64 and empties, slot 1 gives 16.
-    const result = inventory.Remove(ItemIds.Wood, 80);
+    const result = inventory.Remove(ItemIds.Planks, 80);
 
     // Assert
     expect(result).toEqual({ removed: 80, missing: 0 });
     const slots = inventory.GetSlots();
     expect(slots[0].itemType).toBeNull();
     expect(slots[0].count).toBe(0);
-    expect(slots[1].itemType).toBe(ItemIds.Wood);
+    expect(slots[1].itemType).toBe(ItemIds.Planks);
     expect(slots[1].count).toBe(14);
   });
 
   it('INV-12: removal of a missing item type reports everything as missing, slots untouched', () => {
     // Arrange
     const inventory = new Inventory(1);
-    inventory.Add(ItemIds.Wood, 5);
+    inventory.Add(ItemIds.Planks, 5);
 
     // Act
     const result = inventory.Remove(ItemIds.Stone, 3);
@@ -213,12 +213,12 @@ describe('Inventory slot model (CAV-022 INV)', () => {
     // Arrange — reachable state: Add(Wood,60) then Add(Wood,4) merges into
     // slot 0 (partials first) → slot0 Wood 64, slot1 Stone 7, slot2 empty.
     const inventory = new Inventory(3);
-    inventory.Add(ItemIds.Wood, 60);   // slot 0: Wood partial
+    inventory.Add(ItemIds.Planks, 60);   // slot 0: Wood partial
     inventory.Add(ItemIds.Stone, 7);   // slot 1: Stone partial
-    inventory.Add(ItemIds.Wood, 4);    // slot 0: Wood 64 (fills the partial)
+    inventory.Add(ItemIds.Planks, 4);    // slot 0: Wood 64 (fills the partial)
 
     // Act + Assert — Wood: slot 0 full (0) + empty slot 2 (64) = 64.
-    expect(inventory.CanAccept(ItemIds.Wood, 999)).toBe(64);
+    expect(inventory.CanAccept(ItemIds.Planks, 999)).toBe(64);
     // Stone: 57 (slot 1) + 64 (slot 2) = 121.
     expect(inventory.CanAccept(ItemIds.Stone, 999)).toBe(121);
     // Tool: no matching partial, but the empty slot accepts → 64.
@@ -230,8 +230,8 @@ describe('Inventory slot model (CAV-022 INV)', () => {
     const inventory = new Inventory(0);
 
     // Act
-    const add = inventory.Add(ItemIds.Wood, 10);
-    const remove = inventory.Remove(ItemIds.Wood, 10);
+    const add = inventory.Add(ItemIds.Planks, 10);
+    const remove = inventory.Remove(ItemIds.Planks, 10);
 
     // Assert
     expect(add).toEqual({ accepted: 0, rejected: 10 });
@@ -243,7 +243,7 @@ describe('Inventory slot model (CAV-022 INV)', () => {
   it('INV-15: GetSlots returns a snapshot — mutating it cannot affect internal state', () => {
     // Arrange
     const inventory = new Inventory(1);
-    inventory.Add(ItemIds.Wood, 5);
+    inventory.Add(ItemIds.Planks, 5);
 
     // Act
     const snapshot = inventory.GetSlots();
@@ -253,14 +253,14 @@ describe('Inventory slot model (CAV-022 INV)', () => {
 
     // Assert
     expect(inventory.GetSlots()[0].count).toBe(5);
-    expect(inventory.GetSlots()[0].itemType).toBe(ItemIds.Wood);
+    expect(inventory.GetSlots()[0].itemType).toBe(ItemIds.Planks);
     expect(inventory.GetSlots()).toHaveLength(1);
   });
 
   it('INV-16: slot data is plain serializable data — JSON round-trip preserves it (R9)', () => {
     // Arrange
     const inventory = new Inventory(2);
-    inventory.Add(ItemIds.Wood, 5);
+    inventory.Add(ItemIds.Planks, 5);
     inventory.Add(ItemIds.Stone, 30);
 
     // Act
@@ -268,7 +268,7 @@ describe('Inventory slot model (CAV-022 INV)', () => {
 
     // Assert — plain ids/counts, no Three.js references (phase-2 persistence).
         expect(round).toEqual([
-      { itemType: ItemIds.Wood, count: 5 },
+      { itemType: ItemIds.Planks, count: 5 },
       { itemType: ItemIds.Stone, count: 30 },
     ]);
     expect(() => JSON.stringify(inventory.GetSlots())).not.toThrow();
@@ -331,7 +331,7 @@ describe('Inventory stacking contracts (CAV-020 STK)', () => {
     // Arrange — reachable [Wood 64, Stone 30, empty]: Wood fills s0 (64),
     // Stone opens s1 as a partial, s2 stays empty.
     const inventory = new Inventory(3);
-    inventory.Add(ItemIds.Wood, 64);   // s0: Wood 64 (full, foreign for Stone)
+    inventory.Add(ItemIds.Planks, 64);   // s0: Wood 64 (full, foreign for Stone)
     inventory.Add(ItemIds.Stone, 30);  // s1: Stone 30 (partial)
                                      // s2: empty
 
@@ -343,7 +343,7 @@ describe('Inventory stacking contracts (CAV-020 STK)', () => {
     // 40; instead the partial absorbed the bulk: ordering pinned.
     expect(result).toEqual({ accepted: 40, rejected: 0 });
     const slots = inventory.GetSlots();
-    expect(slots[0]).toEqual({ itemType: ItemIds.Wood, count: 64 });
+    expect(slots[0]).toEqual({ itemType: ItemIds.Planks, count: 64 });
     expect(slots[1]).toEqual({ itemType: ItemIds.Stone, count: 64 });
     expect(slots[2]).toEqual({ itemType: ItemIds.Stone, count: 6 });
   });
@@ -378,7 +378,7 @@ describe('Inventory stacking contracts (CAV-020 STK)', () => {
     // Arrange — [full Stone 64, partial Wood 10]: no Stone capacity anywhere.
     const inventory = new Inventory(2);
     inventory.Add(ItemIds.Stone, 64);
-    inventory.Add(ItemIds.Wood, 10);
+    inventory.Add(ItemIds.Planks, 10);
 
     // Act
     const result = inventory.Add(ItemIds.Stone, 5);
@@ -388,7 +388,7 @@ describe('Inventory stacking contracts (CAV-020 STK)', () => {
     expect(result).toEqual({ accepted: 0, rejected: 5 });
     expect(inventory.GetSlots()).toEqual([
       { itemType: ItemIds.Stone, count: 64 },
-      { itemType: ItemIds.Wood, count: 10 },
+      { itemType: ItemIds.Planks, count: 10 },
     ]);
   });
 
@@ -396,7 +396,7 @@ describe('Inventory stacking contracts (CAV-020 STK)', () => {
     // Arrange — [full Stone 64, partial Wood 10, empty].
     const inventory = new Inventory(3);
     inventory.Add(ItemIds.Stone, 64);
-    inventory.Add(ItemIds.Wood, 10);
+    inventory.Add(ItemIds.Planks, 10);
 
     // Act
     const result = inventory.Add(ItemIds.Stone, 5);
@@ -405,7 +405,7 @@ describe('Inventory stacking contracts (CAV-020 STK)', () => {
     expect(result).toEqual({ accepted: 5, rejected: 0 });
     const slots = inventory.GetSlots();
     expect(slots[0]).toEqual({ itemType: ItemIds.Stone, count: 64 });
-    expect(slots[1]).toEqual({ itemType: ItemIds.Wood, count: 10 });
+    expect(slots[1]).toEqual({ itemType: ItemIds.Planks, count: 10 });
     expect(slots[2]).toEqual({ itemType: ItemIds.Stone, count: 5 });
   });
 

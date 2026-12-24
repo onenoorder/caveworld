@@ -21,7 +21,7 @@ describe('StartingGoods (CAV-024 SG)', () => {
       expect(entries).toEqual([
         { itemType: ItemIds.Bamboo, count: 128 },
         { itemType: ItemIds.Stone, count: 22 },
-        { itemType: ItemIds.Wood, count: 6 },
+        { itemType: ItemIds.Planks, count: 6 },
       ]);
     });
 
@@ -70,7 +70,7 @@ describe('StartingGoods (CAV-024 SG)', () => {
       expect(roundTripped).toEqual([
         { itemType: ItemIds.Bamboo, count: 128 },
         { itemType: ItemIds.Stone, count: 22 },
-        { itemType: ItemIds.Wood, count: 6 },
+        { itemType: ItemIds.Planks, count: 6 },
       ]);
       expect(roundTripped[0].itemType).toEqual(entries[0].itemType);
     });
@@ -93,8 +93,8 @@ describe('StartingGoods (CAV-024 SG)', () => {
     it('SG-05: rule 1 — duplicate itemType is rejected with a message naming the rule (D4, AC-4)', () => {
       // Arrange
       const entries = [
-        { itemType: ItemIds.Wood, count: 10 },
-        { itemType: ItemIds.Wood, count: 10 },
+        { itemType: ItemIds.Planks, count: 10 },
+        { itemType: ItemIds.Planks, count: 10 },
       ];
 
       // Act
@@ -107,8 +107,8 @@ describe('StartingGoods (CAV-024 SG)', () => {
 
     it('SG-06: rule 2 lower bound — count < 1 is rejected; negative counts too (D4, AC-4)', () => {
       // Arrange
-      const zeroCount = [{ itemType: ItemIds.Wood, count: 0 }];
-      const negativeCount = [{ itemType: ItemIds.Wood, count: -5 }];
+      const zeroCount = [{ itemType: ItemIds.Planks, count: 0 }];
+      const negativeCount = [{ itemType: ItemIds.Planks, count: -5 }];
 
       // Act
       const zeroError = ValidateStartingGoods(zeroCount, 10);
@@ -122,7 +122,7 @@ describe('StartingGoods (CAV-024 SG)', () => {
 
     it('SG-07: quantities over 64 are accepted when there are enough slots for multiple stacks (D4)', () => {
       // Arrange
-      const entries = [{ itemType: ItemIds.Wood, count: 65 }];
+      const entries = [{ itemType: ItemIds.Planks, count: 65 }];
 
       // Act + Assert
       expect(ValidateStartingGoods(entries, 2)).toBeNull();
@@ -133,7 +133,7 @@ describe('StartingGoods (CAV-024 SG)', () => {
       // Arrange — two single-stack entries and one two-stack entry vs
       // two available slots.
       const entries = [
-        { itemType: ItemIds.Wood, count: 10 },
+        { itemType: ItemIds.Planks, count: 10 },
         { itemType: ItemIds.Stone, count: 10 },
         { itemType: ItemIds.Steel, count: 65 },
       ];
@@ -148,9 +148,9 @@ describe('StartingGoods (CAV-024 SG)', () => {
 
     it('SG-09: boundary acceptance — a full stack and exact-fit stack capacity are valid (D4)', () => {
       // Arrange — one full stack; and two distinct entries filling 2 slots.
-      const fullStack = [{ itemType: ItemIds.Wood, count: 64 }];
+      const fullStack = [{ itemType: ItemIds.Planks, count: 64 }];
       const exactFit = [
-        { itemType: ItemIds.Wood, count: 64 },
+        { itemType: ItemIds.Planks, count: 64 },
         { itemType: ItemIds.Stone, count: 64 },
       ];
 
