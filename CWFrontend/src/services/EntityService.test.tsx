@@ -774,17 +774,19 @@ describe('EntityService (CAV-002)', () => {
       expect(JobService.Instance.jobs.filter(j => j instanceof GoodsPrepJob)).toHaveLength(0);
     });
 
-    it('ENT-03: a mine registers its construction but no prep job (unconfigured name)', () => {
+    it('ENT-03: a mine registers its construction and its six-Wood prep job (CAV-029)', () => {
       // Arrange — boot building, then a mine.
       service.TryAddBuilding(new MainHouse(new Vector3(10, 10, 0)));
 
       // Act
       service.TryAddBuilding(new CoalMine(new Vector3(20, 20, 0)));
 
-      // Assert — construction exists (isMine jobs skip scaffold phases), no
-      // hauling job (zero requirements → fail-safe).
+      // Assert — construction exists (isMine jobs skip scaffold phases) and
+      // the prep job now registers too: six Wood = one carry-leg.
       expect(service.constructions).toHaveLength(1);
-      expect(JobService.Instance.jobs.filter(j => j instanceof GoodsPrepJob)).toHaveLength(0);
+      const prepJobs = JobService.Instance.jobs.filter(j => j instanceof GoodsPrepJob) as GoodsPrepJob[];
+      expect(prepJobs).toHaveLength(1);
+      expect(prepJobs[0].tasks.Size()).toBe(1);
     });
 
     it('ENT-04: a planted seed registers no prep job and no job at all', () => {

@@ -10,18 +10,26 @@ import { Inventory } from './Inventory';
 
 describe('ConstructionGoodsConfig (CAV-023 CFG)', () => {
   describe('GetBuildingGoodsRequirements', () => {
-    it('CFG-01: unconfigured names resolve to zero requirements (fail-safe)', () => {
-      // Arrange + Act — MainHouse and the mine names are deliberately absent.
+    it('CFG-01: every mine needs six logs; other unconfigured names stay fail-safe', () => {
+      // Arrange + Act — MainHouse and the plants are deliberately absent;
+      // the 5 mines resolve through MINE_GOODS (CAV-029).
       const mainHouse = GetBuildingGoodsRequirements('MainHouse', 4, 3);
-      const mine = GetBuildingGoodsRequirements('CoalMine', 1, 1);
       const plant = GetBuildingGoodsRequirements('Bamboo', 1, 2);
       const nonsense = GetBuildingGoodsRequirements('NotABuilding', 2, 2);
 
-      // Assert — no prep job, no gate: behavior identical to pre-story code.
+      // Assert — no prep job, no gate for the unconfigured names (pre-story
+      // fail-safe); the mines short-circuit to six Wood each (CAV-029). The
+      // keys are the instance names — the BuildingIds casing stays [] (the
+      // casing trap pinned so a copy-paste key can never silently gate).
       expect(mainHouse).toEqual([]);
-      expect(mine).toEqual([]);
       expect(plant).toEqual([]);
       expect(nonsense).toEqual([]);
+      expect(GetBuildingGoodsRequirements('Coalmine', 1, 1)).toEqual([{ itemType: ItemIds.Wood, count: 6 }]);
+      expect(GetBuildingGoodsRequirements('Crystalmine', 1, 1)).toEqual([{ itemType: ItemIds.Wood, count: 6 }]);
+      expect(GetBuildingGoodsRequirements('Goldmine', 1, 1)).toEqual([{ itemType: ItemIds.Wood, count: 6 }]);
+      expect(GetBuildingGoodsRequirements('Ironmine', 1, 1)).toEqual([{ itemType: ItemIds.Wood, count: 6 }]);
+      expect(GetBuildingGoodsRequirements('Mithrilmine', 1, 1)).toEqual([{ itemType: ItemIds.Wood, count: 6 }]);
+      expect(GetBuildingGoodsRequirements('CoalMine', 1, 1)).toEqual([]);
     });
 
     it('CFG-02: a small house needs scaffolding Bamboo (w×h) plus its tier goods', () => {

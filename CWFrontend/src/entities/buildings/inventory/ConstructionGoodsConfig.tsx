@@ -16,6 +16,8 @@ import { IInventory, STACK_SIZE_LIMIT } from './IInventory';
 //   - tier materials: small = Bamboo + Stone, bigger = + Planks, biggest
 //     = + Steel. (CAV-027 D1: the former Wood line is now Planks — same
 //     numeric id 0; construction consumes the processed good.)
+//   - mines (CAV-029): six logs (Wood) per mine — MINE_GOODS, no scaffolding
+//     Bamboo line (mines build without scaffolding).
 
 export interface GoodsRequirement {
   itemType: ItemIds;
@@ -25,14 +27,30 @@ export interface GoodsRequirement {
 export type SizeTier = 'small' | 'bigger' | 'biggest';
 
 // The 18 player-placeable construction names that require goods. MainHouse
-// (born built, boot-spawned) and the 5 mine names are deliberately absent —
+// (born built, boot-spawned) and the plants are deliberately absent —
 // unconfigured names resolve to zero requirements (the GetSlotCount
-// fail-safe), so those types behave exactly as before this story.
+// fail-safe), so those types behave exactly as before this story. The 5
+// mine names resolve through MINE_GOODS below (CAV-029).
 export type ConstructionGoodsName =
   'TinyHouse' | 'SmallHouse' | 'MediumHouse' | 'BigHouse' | 'HugeHouse'
   | 'SmallStorageHouse' | 'MediumStorageHouse' | 'BigStorageHouse'
   | 'Woodworks' | 'Stoneworks' | 'Steelworks' | 'Waterworks' | 'ToolFactory'
   | 'CogwheelFactory' | 'FoodFactory' | 'CharcoalBurner' | 'Laboratory' | 'CrystalLoadingstation';
+
+// CAV-029: every mine costs six logs. The keys are the concrete mine instance
+// names (Mine subclasses — lowercase second word: 'Coalmine', NOT the
+// BuildingIds 'CoalMine' casing); a future mine is added here as a data edit.
+const MINE_GOODS_NAMES: Record<string, true> = {
+  Coalmine: true,
+  Crystalmine: true,
+  Goldmine: true,
+  Ironmine: true,
+  Mithrilmine: true,
+};
+
+// The mine requirement itself (CAV-029): one line item, six Wood. Tunable —
+// changing the count is a data edit, no logic change.
+export const MINE_GOODS: GoodsRequirement = { itemType: ItemIds.Wood, count: 6 };
 
 // Tunable data edit (AC-4): which tier each placeable construction belongs to.
 export const BUILDING_SIZE_TIERS: Record<ConstructionGoodsName, SizeTier> = {
@@ -85,8 +103,15 @@ export const STAIR_TILE_GOODS: GoodsRequirement = { itemType: ItemIds.Bamboo, co
 // Requirements for one construction site: scaffolding Bamboo (width × height)
 // merged with the tier list (Bamboo counts summed into one line item, tier
 // order preserved after it). Unknown/unconfigured name → [] → no prep job, no
-// gate — behavior identical to the pre-story code (fail-safe, AC-4).
+// gate — behavior identical to the pre-story code (fail-safe, AC-4). The 5
+// mine names short-circuit to MINE_GOODS (CAV-029): six Wood, no scaffolding
+// Bamboo line (mines are 1×1 and build without scaffolding).
 export function GetBuildingGoodsRequirements(name: string, width: number, height: number): GoodsRequirement[] {
+  // CAV-029: mines short-circuit here — MINE_GOODS only, no scaffolding
+  // Bamboo line, no tier merge.
+  if (MINE_GOODS_NAMES[name]) {
+    return [{ itemType: MINE_GOODS.itemType, count: MINE_GOODS.count }];
+  }
   const tier = (BUILDING_SIZE_TIERS as Record<string, SizeTier | undefined>)[name];
   if (!tier) {
     return [];
