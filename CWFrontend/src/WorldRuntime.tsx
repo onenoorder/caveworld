@@ -46,6 +46,9 @@ class WorldRuntime {
     MapService.Instance.Free(this.mainHouse.position.clone().add(new Vector3(6)), 1, 3);
     MapService.Instance.Free(this.mainHouse.position.clone().add(new Vector3(9)), 2, 8);
 
+    MapService.Instance.Free(this.mainHouse.position.clone().add(new Vector3(8, 4)), 3, 10);
+    MapService.Instance.Free(this.mainHouse.position.clone().add(new Vector3(-5, -4)), 2, 13);
+
     // Register + render the main house so it is part of the entity registries
     // (buildings/houses) and the hover lookup, as on master.
     EntityService.Instance.TryAddBuilding(this.mainHouse);
