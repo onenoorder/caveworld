@@ -1,6 +1,6 @@
-import { Vector3 } from 'three';
+import { MeshBasicMaterial, Vector3 } from 'three';
 import { Factory } from './Factory';
-import { JobService, InventoryService } from '_services/index';
+import { JobService, InventoryService, TextureService } from '_services/index';
 import { ProductionJob } from '_jobs/ProductionJob';
 import { ItemIds } from '_utilities/Enums';
 import {
@@ -36,6 +36,8 @@ class Woodworks extends Factory {
   // The recipe resolved once at construction (name is immutable per building).
   recipe: ProductionRecipe;
   processingElapsed: number = 0;
+  processingFrame: number = 3;
+  processingFrameElapsed: number = 0;
   private productionJob: ProductionJob | null = null;
 
   constructor(position: Vector3) {
@@ -61,10 +63,18 @@ class Woodworks extends Factory {
     JobService.Instance.AddJob(this.productionJob);
   }
 
+  Build(delta: number): void {
+    super.Build(delta);
+    if (this.state === 4) {
+      this.SetProcessingFrame(3);
+    }
+  }
+
   Tick(delta: number): void {
     this.EnsureProductionJob();
 
     if (!this.productionJob || this.productionJob.dwarfs.length === 0) {
+      this.AdvanceProcessingFrame(delta, false);
       return;
     }
 
@@ -76,9 +86,11 @@ class Woodworks extends Factory {
     if (!this.IsWorkerInside(worker.position) ||
         service.Count(this, ItemIds.Log) < 1 ||
         service.CanAccept(this, ItemIds.Planks, PLANKS_PER_LOG) < PLANKS_PER_LOG) {
+      this.AdvanceProcessingFrame(delta, false);
       return;
     }
 
+    this.AdvanceProcessingFrame(delta, true);
     this.processingElapsed += delta;
     if (this.processingElapsed < SECONDS_PER_LOG) {
       return;
@@ -88,6 +100,38 @@ class Woodworks extends Factory {
     // Sub-tick overshoot carries into the next log.
     ProduceOneLog(this, service);
     this.processingElapsed -= SECONDS_PER_LOG;
+    this.processingFrameElapsed = 0;
+    this.SetProcessingFrame(3);
+  }
+
+  private AdvanceProcessingFrame(delta: number, isProcessing: boolean): void {
+    if (!isProcessing || this.state !== 4) {
+      this.processingFrameElapsed = 0;
+      this.SetProcessingFrame(3);
+      return;
+    }
+
+    this.processingFrameElapsed += delta;
+    const frameOffset = Math.floor(this.processingFrameElapsed / 0.2);
+    const frame = 4 + (frameOffset % 12);
+    if (frame !== this.processingFrame) {
+      this.SetProcessingFrame(frame);
+    }
+  }
+
+  private SetProcessingFrame(frame: number): void {
+    this.processingFrame = frame;
+    if (!this.object ||
+        !this.object.material ||
+        !this.object.geometry) {
+      return;
+    }
+    const textureService = (TextureService as unknown as { Instance?: TextureService }).Instance;
+    if (!textureService) {
+      return;
+    }
+    (this.object.material as MeshBasicMaterial).map =
+      textureService.GetBuildingTexture(this.name + frame.toString());
   }
 
   // The cell-containment test (the EntityService.GetBuildingAt convention):

@@ -47,6 +47,39 @@ describe('Woodworks production (CAV-027 WDK/PJ)', () => {
     InventoryService.Setup();
   });
 
+  it('WDK-14: processing cycles textures 4 through 15 every 0.2 s', () => {
+    const woodworks = makeWoodworks();
+    woodworks.Tick(0.016);
+    const job = JobService.Instance.jobs[0] as ProductionJob;
+    const worker = makeDwarf(0, 0);
+    job.AddDwarf(worker);
+    stockLog(woodworks);
+
+    expect(woodworks.processingFrame).toBe(3);
+    woodworks.Tick(0.2);
+    expect(woodworks.processingFrame).toBe(5);
+    woodworks.Tick(2.0);
+    expect(woodworks.processingFrame).toBe(15);
+    woodworks.Tick(0.2);
+    expect(woodworks.processingFrame).toBe(4);
+  });
+
+  it('WDK-15: processing returns to texture 3 when it finishes or pauses', () => {
+    const woodworks = makeWoodworks();
+    woodworks.Tick(0.016);
+    const job = JobService.Instance.jobs[0] as ProductionJob;
+    job.AddDwarf(makeDwarf(0, 0));
+    stockLog(woodworks);
+
+    woodworks.Tick(0.2);
+    expect(woodworks.processingFrame).toBe(5);
+
+    woodworks.Tick(SECONDS_PER_LOG);
+    expect(InventoryService.Instance.Count(woodworks, ItemIds.Planks)).toBe(4);
+    woodworks.Tick(0.016);
+    expect(woodworks.processingFrame).toBe(3);
+  });
+
   it('WDK-01: exports the story constants — 30 s per log, 4 planks per log (AC-2, AC-3)', () => {
     // Arrange + Act + Assert — the fixed numbers, pinned at the consumer.
     expect(SECONDS_PER_LOG).toBe(30);
