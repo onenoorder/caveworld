@@ -17,15 +17,13 @@ export interface StartingGoodsEntry {
   count: number;
 }
 
-// Enough materials for a Woodworks, two SmallHouses, two SmallStorageHouses,
-// and 60 stair tiles, with Bamboo rounded up to two full stacks.
-// Requirements total 123 Bamboo, 22 Stone, and 6 Planks; five Bamboo remain.
-// CAV-027 (D1 rename): the former Wood entry is now Planks (same id 0).
+// CAV-027: the game starts with 128 Bamboo, 32 Stone, 20 Logs, and 40 Planks.
 export const STARTING_GOODS: Record<StartingGoodsBuildingName, StartingGoodsEntry[]> = {
   MainHouse: [
     { itemType: ItemIds.Bamboo, count: 128 },
-    { itemType: ItemIds.Stone, count: 22 },
-    { itemType: ItemIds.Planks, count: 6 },
+    { itemType: ItemIds.Stone, count: 32 },
+    { itemType: ItemIds.Log, count: 20 },
+    { itemType: ItemIds.Planks, count: 40 },
   ],
 };
 

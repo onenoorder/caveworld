@@ -13,15 +13,16 @@ import { MainHouse } from '_houses/index';
 
 describe('StartingGoods (CAV-024 SG)', () => {
   describe('table shape', () => {
-    it('SG-01: MainHouse is stocked for the requested buildings and 60 stairs (D2/D5, AC-2/AC-3)', () => {
+    it('SG-01: MainHouse starts with 128 Bamboo, 32 Stone, 20 Logs, and 40 Planks (CAV-027)', () => {
       // Arrange + Act
       const entries = STARTING_GOODS.MainHouse;
 
       // Assert
       expect(entries).toEqual([
         { itemType: ItemIds.Bamboo, count: 128 },
-        { itemType: ItemIds.Stone, count: 22 },
-        { itemType: ItemIds.Planks, count: 6 },
+        { itemType: ItemIds.Stone, count: 32 },
+        { itemType: ItemIds.Log, count: 20 },
+        { itemType: ItemIds.Planks, count: 40 },
       ]);
     });
 
@@ -51,9 +52,11 @@ describe('StartingGoods (CAV-024 SG)', () => {
       const entries = GetStartingGoods('MainHouse');
 
       // Act + Assert — declared item order is preserved for deterministic
-      // allocation; Bamboo fills two physical slots.
+      // allocation.
       expect(entries[0].itemType).toBe(ItemIds.Bamboo);
       expect(entries[1].itemType).toBe(ItemIds.Stone);
+      expect(entries[2].itemType).toBe(ItemIds.Log);
+      expect(entries[3].itemType).toBe(ItemIds.Planks);
       expect(entries.map(entry => entry.itemType)).toEqual(
         STARTING_GOODS.MainHouse.map(entry => entry.itemType)
       );
@@ -69,8 +72,9 @@ describe('StartingGoods (CAV-024 SG)', () => {
       // Assert — mirrors CAV-022 INV-16: ids and counts only.
       expect(roundTripped).toEqual([
         { itemType: ItemIds.Bamboo, count: 128 },
-        { itemType: ItemIds.Stone, count: 22 },
-        { itemType: ItemIds.Planks, count: 6 },
+        { itemType: ItemIds.Stone, count: 32 },
+        { itemType: ItemIds.Log, count: 20 },
+        { itemType: ItemIds.Planks, count: 40 },
       ]);
       expect(roundTripped[0].itemType).toEqual(entries[0].itemType);
     });
@@ -84,10 +88,10 @@ describe('StartingGoods (CAV-024 SG)', () => {
       // Act
       const error = ValidateStartingGoods(entries, 10);
 
-      // Assert — the table fits the four physical stacks within 10 slots.
+      // Assert — the table fits the five physical stacks within 10 slots.
       expect(error).toBeNull();
-      expect(ValidateStartingGoods(entries, 4)).toBeNull();
-      expect(ValidateStartingGoods(entries, 3)).toMatch(/capacity/i);
+      expect(ValidateStartingGoods(entries, 5)).toBeNull();
+      expect(ValidateStartingGoods(entries, 4)).toMatch(/capacity/i);
     });
 
     it('SG-05: rule 1 — duplicate itemType is rejected with a message naming the rule (D4, AC-4)', () => {
