@@ -101,21 +101,21 @@ describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
       expect(job.AreGoodsStaged()).toBe(false);
     });
 
-    it('BCJ-05: a mine job carries six Wood and one staging slot (CAV-029)', () => {
+    it('BCJ-05: a mine job carries six Logs and one staging slot (CAV-029)', () => {
       // Arrange + Act
       const job = new BuildingConstructionJob(new CoalMine(new Vector3(4, 4, 0)));
 
       // Assert — the mine requirement (six logs, no scaffolding Bamboo line);
       // the gate is closed until the goods are staged.
-            expect(job.requirements).toEqual([{ itemType: ItemIds.Wood, count: 6 }]);
+      expect(job.requirements).toEqual([{ itemType: ItemIds.Log, count: 6 }]);
       expect(job.staging.slotCount).toBe(1);
       expect(job.AreGoodsStaged()).toBe(false);
     });
 
-    it('BCJ-05b: a mine job becomes staged once six Wood land', () => {
+    it('BCJ-05b: a mine job becomes staged once six Logs land', () => {
       // Arrange + Act
       const job = new BuildingConstructionJob(new CoalMine(new Vector3(4, 4, 0)));
-      job.staging.Add(ItemIds.Wood, 6);
+      job.staging.Add(ItemIds.Log, 6);
 
       // Assert — vacuously-true no more: the goods gate opens on delivery.
       expect(job.AreGoodsStaged()).toBe(true);
@@ -276,7 +276,7 @@ describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
       expect(job.staging.GetSlots().filter(s => s.itemType === ItemIds.Bamboo).reduce((t, s) => t + s.count, 0)).toBe(4);
     });
 
-    it('BCJ-12: the mine Work gate returns null until six Wood are staged', () => {
+    it('BCJ-12: the mine Work gate returns null until six Logs are staged', () => {
       // Arrange
       const job = new BuildingConstructionJob(new CoalMine(new Vector3(4, 4, 0)));
       const dwarf = makeDwarf();
@@ -287,14 +287,14 @@ describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
       expect(job.scaffoldGoodsConsumed).toBe(false);
 
       // Staged: the plain construct goals flow (no scaffold phase).
-      job.staging.Add(ItemIds.Wood, 6);
+      job.staging.Add(ItemIds.Log, 6);
       expect(job.Work(dwarf)).toBeInstanceOf(ConstructBuildingGoal);
     });
 
         it('BCJ-12b: the mine path drains fully once staged and consumes nothing (branch + super.Work)', () => {
       // Arrange
       const job = new BuildingConstructionJob(new CoalMine(new Vector3(4, 4, 0)));
-      job.staging.Add(ItemIds.Wood, 6);
+      job.staging.Add(ItemIds.Log, 6);
       const dwarf = makeDwarf();
 
       // Act — hand out both goals; the stack drains.
@@ -372,9 +372,9 @@ describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
     });
 
     it('BCJ-15: a staged mine job completes through the base semantics', () => {
-      // Arrange — the six Wood land first; the gate opens.
+      // Arrange — the six Logs land first; the gate opens.
       const job = new BuildingConstructionJob(new CoalMine(new Vector3(4, 4, 0)));
-      job.staging.Add(ItemIds.Wood, 6);
+      job.staging.Add(ItemIds.Log, 6);
       const dwarf = makeDwarf();
 
       // Assert — handing out both tasks drains the stack.
@@ -399,10 +399,10 @@ describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
       expect(job.IsFull()).toBe(true);
 
       // And a mine job: IsFull true while unstaged (invisible to Find), the
-      // base branch once the six Wood are staged.
+      // base branch once the six Logs are staged.
       const mine = new BuildingConstructionJob(new CoalMine(new Vector3(4, 4, 0)));
       expect(mine.IsFull()).toBe(true);
-      mine.staging.Add(ItemIds.Wood, 6);
+      mine.staging.Add(ItemIds.Log, 6);
       expect(mine.IsFull()).toBe(false);
       mine.AddDwarf(dwarf);
       expect(mine.IsFull()).toBe(true);

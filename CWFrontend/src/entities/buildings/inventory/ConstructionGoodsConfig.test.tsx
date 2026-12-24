@@ -18,17 +18,17 @@ describe('ConstructionGoodsConfig (CAV-023 CFG)', () => {
       const nonsense = GetBuildingGoodsRequirements('NotABuilding', 2, 2);
 
       // Assert — no prep job, no gate for the unconfigured names (pre-story
-      // fail-safe); the mines short-circuit to six Wood each (CAV-029). The
+      // fail-safe); the mines short-circuit to six Logs each (CAV-029). The
       // keys are the instance names — the BuildingIds casing stays [] (the
       // casing trap pinned so a copy-paste key can never silently gate).
       expect(mainHouse).toEqual([]);
       expect(plant).toEqual([]);
       expect(nonsense).toEqual([]);
-      expect(GetBuildingGoodsRequirements('Coalmine', 1, 1)).toEqual([{ itemType: ItemIds.Wood, count: 6 }]);
-      expect(GetBuildingGoodsRequirements('Crystalmine', 1, 1)).toEqual([{ itemType: ItemIds.Wood, count: 6 }]);
-      expect(GetBuildingGoodsRequirements('Goldmine', 1, 1)).toEqual([{ itemType: ItemIds.Wood, count: 6 }]);
-      expect(GetBuildingGoodsRequirements('Ironmine', 1, 1)).toEqual([{ itemType: ItemIds.Wood, count: 6 }]);
-      expect(GetBuildingGoodsRequirements('Mithrilmine', 1, 1)).toEqual([{ itemType: ItemIds.Wood, count: 6 }]);
+      expect(GetBuildingGoodsRequirements('Coalmine', 1, 1)).toEqual([{ itemType: ItemIds.Log, count: 6 }]);
+      expect(GetBuildingGoodsRequirements('Crystalmine', 1, 1)).toEqual([{ itemType: ItemIds.Log, count: 6 }]);
+      expect(GetBuildingGoodsRequirements('Goldmine', 1, 1)).toEqual([{ itemType: ItemIds.Log, count: 6 }]);
+      expect(GetBuildingGoodsRequirements('Ironmine', 1, 1)).toEqual([{ itemType: ItemIds.Log, count: 6 }]);
+      expect(GetBuildingGoodsRequirements('Mithrilmine', 1, 1)).toEqual([{ itemType: ItemIds.Log, count: 6 }]);
       expect(GetBuildingGoodsRequirements('CoalMine', 1, 1)).toEqual([]);
     });
 

@@ -579,7 +579,7 @@ describe('InventoryService.ApplyStartingGoods (CAV-024 SVC)', () => {
     (STARTING_GOODS as any).MainHouse = REAL_MAINHOUSE_GOODS;
   });
 
-  it('SVC-15: boot-sequence mirror — starting goods fill the required separate stacks and leave six slots empty (D1/D3, AC-1/AC-2/AC-3, R2)', () => {
+  it('SVC-15: boot-sequence mirror — starting goods fill five stacks and leave five slots empty (CAV-027)', () => {
     // Arrange — the exact WorldRuntime boot sequence for the MainHouse:
     // construct (born state 4) → register → apply.
     const service = setupService();
@@ -594,15 +594,17 @@ describe('InventoryService.ApplyStartingGoods (CAV-024 SVC)', () => {
     expect(stock).toHaveLength(10);
     expect(stock[0]).toEqual({ itemType: ItemIds.Bamboo, count: 64, status: SlotStatus.Full });
     expect(stock[1]).toEqual({ itemType: ItemIds.Bamboo, count: 64, status: SlotStatus.Full });
-    expect(stock[2]).toEqual({ itemType: ItemIds.Stone, count: 22, status: SlotStatus.Partial });
-    expect(stock[3]).toEqual({ itemType: ItemIds.Planks, count: 6, status: SlotStatus.Partial });
-    for (const slot of stock.slice(4)) {
+    expect(stock[2]).toEqual({ itemType: ItemIds.Stone, count: 32, status: SlotStatus.Partial });
+    expect(stock[3]).toEqual({ itemType: ItemIds.Log, count: 20, status: SlotStatus.Partial });
+    expect(stock[4]).toEqual({ itemType: ItemIds.Planks, count: 40, status: SlotStatus.Partial });
+    for (const slot of stock.slice(5)) {
       expect(slot).toEqual({ itemType: null, count: 0, status: SlotStatus.Empty });
     }
-    expect(stock.filter(slot => slot.count > 0)).toHaveLength(4);
+    expect(stock.filter(slot => slot.count > 0)).toHaveLength(5);
     expect(service.Count(mainHouse, ItemIds.Bamboo)).toBe(128);
-    expect(service.Count(mainHouse, ItemIds.Stone)).toBe(22);
-    expect(service.Count(mainHouse, ItemIds.Planks)).toBe(6);
+    expect(service.Count(mainHouse, ItemIds.Stone)).toBe(32);
+    expect(service.Count(mainHouse, ItemIds.Log)).toBe(20);
+    expect(service.Count(mainHouse, ItemIds.Planks)).toBe(40);
     expect(STARTING_GOODS.MainHouse).toEqual(REAL_MAINHOUSE_GOODS);
   });
 
@@ -705,13 +707,13 @@ describe('InventoryService.ApplyStartingGoods (CAV-024 SVC)', () => {
     const clear = service.Remove(mainHouse, ItemIds.Bamboo, 123);
     const transfer = service.Transfer(mainHouse, target, ItemIds.Stone, 7);
 
-    // Assert — Bamboo: 128 → 123 → 0; Stone: 22 → 15, target 7.
+    // Assert — Bamboo: 128 → 123 → 0; Stone: 32 → 25, target 7.
     expect(partial).toEqual({ removed: 5, missing: 0 });
     expect(clear).toEqual({ removed: 123, missing: 0 });
     expect(service.GetBuildingStock(mainHouse)[0]).toEqual({ itemType: null, count: 0, status: SlotStatus.Empty });
     expect(service.Count(mainHouse, ItemIds.Bamboo)).toBe(0);
     expect(transfer.moved).toBe(7);
-    expect(service.Count(mainHouse, ItemIds.Stone)).toBe(15);
+    expect(service.Count(mainHouse, ItemIds.Stone)).toBe(25);
     expect(service.Count(target, ItemIds.Stone)).toBe(7);
   });
 
@@ -728,11 +730,10 @@ describe('InventoryService.ApplyStartingGoods (CAV-024 SVC)', () => {
     // additional slots for overflow.
     const stock = service.GetBuildingStock(mainHouse);
     expect(service.Count(mainHouse, ItemIds.Bamboo)).toBe(256);
-    expect(service.Count(mainHouse, ItemIds.Stone)).toBe(44);
-    expect(service.Count(mainHouse, ItemIds.Planks)).toBe(12);
-    expect(stock.filter(slot => slot.count > 0)).toHaveLength(6);
-    expect(stock.slice(0, 6).map(slot => slot.count)).toEqual([64, 64, 44, 12, 64, 64]);
-    expect(stock.slice(4, 6).every(slot => slot.itemType === ItemIds.Bamboo)).toBe(true);
+    expect(service.Count(mainHouse, ItemIds.Stone)).toBe(64);
+    expect(service.Count(mainHouse, ItemIds.Log)).toBe(40);
+    expect(service.Count(mainHouse, ItemIds.Planks)).toBe(80);
+    expect(stock.filter(slot => slot.count > 0)).toHaveLength(8);
   });
 });
 
@@ -1269,7 +1270,7 @@ describe('InventoryService.CountWorldStock (CAV-017 IS)', () => {
     expect(service.CountWorldStock(ItemIds.Bamboo)).toBe(0);
   });
 
-  it('T-IS-04: includes the MainHouse boot stock — ApplyStartingGoods gives Bamboo 128 / Stone 22 / Wood 6 (AC-4 boot reality)', () => {
+  it('T-IS-04: includes the MainHouse boot stock — ApplyStartingGoods gives Bamboo 128 / Stone 32 / Logs 20 / Planks 40 (CAV-027)', () => {
     // Arrange — the exact WorldRuntime boot sequence: construct, then apply.
     const service = setupService();
     const mainHouse = new MainHouse(new Vector3(0, 0, 0));
@@ -1279,8 +1280,9 @@ describe('InventoryService.CountWorldStock (CAV-017 IS)', () => {
     // Act + Assert — the aggregate the gate reads at boot; these values are
     // what open the small-tier gates without any player action.
     expect(service.CountWorldStock(ItemIds.Bamboo)).toBe(128);
-    expect(service.CountWorldStock(ItemIds.Stone)).toBe(22);
-    expect(service.CountWorldStock(ItemIds.Planks)).toBe(6);
+    expect(service.CountWorldStock(ItemIds.Stone)).toBe(32);
+    expect(service.CountWorldStock(ItemIds.Log)).toBe(20);
+    expect(service.CountWorldStock(ItemIds.Planks)).toBe(40);
   });
 
   it('T-IS-05: plants in the registry contribute 0 and never throw (registry heterogeneity)', () => {

@@ -774,7 +774,7 @@ describe('EntityService (CAV-002)', () => {
       expect(JobService.Instance.jobs.filter(j => j instanceof GoodsPrepJob)).toHaveLength(0);
     });
 
-    it('ENT-03: a mine registers its construction and its six-Wood prep job (CAV-029)', () => {
+    it('ENT-03: a mine registers its construction and its six-Log prep job (CAV-029)', () => {
       // Arrange — boot building, then a mine.
       service.TryAddBuilding(new MainHouse(new Vector3(10, 10, 0)));
 
@@ -782,7 +782,7 @@ describe('EntityService (CAV-002)', () => {
       service.TryAddBuilding(new CoalMine(new Vector3(20, 20, 0)));
 
       // Assert — construction exists (isMine jobs skip scaffold phases) and
-      // the prep job now registers too: six Wood = one carry-leg.
+      // the prep job now registers too: six Logs = one carry-leg.
       expect(service.constructions).toHaveLength(1);
       const prepJobs = JobService.Instance.jobs.filter(j => j instanceof GoodsPrepJob) as GoodsPrepJob[];
       expect(prepJobs).toHaveLength(1);

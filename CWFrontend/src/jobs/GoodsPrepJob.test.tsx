@@ -143,23 +143,23 @@ describe('GoodsPrepJob (CAV-023 GPJ)', () => {
     expect(prepJob.name).toBe('TinyHouse');
   });
 
-  it('GPJ-07: a mine site builds exactly one six-Wood leg (CAV-029)', () => {
+  it('GPJ-07: a mine site builds exactly one six-Log leg (CAV-029)', () => {
     // Arrange — an isMine job now carries the CAV-029 mine requirement; its
-        // prep job builds exactly one six-Wood carry-leg (DWARF_CARRY_LIMIT = 6).
+    // prep job builds exactly one six-Log carry-leg (DWARF_CARRY_LIMIT = 6).
     const mine = { name: 'Coalmine', position: new Vector3(4, 4, 0), height: 1, width: 1, isMine: true, inventory: new Inventory(0) } as any;
     const buildJob = new BuildingConstructionJob(mine);
     const prepJob = new GoodsPrepJob(buildJob);
 
-    // Act + Assert — one leg, not complete until the Wood lands (the leg
+    // Act + Assert — one leg, not complete until the Logs land (the leg
     // must first be handed out — IsCompleted is truthful, not stack-only).
-    expect(buildJob.requirements).toEqual([{ itemType: ItemIds.Wood, count: 6 }]);
+    expect(buildJob.requirements).toEqual([{ itemType: ItemIds.Log, count: 6 }]);
     expect(prepJob.tasks.Size()).toBe(1);
     expect(prepJob.IsCompleted()).toBe(false);
     const dwarf = { position: new Vector3(0, 0, 0), carriedItem: null, carriedCount: 0 } as any;
     prepJob.Work(dwarf);
     expect(prepJob.tasks.Size()).toBe(0);
     expect(prepJob.IsCompleted()).toBe(false);
-    buildJob.staging.Add(ItemIds.Wood, 6);
+    buildJob.staging.Add(ItemIds.Log, 6);
     expect(prepJob.IsCompleted()).toBe(true);
   });
 

@@ -596,7 +596,7 @@ describe('PlacementService.TryBuild prerequisite gate (CAV-017 PS)', () => {
     expect((EntityService as any).Instance.TryAddBuilding).toHaveBeenCalledTimes(1);
   });
 
-  it('T-PS-06: a mine is gated on six Wood — refused at zero stock, placed at six (CAV-029)', () => {
+  it('T-PS-06: a mine is gated on six Logs — refused at zero stock, placed at six (CAV-029)', () => {
     // Act — zero world stock; the inventory double installs AFTER
     // setupServices (the last Instance is the one the gate reads).
     const scene = { add: jest.fn(), remove: jest.fn() };
@@ -610,9 +610,9 @@ describe('PlacementService.TryBuild prerequisite gate (CAV-017 PS)', () => {
     expect((EntityService as any).Instance.TryAddBuilding).not.toHaveBeenCalled();
     expect(PlacementService.Instance.IsArmed()).toBe(false);
 
-    // Act — six Wood in stock: the gate opens and placement proceeds.
+    // Act — six Logs in stock: the gate opens and placement proceeds.
     const service2 = setupServices(scene);
-    inventoryDouble(item => (item === ItemIds.Wood ? 6 : 0));
+    inventoryDouble(item => (item === ItemIds.Log ? 6 : 0));
     service2.PlaceBuilding(BuildingIds.CoalMine);
     service2.SetPosition(new Vector3(10, 10, 0));
     service2.TryPlace(new Vector3(10, 10, 0));
