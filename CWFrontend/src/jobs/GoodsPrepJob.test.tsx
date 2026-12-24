@@ -143,11 +143,32 @@ describe('GoodsPrepJob (CAV-023 GPJ)', () => {
     expect(prepJob.name).toBe('TinyHouse');
   });
 
-  it('GPJ-07: a zero-requirement site builds no legs and is trivially complete', () => {
-    // Arrange — an isMine job has zero requirements; its prep job (had one
-    // been registered) would be empty and immediately truthful-complete.
-    const mine = { name: 'CoalMine', position: new Vector3(4, 4, 0), height: 1, width: 1, isMine: true, inventory: new Inventory(0) } as any;
+  it('GPJ-07: a mine site builds exactly one six-Wood leg (CAV-029)', () => {
+    // Arrange — an isMine job now carries the CAV-029 mine requirement; its
+        // prep job builds exactly one six-Wood carry-leg (DWARF_CARRY_LIMIT = 6).
+    const mine = { name: 'Coalmine', position: new Vector3(4, 4, 0), height: 1, width: 1, isMine: true, inventory: new Inventory(0) } as any;
     const buildJob = new BuildingConstructionJob(mine);
+    const prepJob = new GoodsPrepJob(buildJob);
+
+    // Act + Assert — one leg, not complete until the Wood lands (the leg
+    // must first be handed out — IsCompleted is truthful, not stack-only).
+    expect(buildJob.requirements).toEqual([{ itemType: ItemIds.Wood, count: 6 }]);
+    expect(prepJob.tasks.Size()).toBe(1);
+    expect(prepJob.IsCompleted()).toBe(false);
+    const dwarf = { position: new Vector3(0, 0, 0), carriedItem: null, carriedCount: 0 } as any;
+    prepJob.Work(dwarf);
+    expect(prepJob.tasks.Size()).toBe(0);
+    expect(prepJob.IsCompleted()).toBe(false);
+    buildJob.staging.Add(ItemIds.Wood, 6);
+    expect(prepJob.IsCompleted()).toBe(true);
+  });
+
+  it('GPJ-07b: a zero-requirement site builds no legs and is trivially complete', () => {
+    // Arrange — an unconfigured name resolves to zero requirements; its prep
+    // job (had one been registered) would be empty and immediately
+    // truthful-complete (the fail-safe pin, pre-story behavior).
+    const unconfigured = { name: 'NotABuilding', position: new Vector3(4, 4, 0), height: 1, width: 1, isMine: true, inventory: new Inventory(0) } as any;
+    const buildJob = new BuildingConstructionJob(unconfigured);
     const prepJob = new GoodsPrepJob(buildJob);
 
     // Act + Assert

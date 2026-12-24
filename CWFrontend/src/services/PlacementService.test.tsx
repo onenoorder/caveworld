@@ -582,32 +582,40 @@ describe('PlacementService.TryBuild prerequisite gate (CAV-017 PS)', () => {
   });
 
   it('T-PS-05: plant placement (Bamboo) passes vacuously — plants are never gated (R5)', () => {
-    // Arrange — zero stock everywhere; [] requirements still place.
-    inventoryDouble(() => 0);
-
-    // Act
-    const scene = { add: jest.fn(), remove: jest.fn() };
+    // Arrange — zero world stock everywhere; [] requirements still place
+    // (double installs AFTER setupServices — the gate-read convention).
+        const scene = { add: jest.fn(), remove: jest.fn() };
     const service = setupServices(scene);
+    inventoryDouble(() => 0);
     service.PlaceBuilding(BuildingIds.Bamboo);
     service.SetPosition(new Vector3(10, 10, 0));
     service.TryPlace(new Vector3(10, 10, 0));
 
-    // Assert
+    // Assert — plant placement is never gated: zero requirements evaluate
+    // met vacuously and the placement proceeds (R5).
     expect((EntityService as any).Instance.TryAddBuilding).toHaveBeenCalledTimes(1);
   });
 
-  it('T-PS-06: mine placement with zero stock is ungated — mines resolve to [] (R5)', () => {
-    // Arrange
-    inventoryDouble(() => 0);
-
-    // Act
+  it('T-PS-06: a mine is gated on six Wood — refused at zero stock, placed at six (CAV-029)', () => {
+    // Act — zero world stock; the inventory double installs AFTER
+    // setupServices (the last Instance is the one the gate reads).
     const scene = { add: jest.fn(), remove: jest.fn() };
     const service = setupServices(scene);
+    inventoryDouble(() => 0);
     service.PlaceBuilding(BuildingIds.CoalMine);
     service.SetPosition(new Vector3(10, 10, 0));
     service.TryPlace(new Vector3(10, 10, 0));
 
-    // Assert
+    // Assert — refused: no building registered, tool disarmed (AC-3).
+    expect((EntityService as any).Instance.TryAddBuilding).not.toHaveBeenCalled();
+    expect(PlacementService.Instance.IsArmed()).toBe(false);
+
+    // Act — six Wood in stock: the gate opens and placement proceeds.
+    const service2 = setupServices(scene);
+    inventoryDouble(item => (item === ItemIds.Wood ? 6 : 0));
+    service2.PlaceBuilding(BuildingIds.CoalMine);
+    service2.SetPosition(new Vector3(10, 10, 0));
+    service2.TryPlace(new Vector3(10, 10, 0));
     expect((EntityService as any).Instance.TryAddBuilding).toHaveBeenCalledTimes(1);
   });
 
