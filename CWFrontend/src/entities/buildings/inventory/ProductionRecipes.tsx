@@ -12,6 +12,12 @@ export const PRODUCTION_WORKER_LIMIT = 1;
 export const SECONDS_PER_LOG = 30;
 export const PLANKS_PER_LOG = 4;
 export const PRODUCTION_WAIT_REPOLL_SECONDS = 2;
+// CAV-028 (Q2 resolved): the Stoneworks runs the user's own numbers - 45 s
+// per stone, 1 brick per stone - deliberately not the Woodworks precedent;
+// the shared pattern is the mechanism, per-building data is expected to
+// differ.
+export const SECONDS_PER_STONE = 45;
+export const BRICKS_PER_STONE = 1;
 
 // One recipe: what a production building consumes and produces, how long one
 // input takes, and how its slots are laid out (input slots first, then output
@@ -36,6 +42,19 @@ export const PRODUCTION_RECIPES: Record<string, ProductionRecipe> = {
     outputItem: ItemIds.Planks,
     outputPerInput: PLANKS_PER_LOG,
     secondsPerInput: SECONDS_PER_LOG,
+    inputSlots: 2,
+    outputSlots: 2,
+  },
+  // CAV-028: the second production building - Stone in, Brick out, the 2
+  // input + 2 output slot layout the story demands ("like woodworks"). With
+  // this entry: GetSlotCount('Stoneworks') = 4, GetSlotAllowedKinds returns
+  // [Stone, Stone, Brick, Brick], and the legacy Stoneworks row leaves
+  // BUILDING_SLOT_COUNTS (single source of truth - the Woodworks precedent).
+  Stoneworks: {
+    inputItem: ItemIds.Stone,
+    outputItem: ItemIds.Brick,
+    outputPerInput: BRICKS_PER_STONE,
+    secondsPerInput: SECONDS_PER_STONE,
     inputSlots: 2,
     outputSlots: 2,
   },

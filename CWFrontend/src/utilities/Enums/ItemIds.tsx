@@ -7,6 +7,9 @@
 // change (numeric id 0 stable, so phase-2 serialization ids stay unchanged) —
 // and Log is appended as the 11th member (id 10): the production input trees
 // yield through the existing harvest pipeline and the Woodworks consumes.
+// CAV-028 (architecture D3): Brick is appended as the 12th member (id 11,
+// after Log — the as-built append-only convention; the story's "after Bamboo"
+// wording predates CAV-027's Log append): the Stoneworks production output.
 // Extending this enum later is a data change, not a logic change.
 export enum ItemIds {
   Planks,
@@ -19,5 +22,6 @@ export enum ItemIds {
   Water,
   Crystal,
   Bamboo,
-  Log
+  Log,
+  Brick
 }

@@ -35,8 +35,9 @@ class Dwarf implements IDwarf {
 		carriedItem: IDwarf['carriedItem'];
 	carriedCount: number;
 	badge: CarriedBadge;
-	awakeTime: number;
+		awakeTime: number;
 	tired: boolean;
+	dugCells: number;
 
 	constructor(position: Vector3, home: IHouse | null, kind: DwarfKind) {
     this.position = position;
@@ -64,8 +65,14 @@ class Dwarf implements IDwarf {
     // CAV-026 (architecture D1): fatigue need state — plain per-dwarf data,
     // the serializable phase-2 shape. Dwarf is the single writer (UpdateNeeds
     // accumulates/evaluates, Wake resets); IDwarf exposes the read surface.
-    this.awakeTime = 0;
+        this.awakeTime = 0;
     this.tired = false;
+
+    // CAV-028 (architecture D4): the completed-dig-cell tally - plain
+    // per-dwarf data, the serializable phase-2 shape. DigGoal is the single
+    // writer (the once-per-cell completion seam); it starts at 0 and never
+    // resets (AC-1 persistence across cells and jobs).
+    this.dugCells = 0;
 
     this.goal = new LifeGoal(this);
     this.job = null;

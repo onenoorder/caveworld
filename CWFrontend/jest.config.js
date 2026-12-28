@@ -140,12 +140,21 @@ module.exports = {
     // assertions, TC-T1/T2) and adding the Three.js-flavored entity wholesale
     // would pull untestable render plumbing into the gate — the same
     // ctor-only-subclass rationale the CAV-018 entry documents.
-    'src/entities/buildings/inventory/ProductionRecipes.tsx',
+        'src/entities/buildings/inventory/ProductionRecipes.tsx',
     'src/jobs/ProductionJob.tsx',
     'src/tasks/OperateProductionTask.tsx',
     'src/goals/OperateProductionGoal.tsx',
     'src/goals/DepositGoodsGoal.tsx',
     'src/entities/buildings/factories/Woodworks.tsx',
+    // Gated files (CAV-028, Stoneworks production): the re-laid concrete
+    // factory (Tick state machine suite) and the digger seam (DigGoal enters
+    // the pool for the FIRST time — the accrual/delivery logic is pure
+    // composite-goal behavior over mocked service boundaries, not a
+    // Three.js wrapper). The data modules (ProductionRecipes,
+    // BuildingInventoryConfig, ItemIds) are already gated above; their suites
+    // extend.
+    'src/entities/buildings/factories/Stoneworks.tsx',
+    'src/goals/DigGoal.tsx',
     // Test-strategy allow-list: excluded from the gate entirely.
     '!src/services/TextureService.tsx',
     '!src/entities/Cave.tsx',

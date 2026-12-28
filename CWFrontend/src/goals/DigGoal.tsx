@@ -1,7 +1,18 @@
-import { MapService } from '_services/index';
+import { MapService, InventoryService } from '_services/index';
 import { Vector3 } from 'three';
 import { IDwarf } from '_entities/dwarfs/index';
 import { CompositeGoal, FollowPathGoal } from '_goals/index';
+import { StoreCarriedGoodsGoal } from './StoreCarriedGoodsGoal';
+import { ItemIds } from '_utilities/Enums';
+
+// CAV-028 tunables (architecture D4): one stone per three completed dig
+// cells (Q3 resolved: a section IS one fully dug cave cell), and the digger
+// breaks off for a delivery trip at three carried stones (Q1 resolved: the
+// destination is the nearest storage house — never the Stoneworks' input
+// slots; the Stoneworks worker owns the collect leg). Plain data, colocated
+// with the seam owner — manipulable by test fixtures.
+export const DIG_CELLS_PER_STONE = 3;
+export const STONE_TRIP_THRESHOLD = 3;
 
 export class DigGoal extends CompositeGoal {
   target: Vector3;
@@ -10,6 +21,16 @@ export class DigGoal extends CompositeGoal {
   lastDig: number = 0;
   direction: number;
   starting: boolean = true;
+  // CAV-028 (architecture D5): the delivery-interrupt state. Once a cell
+  // completes with >= STONE_TRIP_THRESHOLD stones carried, delivering turns
+  // true and the StoreCarriedGoodsGoal trip owns the sub-goal stack until
+  // the hands have drained. While true, the dig/reactivate branches below
+  // are bypassed entirely — the already-freed cell is never re-walked or
+  // re-dug (TC-DG8). Keeping this goal uncompleted reserves the dig job for
+  // the whole trip (LifeGoal pops the goal the frame completed=true — the
+  // no-job-release reservation model), and completion defers until hands
+  // are empty so WhatsNext dispatches the next task only after delivery.
+  private delivering: boolean = false;
 
   constructor(dwarf: IDwarf, target: Vector3, startPosition: Vector3) {
     super(dwarf, 'Dig');
@@ -21,6 +42,14 @@ export class DigGoal extends CompositeGoal {
 
   Activate() {
     super.Activate();
+
+    // CAV-028 (architecture D5): while delivering, never push a fresh walk
+    // leg for the dig site — the store trip is in the stack (TC-DG8's
+    // bypass guard; the legacy pre-dug guard below stays for dig starts).
+    if (this.delivering) {
+      this.completed = false;
+      return;
+    }
 
     let from = this.dwarf.position.clone();
     from.x = Math.floor(from.x);
@@ -64,6 +93,16 @@ export class DigGoal extends CompositeGoal {
   Run(delta: number): Vector3 {
     let returnValue = super.Run(delta);
 
+    // CAV-028 (architecture D5): the delivery state — the store trip runs
+    // on the stack; this goal completes only once the hands have drained.
+    // Wait-poll semantics ride inside StoreCarriedGoodsGoal (no storage
+    // with capacity -> it re-polls in place, AC-2; the badge keeps showing
+    // the stones — honest simulation).
+    if (this.delivering) {
+      this.completed = this.dwarf.carriedCount === 0;
+      return returnValue;
+    }
+
     if (this.completed && ((this.direction > 0 && this.dwarf.position.x >= this.startPosition.x) ||
       (this.direction < 0 && this.dwarf.position.x <= this.startPosition.x))) {
       this.lastDig += delta;
@@ -82,6 +121,28 @@ export class DigGoal extends CompositeGoal {
       this.completed = this.digProgress === 140;
       if (this.completed) {
         MapService.Instance.Free(this.target, 1, 1);
+
+        // CAV-028 (architecture D4): the once-per-cell completion seam.
+        // The tally lives on the dwarf (persisting across cells, tasks and
+        // jobs — AC-1) and increments exactly here, never on walks or
+        // interrupted digs (TC-DG11). Every 3rd completed cell grants
+        // exactly 1 stone into the carried goods (Give rejects a foreign
+        // kind whole — never throws, TC-DG7).
+        this.dwarf.dugCells += 1;
+        if (this.dwarf.dugCells % DIG_CELLS_PER_STONE === 0) {
+          InventoryService.Instance.Give(this.dwarf, ItemIds.Stone, 1);
+        }
+
+        // The trip threshold reads at every cell boundary, not only at
+        // grant time (robust against exotic carry-in states). At >= 3
+        // stones the digger interrupts and delivers to the nearest storage
+        // house (Q1); carried stones never exceed 3 in reachable states
+        // (TC-DG5/TC-DG6).
+        if (this.dwarf.carriedItem === ItemIds.Stone && this.dwarf.carriedCount >= STONE_TRIP_THRESHOLD) {
+          this.delivering = true;
+          this.subGoals.Push(new StoreCarriedGoodsGoal(this.dwarf));
+          this.completed = false;
+        }
       }
     } else if (this.completed) {
       this.Activate();

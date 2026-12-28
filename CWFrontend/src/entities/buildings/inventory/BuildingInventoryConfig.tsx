@@ -7,19 +7,21 @@
 // CAV-027 (architecture D4): the Woodworks slot layout moved into its
 // production recipe (ProductionRecipes.tsx) — GetSlotCount below consults the
 // recipe first, so this module keeps only the plain-count buildings.
+// CAV-028 (architecture D1): the Stoneworks follows - its 2 input + 2 output
+// layout resolves through the recipe; the plain table loses its row.
 
 import { GetProductionRecipe } from './ProductionRecipes';
 
 // The 19 construction catalogue names (plants are deliberately absent).
-// The Woodworks stays in the union: its slot count still resolves by name,
-// through the recipe instead of the count table.
+// The Woodworks and Stoneworks stay in the union: their slot counts still
+// resolve by name, through the recipes instead of the count table.
 export type InventoryBuildingName =
   'MainHouse' | 'TinyHouse' | 'SmallHouse' | 'MediumHouse' | 'BigHouse' | 'HugeHouse'
   | 'SmallStorageHouse' | 'MediumStorageHouse' | 'BigStorageHouse'
   | 'Woodworks' | 'Stoneworks' | 'Steelworks' | 'Waterworks' | 'ToolFactory'
   | 'CogwheelFactory' | 'FoodFactory' | 'CharcoalBurner' | 'Laboratory' | 'CrystalLoadingstation';
 
-export const BUILDING_SLOT_COUNTS: Record<Exclude<InventoryBuildingName, 'Woodworks'>, number> = {
+export const BUILDING_SLOT_COUNTS: Record<Exclude<InventoryBuildingName, 'Woodworks' | 'Stoneworks'>, number> = {
   MainHouse: 10,
   TinyHouse: 2,
   SmallHouse: 4,
@@ -29,7 +31,6 @@ export const BUILDING_SLOT_COUNTS: Record<Exclude<InventoryBuildingName, 'Woodwo
   SmallStorageHouse: 12,
   MediumStorageHouse: 24,
   BigStorageHouse: 48,
-  Stoneworks: 8,
   Steelworks: 8,
   Waterworks: 8,
   ToolFactory: 8,
