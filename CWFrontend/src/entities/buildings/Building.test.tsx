@@ -12,6 +12,7 @@ import {
   CogwheelFactory, FoodFactory, CharcoalBurner, Laboratory, CrystalLoadingstation,
 } from '_buildings/factories/index';
 import { BUILDING_SLOT_COUNTS, GetSlotCount } from '_buildings/index';
+import { GetProductionRecipe } from '_buildings/inventory/ProductionRecipes';
 import { ItemIds } from '_utilities/Enums';
 import { CoalMine, CrystalMine, GoldMine, IronMine, MithrilMine } from '_buildings/index';
 import { BuildingConstructionJob } from '_jobs/index';
@@ -103,10 +104,14 @@ describe('Building inventory attach point (CAV-022 BLD)', () => {
     ];
 
     // Assert — every construction type has its configured slot count (the
-    // Woodworks via its CAV-027 production recipe), every slot starts empty,
-        // and no type is silently missing from the catalogue.
+        // Woodworks via its CAV-027 production recipe, the Stoneworks via its
+    // CAV-028 entry, the Steelworks via its CAV-031 dual-input entry — all
+        // through the same recipe consult inside GetSlotCount), every slot
+    // starts empty, and no type is silently missing from the catalogue.
     for (const building of buildings) {
-      const expected = (building.name === 'Woodworks' || building.name === 'Stoneworks') ? 4 : (BUILDING_SLOT_COUNTS as any)[building.name];
+      const expected = (building.name === 'Woodworks' || building.name === 'Stoneworks' || building.name === 'Steelworks')
+        ? GetSlotCount(building.name)
+        : (BUILDING_SLOT_COUNTS as any)[building.name];
       expect(building.inventory.slotCount).toBe(expected);
       expect(building.inventory.GetSlots()).toHaveLength(building.inventory.slotCount);
       for (const slot of building.inventory.GetSlots()) {

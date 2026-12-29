@@ -162,6 +162,13 @@ module.exports = {
     // per the ctor-only-subclass family rule; their behavior is covered
     // through the Mine suite, Building.test, and the factory switch suite.
     'src/entities/buildings/mines/Mine.tsx',
+    // Gated files (CAV-031, Steelworks production): the re-laid concrete
+    // factory joins the pool (test design hazard R9 / gate G2 - the 100%
+    // gate silently does not apply unless the changed file is pooled; the
+    // CAV-030 Mine.tsx precedent). The data/goal modules this story touches
+    // (ProductionRecipes, BuildingInventoryConfig, OperateProductionGoal)
+    // are already gated above; their suites extend.
+    'src/entities/buildings/factories/Steelworks.tsx',
     // Test-strategy allow-list: excluded from the gate entirely.
     '!src/services/TextureService.tsx',
     '!src/entities/Cave.tsx',

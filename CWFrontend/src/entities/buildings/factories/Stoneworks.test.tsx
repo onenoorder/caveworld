@@ -503,11 +503,34 @@ describe('Stoneworks production (CAV-028 WDK/PJ)', () => {
     stoneworks.Tick(0.016);
     const job = JobService.Instance.jobs[0] as ProductionJob;
 
-    // Act + Assert
+        // Act + Assert
     expect(job.recipe).toBe(stoneworks.recipe);
     expect(job.name).toBe('Stoneworks');
     expect(job.position).toEqual(stoneworks.position);
     expect(job.height).toBe(3);
     expect(job.width).toBe(5);
+  });
+
+  it('TC-J7: SetProcessingFrame ignores frame paints below state 4 (the pre-completion guard)', () => {
+    // Arrange — a pre-completion Stoneworks with a bare mesh stub. Every
+    // public path gates frame painting on state 4 (AdvanceProcessingFrame
+    // returns before painting; Build's paint sits behind its own state-4
+    // check), so this guard is the defensive last line — pinned directly
+    // here (coverage by behavior, no istanbul-ignore).
+    const stoneworks = new Stoneworks(new Vector3(0, 0, 0));
+    stoneworks.state = 2;
+    (stoneworks as any).object = { material: {}, geometry: {} } as any;
+    stoneworks.processingFrame = 3;
+    const getBuildingTexture = jest.fn();
+    (TextureService as any).Instance = { GetBuildingTexture: getBuildingTexture };
+
+    // Act
+    (stoneworks as any).SetProcessingFrame(5);
+
+    // Assert — the guard returned early: no texture lookup, no mesh write,
+    // the counter untouched.
+    expect(getBuildingTexture).not.toHaveBeenCalled();
+    expect((stoneworks as any).object.material.map).toBeUndefined();
+    expect(stoneworks.processingFrame).toBe(3);
   });
 });

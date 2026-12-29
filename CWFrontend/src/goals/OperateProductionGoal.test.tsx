@@ -2,7 +2,7 @@ import { Vector3 } from 'three';
 import { EntityService, MapService, InventoryService, TextureService, JobService } from '_services/index';
 import { ItemIds } from '_utilities/Enums';
 import { SmallStorageHouse, TinyHouse } from '_buildings/index';
-import { Woodworks } from '_buildings/factories/index';
+import { Woodworks, Steelworks } from '_buildings/factories/index';
 import { CoalMine } from '_buildings/mines/CoalMine';
 import { GetProductionRecipe, ProductionRecipe } from '_buildings/inventory/ProductionRecipes';
 import { OperateProductionGoal } from './OperateProductionGoal';
@@ -64,6 +64,18 @@ function makeBuiltWoodworks(): Woodworks {
 
 function recipeOf(woodworks: Woodworks): ProductionRecipe {
   return GetProductionRecipe('Woodworks') as ProductionRecipe;
+}
+
+// CAV-031: a fully built Steelworks (the goal never registers its job — the
+// goal is constructed directly against the building, the Woodworks pattern).
+function makeBuiltSteelworks(): Steelworks {
+  const steelworks = new Steelworks(new Vector3(0, 0, 0));
+  steelworks.state = 4;
+  return steelworks;
+}
+
+function steelworksRecipe(): ProductionRecipe {
+  return GetProductionRecipe('Steelworks') as ProductionRecipe;
 }
 
 // CAV-030: a fully built Coalmine through the real six-stage Build path
@@ -522,11 +534,238 @@ describe('OperateProductionGoal mine latch awareness (CAV-030 OPG-M)', () => {
     InventoryService.Instance.Remove(mine, ItemIds.Log, 21);
     goal.Run(0.1);
 
-            // Assert - the latch broke the hold: the goal completes (control back to
+                // Assert - the latch broke the hold: the goal completes (control back to
     // WhatsNext, which re-decides fetch-toward-threshold instead of idling
     // inside). The flag itself intentionally stays set through the handback
     // (the same shape as the OPG-05c log-vanish handback).
     expect(goal.completed).toBe(true);
     expect(goal.subGoals.Size()).toBe(0);
+  });
+});
+
+// CAV-031 test design suite OPG-S (D1..D9): the N-input generalization of
+// the worker cycle against a real built Steelworks. Phase order is asserted
+// by the pushed sub-goal types (the OPG convention); the anti-wedge store
+// path and the dual-kind hold boundary are asserted behaviorally. The
+// Woodworks suite above stays green unmodified — the normalization path IS
+// the as-built single-input behavior (R6).
+describe('OperateProductionGoal steelworks dual-input cycle (CAV-031 OPG-S)', () => {
+  beforeEach(() => {
+    JobService.Setup();
+    InventoryService.Setup();
+    EntityService.Setup({ add: jest.fn(), remove: jest.fn(), clear: jest.fn() } as any);
+    setupPathDouble();
+  });
+
+  it('D1: with both inputs short and both kinds in world stock, the fetch pick prefers the carried input kind', () => {
+    // Arrange - the dwarf carries Iron (a usable input kind); Coal is short
+    // in the building, Iron is short too, both fetchable at a storage.
+    const steelworks = makeBuiltSteelworks();
+    const storage = new SmallStorageHouse(new Vector3(8, 8, 0));
+    storage.state = 4;
+    InventoryService.Instance.Add(storage, ItemIds.Iron, 6);
+    InventoryService.Instance.Add(storage, ItemIds.Coal, 6);
+    EntityService.Instance.buildings.push(storage);
+    const dwarf = makeDwarf(7, 7);
+    dwarf.carriedItem = ItemIds.Iron;
+    dwarf.carriedCount = 2;
+    const goal = new OperateProductionGoal(dwarf, steelworks, steelworksRecipe());
+
+    // Act
+    goal.Run(0.016);
+
+    // Assert - "deposit what you hold": the Iron trip runs with the hands
+    // full (Collect + Deposit legs, no store-first phase-0 leg).
+    expect(goal.subGoals.Size()).toBe(2);
+    expect(goal.subGoals.Peek()).toBeInstanceOf(CollectGoodsGoal);
+  });
+
+  it('D2: carrying a non-input kind stores first (the Bamboo wedge guard, generalized)', () => {
+    // Arrange - a fresh Steelworks assignment with Stone in hand.
+    const steelworks = makeBuiltSteelworks();
+    const dwarf = makeDwarf(7, 7);
+    dwarf.carriedItem = ItemIds.Stone;
+    dwarf.carriedCount = 2;
+    const goal = new OperateProductionGoal(dwarf, steelworks, steelworksRecipe());
+
+    // Act
+    goal.Run(0.016);
+
+    // Assert - exactly one leg: the store trip (phase 0 precedes everything).
+    expect(goal.subGoals.Size()).toBe(1);
+    expect(goal.subGoals.Peek()).toBeInstanceOf(StoreCarriedGoodsGoal);
+  });
+
+  it('D3: both inputs empty, both kinds fetchable - the pick is the FIRST entry in recipe order (Iron)', () => {
+    // Arrange - empty building; a storage holds both kinds.
+    const steelworks = makeBuiltSteelworks();
+    const storage = new SmallStorageHouse(new Vector3(8, 8, 0));
+    storage.state = 4;
+    InventoryService.Instance.Add(storage, ItemIds.Iron, 6);
+    InventoryService.Instance.Add(storage, ItemIds.Coal, 6);
+    EntityService.Instance.buildings.push(storage);
+    const dwarf = makeDwarf(7, 7);
+    const goal = new OperateProductionGoal(dwarf, steelworks, steelworksRecipe());
+
+    // Act
+    goal.Run(0.016);
+
+    // Assert - entry 0 (Iron) is short first in recipe order: the Iron trip
+    // (Collect leg on top of the LIFO stack).
+    expect(goal.subGoals.Size()).toBe(2);
+    expect(goal.subGoals.Peek()).toBeInstanceOf(CollectGoodsGoal);
+  });
+
+  it('D4: the short-input pick is Coal when only Coal is short (per-entry fill order)', () => {
+    // Arrange - Iron already at quantity (3), Coal short; a storage holds Coal.
+    const steelworks = makeBuiltSteelworks();
+    InventoryService.Instance.Add(steelworks, ItemIds.Iron, 3);
+    const storage = new SmallStorageHouse(new Vector3(8, 8, 0));
+    storage.state = 4;
+    InventoryService.Instance.Add(storage, ItemIds.Coal, 6);
+    EntityService.Instance.buildings.push(storage);
+    const dwarf = makeDwarf(7, 7);
+    const goal = new OperateProductionGoal(dwarf, steelworks, steelworksRecipe());
+
+    // Act
+    goal.Run(0.016);
+
+    // Assert - a fetch trip is pushed (the Coal kind is the only short one;
+    // the pick reads per-entry quantity, not "any input stocked").
+    expect(goal.subGoals.Size()).toBe(2);
+    expect(goal.subGoals.Peek()).toBeInstanceOf(CollectGoodsGoal);
+  });
+
+  it('D5: neither entry fetchable and neither at quantity - the bounded wait (idle, never stuck)', () => {
+    // Arrange - empty building, no storages at all.
+    const steelworks = makeBuiltSteelworks();
+    const dwarf = makeDwarf(7, 7);
+    const goal = new OperateProductionGoal(dwarf, steelworks, steelworksRecipe());
+
+    // Act - through the repoll window.
+    goal.Run(0.5);
+    goal.Run(0.5);
+    goal.Run(1.1);
+
+    // Assert - the bounded wait completes so WhatsNext re-decides.
+    expect(goal.subGoals.Size()).toBe(0);
+    expect(goal.completed).toBe(true);
+  });
+
+  it('D6: every entry at quantity - the process park at the door (the dual-input hold engages)', () => {
+    // Arrange - 3 Iron + 2 Coal stocked; the dwarf starts at the door cell.
+    const steelworks = makeBuiltSteelworks();
+    InventoryService.Instance.Add(steelworks, ItemIds.Iron, 3);
+    InventoryService.Instance.Add(steelworks, ItemIds.Coal, 2);
+    const dwarf = makeDwarf(1, 0);
+    const goal = new OperateProductionGoal(dwarf, steelworks, steelworksRecipe());
+
+    // Act - activate, drain the trivial walk, hold passes.
+    goal.Run(0.1);
+    goal.Run(0.1);
+    goal.Run(0.1);
+
+    // Assert - parked: no legs, hold engaged, not completed.
+    expect(goal.subGoals.Size()).toBe(0);
+    expect((goal as any).holding).toBe(true);
+    expect(goal.completed).toBe(false);
+  });
+
+  it('D7: partial stocks (iron only) never park the worker - the fetch continues instead', () => {
+    // Arrange - Iron at quantity, Coal missing, no Coal anywhere.
+    const steelworks = makeBuiltSteelworks();
+    InventoryService.Instance.Add(steelworks, ItemIds.Iron, 3);
+    const dwarf = makeDwarf(7, 7);
+    const goal = new OperateProductionGoal(dwarf, steelworks, steelworksRecipe());
+
+    // Act - through the repoll window.
+    goal.Run(0.5);
+    goal.Run(0.5);
+    goal.Run(1.1);
+
+    // Assert - no park (the per-entry quantity gate): the bounded wait
+    // completes so WhatsNext re-decides when Coal appears.
+    expect(goal.subGoals.Size()).toBe(0);
+    expect(goal.completed).toBe(true);
+    expect((goal as any).holding).toBe(false);
+  });
+
+  it('D8: the dual boundary - consuming EITHER kind under the worker ends the hold (R3)', () => {
+    // Arrange - the dwarf holds at the door with both entries stocked.
+    const steelworks = makeBuiltSteelworks();
+    InventoryService.Instance.Add(steelworks, ItemIds.Iron, 3);
+    InventoryService.Instance.Add(steelworks, ItemIds.Coal, 2);
+    const dwarf = makeDwarf(1, 0);
+    const goal = new OperateProductionGoal(dwarf, steelworks, steelworksRecipe());
+    goal.Run(0.1);
+    goal.Run(0.1);
+    expect((goal as any).holding).toBe(true);
+
+    // Act - one input kind vanishes under the worker's feet (the building's
+    // cycle boundary consumed both; a haul withdrew the iron - either way
+    // ANY entry's stock change must end the hold).
+    InventoryService.Instance.Remove(steelworks, ItemIds.Coal, 2);
+
+    // Assert - the next Run reports completion (WhatsNext re-decides).
+    goal.Run(0.1);
+    expect(goal.completed).toBe(true);
+  });
+
+  it('D9: the pick wants Coal while Iron fills the hands - the carried iron stores first (R7 anti-wedge)', () => {
+    // Arrange - the Iron input slot is saturated (64) so the carried-input
+    // branch cannot pick Iron; Coal is short and fetchable.
+    const steelworks = makeBuiltSteelworks();
+    InventoryService.Instance.Add(steelworks, ItemIds.Iron, 64);
+    const storage = new SmallStorageHouse(new Vector3(8, 8, 0));
+    storage.state = 4;
+    InventoryService.Instance.Add(storage, ItemIds.Coal, 6);
+    EntityService.Instance.buildings.push(storage);
+    const dwarf = makeDwarf(7, 7);
+    dwarf.carriedItem = ItemIds.Iron;
+    dwarf.carriedCount = 2;
+    const goal = new OperateProductionGoal(dwarf, steelworks, steelworksRecipe());
+
+    // Act
+    goal.Run(0.016);
+
+    // Assert - exactly one leg: the store trip clears the hands; the next
+    // decision fetches Coal with free hands (no wedge: Collect never runs
+    // with foreign goods in hand).
+    expect(goal.subGoals.Size()).toBe(1);
+    expect(goal.subGoals.Peek()).toBeInstanceOf(StoreCarriedGoodsGoal);
+  });
+
+  it('D10: one full dual-input cycle runs end-to-end over real legs (AC-6 integration)', () => {
+    // Arrange - a storage holds both kinds; the dwarf starts ON the storage.
+    const steelworks = makeBuiltSteelworks();
+    const storage = new SmallStorageHouse(new Vector3(8, 8, 0));
+    storage.state = 4;
+    InventoryService.Instance.Add(storage, ItemIds.Iron, 6);
+    InventoryService.Instance.Add(storage, ItemIds.Coal, 6);
+    EntityService.Instance.buildings.push(storage);
+    const dwarf = makeDwarf(8, 8);
+    const goal = new OperateProductionGoal(dwarf, steelworks, steelworksRecipe());
+
+    // Act - walk-integrate the returned velocity: the pick is the Iron
+    // entry (recipe order), one collect trip + door deposit, then the goal
+    // completes at the phase boundary (the loop exits on the first
+    // completion - the OPG-06 shape; the building's Tick is NOT run).
+    goal.Run(0.1);
+    let guard = 0;
+    while (!goal.completed && guard < 4000) {
+      const velocity = goal.Run(0.1);
+      integrateWalk(dwarf, velocity);
+      guard++;
+    }
+
+    // Assert - the full fetch leg ran storage → door through the kind-gated
+    // Iron input slots: the carry window (6 Iron) landed, the hands are
+    // empty, the storage drained, and Coal is still short (the next goal
+    // instance fetches it - one kind per trip, AC-6's haul-out shape).
+    expect(goal.completed).toBe(true);
+    expect(InventoryService.Instance.Count(steelworks, ItemIds.Iron)).toBe(6);
+    expect(InventoryService.Instance.Count(steelworks, ItemIds.Coal)).toBe(0);
+    expect(InventoryService.Instance.Count(storage, ItemIds.Iron)).toBe(0);
+    expect(dwarf.carriedCount).toBe(0);
   });
 });
