@@ -3,7 +3,7 @@ import { Vector3 } from 'three';
 // houses require cycle from the services side first is the established
 // convention (Building.test / Plant.test) — importing the factories leaf
 // first leaves Factory extending an unfinished re-export.
-import { JobService, InventoryService } from '_services/index';
+import { JobService, InventoryService, TextureService } from '_services/index';
 import { Woodworks, ProduceOneLog } from './Woodworks';
 import { ItemIds } from '_utilities/Enums';
 import { SlotStatus } from '_buildings/inventory/IInventory';
@@ -96,6 +96,21 @@ describe('Woodworks production (CAV-027 WDK/PJ)', () => {
 
     // Assert
     expect(JobService.Instance.jobs).toHaveLength(0);
+  });
+
+  it('WDK-16: Tick below state 4 preserves the construction texture', () => {
+    const woodworks = new Woodworks(new Vector3(0, 0, 0));
+    woodworks.object = {
+      material: {},
+      geometry: {},
+    } as any;
+    const getBuildingTexture = jest.fn();
+    (TextureService as unknown as { Instance: TextureService }).Instance =
+      { GetBuildingTexture: getBuildingTexture } as unknown as TextureService;
+
+    woodworks.Tick(1);
+
+    expect(getBuildingTexture).not.toHaveBeenCalledWith('Woodworks3');
   });
 
   it('WDK-03: reaching state 4 registers exactly one ProductionJob; Tick is idempotent (AC-1)', () => {
