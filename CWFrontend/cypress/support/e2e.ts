@@ -35,6 +35,22 @@ function triggerAtCell(event: string, x: number, y: number): void {
       // the container is anchored at the document top.
       cy.window().then((win: any) => win.scrollTo(0, 0));
       const rect = $container[0].getBoundingClientRect();
+      cy.wrap($container).trigger('mousemove', px - rect.left, py - rect.top, { eventConstructor: 'MouseEvent' });
+      if (event === 'click') {
+        // The game's armed-click handlers read placementPreview.canPlace,
+        // which only World.tick refreshes (PlacementService.SetPosition per
+        // RAF frame). Under RAF starvation the click would otherwise land on
+        // a stale cell/canPlace pair and be silently swallowed. Poll until a
+        // tick has consumed THIS hover: the preview's position mirrors
+        // selectedCell offset by its own width/2, height/2.
+        cy.window({ timeout: 30000 }).should((win: any) => {
+          const preview = win.__cw.services.PlacementService.Instance.placementPreview;
+          const cellX = preview.position.x - preview.width / 2;
+          const cellY = preview.position.y - preview.height / 2;
+          expect(Math.round(cellX), 'a tick consumed the hover (cell x)').to.eq(x);
+          expect(Math.round(cellY), 'a tick consumed the hover (cell y)').to.eq(y);
+        });
+      }
       cy.wrap($container).trigger(event, px - rect.left, py - rect.top, { eventConstructor: 'MouseEvent' });
     });
   });
