@@ -85,7 +85,14 @@ export class OperateProductionGoal extends CompositeGoal {
   // only advances its clock while its latch is engaged, so a disengaged
   // latch means "parking here produces nothing" (the below-threshold
   // stuck-worker bug this amendment removes).
-  private IsProductionEngaged(): boolean {
+    private IsProductionEngaged(): boolean {
+    // CAV-032: a depleted mine never parks a worker for processing - the
+    // production clock is switched off for good, so parking would idle the
+    // dwarf inside a mine that can no longer produce.
+    if ((this.building as Mine).depleted === true) {
+      return false;
+    }
+
     const threshold = GetStartThreshold(this.recipe);
     if (threshold <= 1) {
       return true;
@@ -182,10 +189,15 @@ export class OperateProductionGoal extends CompositeGoal {
     const inputStock = service.Count(this.building, firstEntry.item);
     const inputRoom = service.CanAccept(this.building, firstEntry.item, DWARF_CARRY_LIMIT);
 
-    // Phase 1 — haul: the output cannot fit the next cycle's yield, or it
-    // still holds output goods that must move while nothing can be
-    // processed (the landed single-input shape, unchanged).
-    const mustHaul = outputRoomForNextYield < this.recipe.outputPerInput ||
+    // CAV-032: a depleted mine's only work is the haul-out closure - drain
+    // the produced ore and the leftover fuel Logs into a storage house.
+    const depleted = (this.building as Mine).depleted === true;
+
+    // Phase 1 — haul: output that cannot fit the next yield must move, and
+    // depleted mines must drain all produced goods because they cannot
+    // produce again.
+    const mustHaul = depleted ||
+      outputRoomForNextYield < this.recipe.outputPerInput ||
       (outputStock > 0 && inputStock === 0 && inputRoom === 0);
 
     if (mustHaul && outputStock > 0) {
@@ -196,10 +208,23 @@ export class OperateProductionGoal extends CompositeGoal {
       this.completed = false;
       return;
     }
+    // Phase 1b (CAV-032) - depleted fuel drain: the mine no longer burns
+    // Logs, so its leftover fuel is plain goods. Withdraw the rest and let
+    // the store goal place it in the nearest storage with capacity - the
+    // input kind is no longer reserved for this building's input slots.
+    if (depleted && inputStock > 0) {
+      this.subGoals.Push(new StoreCarriedGoodsGoal(this.dwarf));
+      this.subGoals.Push(new WithdrawGoodsGoal(this.dwarf, this.building, firstEntry.item, DWARF_CARRY_LIMIT, doorCell));
+      this.subGoals.Push(new FollowPathGoal(this.dwarf, MapService.Instance.paths.ShortestUnweightedPath(from, doorCell)));
+      this.completed = false;
+      return;
+    }
 
     // Phase 2 — fetch (CAV-031, architecture D5): one input kind per trip.
+    // CAV-032: never fetch for a depleted mine - refilling a closed mine
+    // would strand the goods in a building that cannot use them.
     const fetchEntry = this.FindFetchEntry(service);
-    if (fetchEntry) {
+    if (!depleted && fetchEntry) {
       if (this.dwarf.carriedItem !== null && this.dwarf.carriedItem !== fetchEntry.item) {
         // The pick wants a kind the hands do not hold (the carried input
         // kind's slot is full): store the carried goods first — the next

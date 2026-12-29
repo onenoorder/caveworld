@@ -37,6 +37,13 @@ export const IRON_PER_STEEL = 3;
 export const COAL_PER_STEEL = 2;
 export const SECONDS_PER_STEELWORKS_CYCLE = 60;
 
+// CAV-032 (depletion): the story's product-fixed lifetime yield - a mine
+// gives 1024 items over its whole life and then it is depleted. A lifetime
+// counter (not an output-stock read: the 2 output slots hold only 128, the
+// worker hauls continuously) is compared against this cap; later balance
+// tuning is a data edit like its sibling constants above.
+export const MINE_LIFETIME_OUTPUT = 1024;
+
 // One recipe: what a production building consumes and produces, how long one
 // input takes, and how its slots are laid out (input slots first, then output
 // slots — the panel's row order).
