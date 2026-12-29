@@ -12,7 +12,7 @@ import {
 // story's fixed numbers live only here (AC-1/AC-2/AC-3/AC-8), the fail-safe
 // getter mirrors GetSlotCount/GetStartingGoods, and the slot-kind projection
 // is exhaustive over input-then-output rows. CAV-028 extends the data with
-// the Stoneworks entry (TC-R1/TC-R2/TC-R4): Stone -> 1 Brick over 45 s,
+// the Stoneworks entry (TC-R1/TC-R2/TC-R4): Stone -> 4 Bricks over 45 s,
 // 2 input + 2 output slots — the second production building, one more data
 // entry with zero shared-code change.
 describe('ProductionRecipes (CAV-027 PRD)', () => {
@@ -23,9 +23,9 @@ describe('ProductionRecipes (CAV-027 PRD)', () => {
     expect(PLANKS_PER_LOG).toBe(4);
     expect(PRODUCTION_WAIT_REPOLL_SECONDS).toBe(2);
     expect(Number.isInteger(PRODUCTION_WAIT_REPOLL_SECONDS)).toBe(true);
-    // CAV-028: the Stoneworks numbers (Q2 resolved — the user's own values).
+    // CAV-028: the Stoneworks production values.
     expect(SECONDS_PER_STONE).toBe(45);
-    expect(BRICKS_PER_STONE).toBe(1);
+    expect(BRICKS_PER_STONE).toBe(4);
   });
 
   it('PRD-02: the Woodworks recipe is Log → 4 Planks over 30 s with 2+2 slots (AC-7, AC-8)', () => {
@@ -43,7 +43,7 @@ describe('ProductionRecipes (CAV-027 PRD)', () => {
     expect(woodworks.outputSlots).toBe(2);
   });
 
-  it('TC-R1: the Stoneworks recipe is Stone → 1 Brick over 45 s with 2+2 slots (CAV-028)', () => {
+  it('TC-R1: the Stoneworks recipe is Stone → 4 Bricks over 45 s with 2+2 slots (CAV-028)', () => {
     // Arrange + Act
     const recipe = GetProductionRecipe('Stoneworks');
 

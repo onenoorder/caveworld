@@ -59,7 +59,7 @@ describe('Stoneworks production (CAV-028 WDK/PJ)', () => {
     InventoryService.Setup();
   });
 
-  it('TC-R1: the Stoneworks recipe is Stone -> 1 Brick over 45 s with 2+2 slots (AC-4, AC-6, AC-7)', () => {
+  it('TC-R1: the Stoneworks recipe is Stone -> 4 Bricks over 45 s with 2+2 slots (AC-4, AC-6, AC-7)', () => {
     // Arrange + Act
     const recipe = GetProductionRecipe('Stoneworks');
 
@@ -68,7 +68,7 @@ describe('Stoneworks production (CAV-028 WDK/PJ)', () => {
     const stoneworks = recipe as ProductionRecipe;
     expect(stoneworks.inputItem).toBe(ItemIds.Stone);
     expect(stoneworks.outputItem).toBe(ItemIds.Brick);
-    expect(stoneworks.outputPerInput).toBe(1);
+    expect(stoneworks.outputPerInput).toBe(4);
     expect(stoneworks.secondsPerInput).toBe(45);
     expect(stoneworks.inputSlots).toBe(2);
     expect(stoneworks.outputSlots).toBe(2);
@@ -88,10 +88,10 @@ describe('Stoneworks production (CAV-028 WDK/PJ)', () => {
     expect(BUILDING_SLOT_COUNTS).not.toHaveProperty('Stoneworks');
   });
 
-  it('TC-R4: exports the story constants — 45 s per stone, 1 brick per stone (AC-4)', () => {
+  it('TC-R4: exports the story constants — 45 s per stone, 4 bricks per stone (AC-4)', () => {
     // Arrange + Act + Assert — the fixed numbers, pinned at the consumer.
     expect(SECONDS_PER_STONE).toBe(45);
-    expect(BRICKS_PER_STONE).toBe(1);
+    expect(BRICKS_PER_STONE).toBe(4);
     expect(PRODUCTION_RECIPES.Stoneworks.secondsPerInput).toBe(SECONDS_PER_STONE);
     expect(PRODUCTION_RECIPES.Stoneworks.outputPerInput).toBe(BRICKS_PER_STONE);
   });
@@ -135,7 +135,7 @@ describe('Stoneworks production (CAV-028 WDK/PJ)', () => {
     expect(stoneworks.processingFrame).toBe(5);
 
     stoneworks.Tick(SECONDS_PER_STONE);
-    expect(InventoryService.Instance.Count(stoneworks, ItemIds.Brick)).toBe(1);
+    expect(InventoryService.Instance.Count(stoneworks, ItemIds.Brick)).toBe(4);
     stoneworks.Tick(0.016);
     expect(stoneworks.processingFrame).toBe(3);
   });
@@ -179,7 +179,7 @@ describe('Stoneworks production (CAV-028 WDK/PJ)', () => {
 
     // Assert — the state machine advanced on the plain field only.
     expect(stoneworks.processingFrame).toBe(3);
-    expect(InventoryService.Instance.Count(stoneworks, ItemIds.Brick)).toBe(1);
+    expect(InventoryService.Instance.Count(stoneworks, ItemIds.Brick)).toBe(4);
 
     // The mesh guard: an object without a material (a stripped or not-yet-
     // assembled mesh) short-circuits before the service lookup.
@@ -289,7 +289,7 @@ describe('Stoneworks production (CAV-028 WDK/PJ)', () => {
     expect(job.dwarfs).toHaveLength(1);
   });
 
-  it('TC-W1: 45 s of in-building delta completes exactly one stone into exactly 1 brick (AC-4)', () => {
+  it('TC-W1: 45 s of in-building delta completes exactly one stone into exactly 4 bricks (AC-4)', () => {
     // Arrange — built Stoneworks, one assigned worker inside, one input stone.
     const stoneworks = makeStoneworks();
     stoneworks.Tick(0.016);
@@ -304,9 +304,9 @@ describe('Stoneworks production (CAV-028 WDK/PJ)', () => {
 
     stoneworks.Tick(0.1);
 
-    // Assert — exactly one stone consumed, exactly one brick produced.
+    // Assert — exactly one stone consumed, exactly four bricks produced.
     expect(InventoryService.Instance.Count(stoneworks, ItemIds.Stone)).toBe(0);
-    expect(InventoryService.Instance.Count(stoneworks, ItemIds.Brick)).toBe(1);
+    expect(InventoryService.Instance.Count(stoneworks, ItemIds.Brick)).toBe(4);
   });
 
   it('TC-W5: the stone being worked stays visible in its input slot until its brick lands (honest WIP)', () => {
@@ -330,7 +330,7 @@ describe('Stoneworks production (CAV-028 WDK/PJ)', () => {
     stoneworks.Tick(25);
     const doneStock = InventoryService.Instance.GetBuildingStock(stoneworks);
     expect(doneStock[0]).toEqual({ itemType: null, count: 0, status: SlotStatus.Empty });
-    expect(doneStock[2]).toEqual({ itemType: ItemIds.Brick, count: 1, status: SlotStatus.Partial });
+    expect(doneStock[2]).toEqual({ itemType: ItemIds.Brick, count: 4, status: SlotStatus.Partial });
   });
 
   it('TC-W2/W3: processing pauses when the worker exits and resumes on re-entry (AC-4)', () => {
@@ -354,7 +354,7 @@ describe('Stoneworks production (CAV-028 WDK/PJ)', () => {
 
     // The remaining 5 s inside completes the stone (resume, not restart).
     stoneworks.Tick(5);
-    expect(InventoryService.Instance.Count(stoneworks, ItemIds.Brick)).toBe(1);
+    expect(InventoryService.Instance.Count(stoneworks, ItemIds.Brick)).toBe(4);
   });
 
   it('TC-W8: no assigned worker — elapsed freezes even with input stock (AC-3, AC-4)', () => {
@@ -421,7 +421,7 @@ describe('Stoneworks production (CAV-028 WDK/PJ)', () => {
     // Assert — exactly 3 stones consumed (each 0.5 s overshoot carries into
     // the next cycle: after 3 stones, 3 × 0.5 s remain banked).
     expect(InventoryService.Instance.Count(stoneworks, ItemIds.Stone)).toBe(0);
-    expect(InventoryService.Instance.Count(stoneworks, ItemIds.Brick)).toBe(3);
+    expect(InventoryService.Instance.Count(stoneworks, ItemIds.Brick)).toBe(12);
     expect(stoneworks.processingElapsed).toBeCloseTo(1.5, 5);
   });
 
@@ -445,7 +445,7 @@ describe('Stoneworks production (CAV-028 WDK/PJ)', () => {
     expect(() => ProduceOneStone(stoneworks, InventoryService.Instance)).toThrow(/capacity drifted/);
   });
 
-  it('TC-W4: the completion pair is exact across a series — 3 stones in, 3 bricks out, nothing lost', () => {
+  it('TC-W4: the completion pair is exact across a series — 3 stones in, 12 bricks out, nothing lost', () => {
     // Arrange
     const stoneworks = makeStoneworks();
     InventoryService.Instance.Add(stoneworks, ItemIds.Stone, 3);
@@ -455,9 +455,9 @@ describe('Stoneworks production (CAV-028 WDK/PJ)', () => {
     ProduceOneStone(stoneworks, InventoryService.Instance);
     ProduceOneStone(stoneworks, InventoryService.Instance);
 
-    // Assert — conservation: exactly -3 Stone, +3 Brick, no duplication.
+    // Assert — conservation: exactly -3 Stone, +12 Brick, no duplication.
     expect(InventoryService.Instance.Count(stoneworks, ItemIds.Stone)).toBe(0);
-    expect(InventoryService.Instance.Count(stoneworks, ItemIds.Brick)).toBe(3);
+    expect(InventoryService.Instance.Count(stoneworks, ItemIds.Brick)).toBe(12);
   });
 
   it('TC-J6: Work regenerates an OperateProductionTask whenever the stack drains (persistent job)', () => {

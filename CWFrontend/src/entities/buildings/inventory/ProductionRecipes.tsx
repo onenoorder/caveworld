@@ -12,12 +12,12 @@ export const PRODUCTION_WORKER_LIMIT = 1;
 export const SECONDS_PER_LOG = 30;
 export const PLANKS_PER_LOG = 4;
 export const PRODUCTION_WAIT_REPOLL_SECONDS = 2;
-// CAV-028 (Q2 resolved): the Stoneworks runs the user's own numbers - 45 s
-// per stone, 1 brick per stone - deliberately not the Woodworks precedent;
+// CAV-028: the Stoneworks runs at 45 s per stone and produces 4 bricks per
+// stone - deliberately not the Woodworks timing;
 // the shared pattern is the mechanism, per-building data is expected to
 // differ.
 export const SECONDS_PER_STONE = 45;
-export const BRICKS_PER_STONE = 1;
+export const BRICKS_PER_STONE = 4;
 
 // CAV-030 (architecture D1): the mine family's product-fixed numbers
 // (user decision 2026-12-29, not provisional) - one Log consumed every
