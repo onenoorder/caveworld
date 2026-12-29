@@ -134,11 +134,10 @@ export class DigGoal extends CompositeGoal {
           InventoryService.Instance.Give(this.dwarf, ItemIds.Stone, 1);
         }
 
-        // Once this dig cell is complete, haul any carried goods before the
-        // dig job is allowed to continue. This covers both partial loads and
-        // the full carry limit; StoreCarriedGoodsGoal waits until a storage
-        // or MainHouse has capacity, then the digger resumes with empty hands.
-        if (this.dwarf.carriedItem === ItemIds.Stone && this.dwarf.carriedCount > 0) {
+        // During a dig job, only interrupt for a full stone load. Partial
+        // loads are handled by the job's final StoreCarriedGoodsTask.
+        if (this.dwarf.carriedItem === ItemIds.Stone &&
+            this.dwarf.carriedCount >= STONE_TRIP_THRESHOLD) {
           this.delivering = true;
           this.subGoals.Push(new StoreCarriedGoodsGoal(this.dwarf));
           this.completed = false;

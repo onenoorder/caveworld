@@ -94,36 +94,34 @@ describe('DigGoal stone accrual and delivery (CAV-028 DG)', () => {
     digCell(dwarf, 2);
 
     expect(dwarf.dugCells).toBe(2);
-    expect(dwarf.carriedItem).toBeNull();
-    expect(dwarf.carriedCount).toBe(0);
+    expect(dwarf.carriedItem).toBe(ItemIds.Stone);
+    expect(dwarf.carriedCount).toBe(1);
     expect(MapService.Instance.Free).toHaveBeenCalledTimes(2);
   });
 
-  it('TC-DG2: the 2nd completed cell grants exactly 1 stone (single Give)', () => {
+  it('TC-DG2: the 2nd completed cell grants exactly 1 stone and keeps a partial load', () => {
     const dwarf = makeDwarf(4, 1);
 
     digCell(dwarf, 3);
     digCell(dwarf, 2);
 
     expect(dwarf.dugCells).toBe(2);
-    expect(dwarf.carriedItem).toBeNull();
-    expect(dwarf.carriedCount).toBe(0);
+    expect(dwarf.carriedItem).toBe(ItemIds.Stone);
+    expect(dwarf.carriedCount).toBe(1);
   });
 
-  it('TC-DG15: a partial carried load hauls after the dig and resumes empty-handed', () => {
+  it('TC-DG15: a partial carried load stays with the dwarf during the dig', () => {
     const dwarf = makeDwarf(4, 1);
     const storage = new SmallStorageHouse(new Vector3(30, 1, 0));
     storage.state = 4;
     (EntityService as any).Instance.buildings.push(storage);
 
-    const firstGoal = digCell(dwarf, 3);
-    expect(firstGoal.completed).toBe(true);
+    digCell(dwarf, 3);
+    digCell(dwarf, 2);
 
-    const digGoal = digCell(dwarf, 2);
-    expect(digGoal.completed).toBe(true);
-    expect(dwarf.carriedItem).toBeNull();
-    expect(dwarf.carriedCount).toBe(0);
-    expect(InventoryService.Instance.Count(storage, ItemIds.Stone)).toBe(1);
+    expect(dwarf.carriedItem).toBe(ItemIds.Stone);
+    expect(dwarf.carriedCount).toBe(1);
+    expect(InventoryService.Instance.Count(storage, ItemIds.Stone)).toBe(0);
   });
 
   it('TC-DG11: the tally increments exactly once per completed cell — at the Free seam only', () => {
@@ -304,8 +302,8 @@ describe('DigGoal stone accrual and delivery (CAV-028 DG)', () => {
     // "Job B": a fresh DigGoal instance — the 2nd cumulative cell grants.
     digCell(dwarf, 2);
     expect(dwarf.dugCells).toBe(2);
-    expect(dwarf.carriedItem).toBeNull();
-    expect(dwarf.carriedCount).toBe(0);
+    expect(dwarf.carriedItem).toBe(ItemIds.Stone);
+    expect(dwarf.carriedCount).toBe(1);
   });
 
   it('TC-DG10: delivery conserves the exact carried quantity, then the goal completes', () => {
