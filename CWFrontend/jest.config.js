@@ -140,12 +140,19 @@ module.exports = {
     // assertions, TC-T1/T2) and adding the Three.js-flavored entity wholesale
     // would pull untestable render plumbing into the gate — the same
     // ctor-only-subclass rationale the CAV-018 entry documents.
-    'src/entities/buildings/inventory/ProductionRecipes.tsx',
+        'src/entities/buildings/inventory/ProductionRecipes.tsx',
     'src/jobs/ProductionJob.tsx',
     'src/tasks/OperateProductionTask.tsx',
     'src/goals/OperateProductionGoal.tsx',
     'src/goals/DepositGoodsGoal.tsx',
     'src/entities/buildings/factories/Woodworks.tsx',
+    // Gated files (CAV-030, mine production): the shared Mine base joins the
+    // pool with its new drip-Tick suite (test design hazard R8 - the 100%
+    // gate silently does not apply unless the changed file is pooled). The
+    // name-only subclasses (CoalMine/IronMine and the inert trio) stay out
+    // per the ctor-only-subclass family rule; their behavior is covered
+    // through the Mine suite, Building.test, and the factory switch suite.
+    'src/entities/buildings/mines/Mine.tsx',
     // Test-strategy allow-list: excluded from the gate entirely.
     '!src/services/TextureService.tsx',
     '!src/entities/Cave.tsx',

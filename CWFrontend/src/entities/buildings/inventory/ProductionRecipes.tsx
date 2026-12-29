@@ -13,6 +13,16 @@ export const SECONDS_PER_LOG = 30;
 export const PLANKS_PER_LOG = 4;
 export const PRODUCTION_WAIT_REPOLL_SECONDS = 2;
 
+// CAV-030 (architecture D1): the mine family's product-fixed numbers
+// (user decision 2026-12-29, not provisional) - one Log consumed every
+// 30 s, one Coal/Iron dripped every 10 s (3 ore per Log overall),
+// production engaging only once the input holds 21+ Logs. Later balance
+// tuning is a data edit; the shipped values are the specified ones.
+export const SECONDS_PER_INPUT_MINE = 30;
+export const OUTPUT_PER_INPUT_MINE = 3;
+export const SECONDS_PER_OUTPUT_DRIP_MINE = 10;
+export const MINE_START_THRESHOLD_LOGS = 21;
+
 // One recipe: what a production building consumes and produces, how long one
 // input takes, and how its slots are laid out (input slots first, then output
 // slots — the panel's row order).
@@ -23,6 +33,29 @@ export interface ProductionRecipe {
   secondsPerInput: number;
   inputSlots: number;
   outputSlots: number;
+  // CAV-030 (architecture D3): the two optional drip/threshold fields.
+  // Absent = the burst behavior, exactly as shipped by CAV-027:
+  //   - secondsPerDrip: when set, the Tick runs a 1-unit drip boundary
+  //     every N seconds on ONE shared delta-accumulated clock beside the
+  //     input boundary (the read seam defaults to secondsPerInput, the
+  //     full-yield burst).
+  //   - startThreshold: when above 1, production engages only once the
+  //     input holds that many inputs (latch semantics: holds while the
+  //     input is non-empty, re-arms after it empties); the read seam
+  //     defaults to 1 so every existing entry keeps its exact behavior.
+  secondsPerDrip?: number;
+  startThreshold?: number;
+}
+
+// CAV-030: the single read seams for the optional fields - every consumer
+// (Mine.Tick, OperateProductionGoal) goes through these, never an inline
+// default, so the burst/threshold defaults live in exactly one place.
+export function GetSecondsPerDrip(recipe: ProductionRecipe): number {
+  return recipe.secondsPerDrip ?? recipe.secondsPerInput;
+}
+
+export function GetStartThreshold(recipe: ProductionRecipe): number {
+  return recipe.startThreshold ?? 1;
 }
 
 // The Woodworks recipe — the story's fixed numbers live only here (AC-8:
@@ -35,9 +68,37 @@ export const PRODUCTION_RECIPES: Record<string, ProductionRecipe> = {
     inputItem: ItemIds.Log,
     outputItem: ItemIds.Planks,
     outputPerInput: PLANKS_PER_LOG,
-    secondsPerInput: SECONDS_PER_LOG,
+        secondsPerInput: SECONDS_PER_LOG,
     inputSlots: 2,
     outputSlots: 2,
+  },
+  // CAV-030 (architecture D1): the mine family flips from inert to
+  // productive through these two data entries alone - recipe presence is
+  // the gate, so Goldmine/Crystalmine/Mithrilmine (no entry) stay inert
+  // with zero code paths, and a future productive mine is one entry more.
+  // Keys are the CONSTRUCTION names the mine constructors pass via super()
+  // (lowercase second word - not the BuildingIds enum casing).
+  // Product-fixed numbers (2026-12-29): 1 Log per 30 s, 1 ore per 10 s
+  // drip (3 per Log), 21-Log start threshold, 1 input + 2 output slots.
+  Coalmine: {
+    inputItem: ItemIds.Log,
+    outputItem: ItemIds.Coal,
+    outputPerInput: OUTPUT_PER_INPUT_MINE,
+    secondsPerInput: SECONDS_PER_INPUT_MINE,
+    inputSlots: 1,
+    outputSlots: 2,
+    secondsPerDrip: SECONDS_PER_OUTPUT_DRIP_MINE,
+    startThreshold: MINE_START_THRESHOLD_LOGS,
+  },
+  Ironmine: {
+    inputItem: ItemIds.Log,
+    outputItem: ItemIds.Iron,
+    outputPerInput: OUTPUT_PER_INPUT_MINE,
+    secondsPerInput: SECONDS_PER_INPUT_MINE,
+    inputSlots: 1,
+    outputSlots: 2,
+    secondsPerDrip: SECONDS_PER_OUTPUT_DRIP_MINE,
+    startThreshold: MINE_START_THRESHOLD_LOGS,
   },
 };
 

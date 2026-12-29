@@ -7,6 +7,11 @@
 // change (numeric id 0 stable, so phase-2 serialization ids stay unchanged) —
 // and Log is appended as the 11th member (id 10): the production input trees
 // yield through the existing harvest pipeline and the Woodworks consumes.
+// CAV-030 (architecture D4): Coal and Iron append at the tail. The invariant
+// is append-only - no existing member shifts, phase-2 serialization ids stay
+// stable - and Coal is a new member distinct from Charcoal (id 6). Absolute
+// ids are pinned nowhere: tests assert the tail property, so a parallel
+// append (e.g. CAV-028's Brick) stacks cleanly at merge.
 // Extending this enum later is a data change, not a logic change.
 export enum ItemIds {
   Planks,
@@ -19,5 +24,7 @@ export enum ItemIds {
   Water,
   Crystal,
   Bamboo,
-  Log
+  Log,
+  Coal,
+  Iron
 }
