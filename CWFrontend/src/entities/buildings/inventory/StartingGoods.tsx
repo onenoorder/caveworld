@@ -17,12 +17,12 @@ export interface StartingGoodsEntry {
   count: number;
 }
 
-// CAV-027: the game starts with 128 Bamboo, 32 Stone, 20 Logs, and 40 Planks.
+// CAV-027: the game starts with 128 Bamboo, 32 Stone, 64 Logs, and 40 Planks.
 export const STARTING_GOODS: Record<StartingGoodsBuildingName, StartingGoodsEntry[]> = {
   MainHouse: [
     { itemType: ItemIds.Bamboo, count: 128 },
     { itemType: ItemIds.Stone, count: 32 },
-    { itemType: ItemIds.Log, count: 20 },
+    { itemType: ItemIds.Log, count: 64 },
     { itemType: ItemIds.Planks, count: 40 },
   ],
 };

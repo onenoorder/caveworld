@@ -1,8 +1,9 @@
 import { Vector3 } from 'three';
-import { EntityService, MapService, InventoryService } from '_services/index';
+import { EntityService, MapService, InventoryService, TextureService, JobService } from '_services/index';
 import { ItemIds } from '_utilities/Enums';
 import { SmallStorageHouse, TinyHouse } from '_buildings/index';
 import { Woodworks } from '_buildings/factories/index';
+import { CoalMine } from '_buildings/mines/CoalMine';
 import { GetProductionRecipe, ProductionRecipe } from '_buildings/inventory/ProductionRecipes';
 import { OperateProductionGoal } from './OperateProductionGoal';
 import { CollectGoodsGoal } from './CollectGoodsGoal';
@@ -38,8 +39,8 @@ function makeDwarf(x: number, y: number): IDwarf {
 // FollowPathGoal: the facing-dependent completion check of its WalkGoal legs
 // can never fire on a raw loop (the DigGoal.test integrate precedent).
 function integrateWalk(dwarf: IDwarf, velocity: Vector3): void {
-  dwarf.position.x += velocity.x * dwarf.direction.x;
-  dwarf.position.y += velocity.y * dwarf.direction.y;
+  dwarf.velocity.add(velocity);
+  dwarf.position.add(dwarf.velocity.clone().multiply(dwarf.direction).multiply(new Vector3(0.1, 0.1, 0.1)));
 }
 
 function setupPathDouble() {
@@ -63,6 +64,28 @@ function makeBuiltWoodworks(): Woodworks {
 
 function recipeOf(woodworks: Woodworks): ProductionRecipe {
   return GetProductionRecipe('Woodworks') as ProductionRecipe;
+}
+
+// CAV-030: a fully built Coalmine through the real six-stage Build path
+// (the TextureService boundary double covers GetMineConstructionTexture and
+// GetMineTexture), with its threshold recipe.
+function makeBuiltCoalMine(): CoalMine {
+  const fakeTexture = { dispose: jest.fn() } as any;
+  (TextureService as any).Instance = {
+    Destroy: jest.fn(),
+    GetTexture: jest.fn(() => fakeTexture),
+    GetBuildingTexture: jest.fn(() => fakeTexture),
+    GetBuildingTextureWithState: jest.fn(() => fakeTexture),
+    GetMineConstructionTexture: jest.fn(() => fakeTexture),
+    GetMineTexture: jest.fn(() => fakeTexture),
+  };
+  const mine = new CoalMine(new Vector3(0, 0, 0));
+  mine.BuildObject();
+  for (let stage = 0; stage < 6; stage++) {
+    mine.Build(mine.buildTotal / 6);
+  }
+  expect(mine.state).toBe(6);
+  return mine;
 }
 
 describe('OperateProductionGoal (CAV-027 OPG)', () => {
@@ -264,7 +287,7 @@ describe('OperateProductionGoal (CAV-027 OPG)', () => {
     // Act — activate, then walk-integrate the returned velocity (the DGG walk
     // contract). Once parked, the building consumes input logs (its Tick);
     // the hold ends at the first boundary (OPG-10's verified path).
-        goal.Run(0.1);
+    goal.Run(0.1);
     let guard = 0;
     while (!goal.completed && guard < 4000) {
       const velocity = goal.Run(0.1);
@@ -303,7 +326,7 @@ describe('OperateProductionGoal (CAV-027 OPG)', () => {
     const goal = new OperateProductionGoal(dwarf, woodworks, recipeOf(woodworks));
 
     // Act — walk-integrate to completion.
-        goal.Run(0.1);
+    goal.Run(0.1);
     let guard = 0;
     while (!goal.completed && guard < 4000) {
       const velocity = goal.Run(0.1);
@@ -407,5 +430,103 @@ describe('OperateProductionGoal (CAV-027 OPG)', () => {
 
     // Assert — completed after the bounded hold (the OPG-02 window end).
     expect(goal.completed).toBe(true);
+  });
+});
+// CAV-030 test design suite OPG-M (G1..G4): the threshold-aware park/hold
+// amendment against a real built Coalmine. The one in-scope shared-code
+// change (architecture D5): parking inside a below-threshold mine that
+// never produces is the stuck-worker bug; the fetch phase builds toward
+// the threshold instead. The Woodworks suite above stays green unmodified
+// (default threshold 1 = the latch check is trivially satisfied).
+describe('OperateProductionGoal mine latch awareness (CAV-030 OPG-M)', () => {
+  beforeEach(() => {
+    JobService.Setup();
+    InventoryService.Setup();
+    EntityService.Setup({ add: jest.fn(), remove: jest.fn(), clear: jest.fn() } as any);
+    setupPathDouble();
+  });
+
+  it('OPG-M1 (G1): a below-threshold mine does NOT get a process park - the dwarf fetches instead', () => {
+    // Arrange - built Coalmine holding 8 Logs (below the 21 threshold),
+    // logs available at a storage: the mine cannot produce yet.
+    const mine = makeBuiltCoalMine();
+    InventoryService.Instance.Add(mine, ItemIds.Log, 8);
+    const storage = new SmallStorageHouse(new Vector3(8, 8, 0));
+    storage.state = 4;
+    InventoryService.Instance.Add(storage, ItemIds.Log, 6);
+    EntityService.Instance.buildings.push(storage);
+    const dwarf = makeDwarf(7, 7);
+    const goal = new OperateProductionGoal(dwarf, mine, mine.recipe as ProductionRecipe);
+
+    // Act
+    goal.Run(0.016);
+
+    // Assert - the fetch phase (Collect + Deposit legs), never the park.
+    expect(mine.productionEngaged).toBe(false);
+    expect(goal.subGoals.Size()).toBe(2);
+    expect(goal.subGoals.Peek()).toBeInstanceOf(CollectGoodsGoal);
+  });
+
+  it('OPG-M2 (G2): no fetchable stock anywhere - the below-threshold mine yields the bounded wait, never a stuck park', () => {
+    // Arrange - 8 Logs in the mine, nothing fetchable anywhere.
+    const mine = makeBuiltCoalMine();
+    InventoryService.Instance.Add(mine, ItemIds.Log, 8);
+    const dwarf = makeDwarf(7, 7);
+    const goal = new OperateProductionGoal(dwarf, mine, mine.recipe as ProductionRecipe);
+
+    // Act - through the repoll window.
+    goal.Run(0.5);
+    goal.Run(0.5);
+    goal.Run(1.1);
+
+    // Assert - the bounded wait completes so WhatsNext re-decides.
+    expect(goal.subGoals.Size()).toBe(0);
+    expect(goal.completed).toBe(true);
+    expect(mine.productionEngaged).toBe(false);
+  });
+
+  it('OPG-M3 (G3): the latch engaged - the goal parks at the door like any production building', () => {
+    // Arrange - engaged mine (21+ Logs), the dwarf starts at the door cell.
+    const mine = makeBuiltCoalMine();
+    InventoryService.Instance.Add(mine, ItemIds.Log, 21);
+    mine.Tick(0.016);
+    expect(mine.productionEngaged).toBe(true);
+    const dwarf = makeDwarf(0, 0);
+    const goal = new OperateProductionGoal(dwarf, mine, mine.recipe as ProductionRecipe);
+
+    // Act - activate, drain the trivial walk, then hold passes.
+    goal.Run(0.1);
+    goal.Run(0.1);
+    goal.Run(0.1);
+
+    // Assert - parked: no legs, hold engaged, not completed.
+    expect(goal.subGoals.Size()).toBe(0);
+    expect((goal as any).holding).toBe(true);
+    expect(goal.completed).toBe(false);
+    expect(dwarf.position.x).toBe(0);
+    expect(dwarf.position.y).toBe(0);
+  });
+
+  it('OPG-M4 (G4): the latch disengages mid-hold (input emptied under the worker) - the hold hands back', () => {
+    // Arrange - engaged mine; the dwarf holds at the door.
+    const mine = makeBuiltCoalMine();
+    InventoryService.Instance.Add(mine, ItemIds.Log, 21);
+    mine.Tick(0.016);
+    const dwarf = makeDwarf(0, 0);
+    const goal = new OperateProductionGoal(dwarf, mine, mine.recipe as ProductionRecipe);
+    goal.Run(0.1);
+    goal.Run(0.1);
+    expect((goal as any).holding).toBe(true);
+
+    // Act - the input empties (a haul withdrew the logs / delivery dried up).
+    InventoryService.Instance.Remove(mine, ItemIds.Log, 21);
+    goal.Run(0.1);
+
+            // Assert - the latch broke the hold: the goal completes (control back to
+    // WhatsNext, which re-decides fetch-toward-threshold instead of idling
+    // inside). The flag itself intentionally stays set through the handback
+    // (the same shape as the OPG-05c log-vanish handback).
+    expect(goal.completed).toBe(true);
+    expect(goal.subGoals.Size()).toBe(0);
   });
 });

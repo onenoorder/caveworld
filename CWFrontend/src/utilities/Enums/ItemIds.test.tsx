@@ -1,41 +1,67 @@
 import { ItemIds } from '_utilities/Enums';
 
 // CAV-022 test design suite E (ENM-01): provisional item id enum members —
-// the architecture D4 taxonomy (Planks, Stone, Steel, Tool, Cogwheel, Food,
-// Charcoal, Water, Crystal) with CAV-023's appended Bamboo as the 10th member
-// (numeric append — existing ids stay stable). CAV-027 (D1): Wood renames to
-// Planks (member-name only — id 0 unchanged) and Log is appended as the 11th
-// member (id 10, the production input). CAV-028 (D3): Brick is appended as
-// the 12th member (id 11, after Log — the as-built append-only convention;
-// the story's "after Bamboo" wording predates the Log append): the
-// Stoneworks production output.
-describe('ItemIds provisional taxonomy (CAV-022 ENM-01, CAV-023/027/028 appends)', () => {
-  it('defines exactly the twelve provisional members as distinct numeric ids', () => {
-    // Arrange
-    const members = ['Planks', 'Stone', 'Steel', 'Tool', 'Cogwheel', 'Food', 'Charcoal', 'Water', 'Crystal', 'Bamboo', 'Log', 'Brick'];
-
-    // Act
+// the architecture D4 taxonomy with append-only additions through CAV-030.
+describe('ItemIds provisional taxonomy (CAV-022 ENM-01, CAV-023/027/028/030 appends)', () => {
+  it('defines fourteen distinct numeric members', () => {
+    const members = [
+      'Planks', 'Stone', 'Steel', 'Tool', 'Cogwheel', 'Food', 'Charcoal',
+      'Water', 'Crystal', 'Bamboo', 'Log', 'Brick', 'Coal', 'Iron',
+    ];
     const ids = members.map(member => (ItemIds as any)[member]);
 
-    // Assert — every member exists, is numeric, and unique (enum semantics).
     for (const id of ids) {
       expect(typeof id).toBe('number');
     }
-    expect(new Set(ids).size).toBe(12);
+    expect(new Set(ids).size).toBe(14);
   });
 
-  it('appends Brick as the 12th member and keeps every pre-existing numeric id stable (TC-E1, CAV-028)', () => {
-    // Arrange + Act
-    const stableIds = ['Planks', 'Stone', 'Steel', 'Tool', 'Cogwheel', 'Food', 'Charcoal', 'Water', 'Crystal', 'Bamboo', 'Log']
-      .map(member => (ItemIds as any)[member]);
+  it('appends Brick after Log and preserves the existing ids (CAV-028)', () => {
+    const stableIds = [
+      'Planks', 'Stone', 'Steel', 'Tool', 'Cogwheel', 'Food', 'Charcoal',
+      'Water', 'Crystal', 'Bamboo', 'Log',
+    ].map(member => (ItemIds as any)[member]);
 
-    // Assert — Brick's id is exactly the next free numeric slot; every
-    // pre-existing id is untouched (phase-2 serialization stable).
     expect(ItemIds.Planks).toBe(0);
     expect(ItemIds.Stone).toBe(1);
     expect(ItemIds.Bamboo).toBe(9);
     expect(ItemIds.Log).toBe(10);
     expect(ItemIds.Brick).toBe(11);
     expect(new Set(stableIds).size).toBe(11);
+  });
+});
+
+// CAV-030: appended ids are checked by their tail property so a parallel
+// append (such as Brick) remains stable regardless of merge order.
+describe('ItemIds CAV-030 appends (Coal, Iron)', () => {
+  const PRE_EXISTING = [
+    'Planks', 'Stone', 'Steel', 'Tool', 'Cogwheel', 'Food', 'Charcoal',
+    'Water', 'Crystal', 'Bamboo', 'Log', 'Brick',
+  ];
+  const APPENDED = ['Coal', 'Iron'];
+
+  it('keeps pre-existing ids stable and appends Coal/Iron after them', () => {
+    const snapshot: Record<string, number> = {
+      Planks: 0, Stone: 1, Steel: 2, Tool: 3, Cogwheel: 4, Food: 5,
+      Charcoal: 6, Water: 7, Crystal: 8, Bamboo: 9, Log: 10, Brick: 11,
+    };
+    const preIds = PRE_EXISTING.map(member => (ItemIds as any)[member]);
+    const tailIds = APPENDED.map(member => (ItemIds as any)[member]);
+
+    PRE_EXISTING.forEach((member, i) => expect(preIds[i]).toBe(snapshot[member]));
+    const maxPre = Math.max(...preIds);
+    for (const id of tailIds) {
+      expect(Number.isInteger(id)).toBe(true);
+      expect(id).toBeGreaterThan(maxPre);
+    }
+  });
+
+  it('keeps Coal and Iron distinct from each other and Charcoal', () => {
+    const ids = [...APPENDED, 'Charcoal'].map(member => (ItemIds as any)[member]);
+
+    expect(new Set(ids).size).toBe(3);
+    expect(ItemIds.Coal).not.toBe(ItemIds.Charcoal);
+    expect(ItemIds.Iron).not.toBe(ItemIds.Charcoal);
+    expect(ItemIds.Coal).not.toBe(ItemIds.Iron);
   });
 });

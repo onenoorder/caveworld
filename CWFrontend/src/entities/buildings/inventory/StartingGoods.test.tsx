@@ -13,7 +13,7 @@ import { MainHouse } from '_houses/index';
 
 describe('StartingGoods (CAV-024 SG)', () => {
   describe('table shape', () => {
-    it('SG-01: MainHouse starts with 128 Bamboo, 32 Stone, 20 Logs, and 40 Planks (CAV-027)', () => {
+    it('SG-01: MainHouse starts with 128 Bamboo, 32 Stone, 64 Logs, and 40 Planks (CAV-027)', () => {
       // Arrange + Act
       const entries = STARTING_GOODS.MainHouse;
 
@@ -21,7 +21,7 @@ describe('StartingGoods (CAV-024 SG)', () => {
       expect(entries).toEqual([
         { itemType: ItemIds.Bamboo, count: 128 },
         { itemType: ItemIds.Stone, count: 32 },
-        { itemType: ItemIds.Log, count: 20 },
+        { itemType: ItemIds.Log, count: 64 },
         { itemType: ItemIds.Planks, count: 40 },
       ]);
     });
@@ -73,7 +73,7 @@ describe('StartingGoods (CAV-024 SG)', () => {
       expect(roundTripped).toEqual([
         { itemType: ItemIds.Bamboo, count: 128 },
         { itemType: ItemIds.Stone, count: 32 },
-        { itemType: ItemIds.Log, count: 20 },
+        { itemType: ItemIds.Log, count: 64 },
         { itemType: ItemIds.Planks, count: 40 },
       ]);
       expect(roundTripped[0].itemType).toEqual(entries[0].itemType);

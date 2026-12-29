@@ -133,6 +133,45 @@ describe('Woodworks recipe-driven slot layout (CAV-027 CFG-06)', () => {
   });
 });
 
+// CAV-030 (architecture D1/D2): the mine slot layouts resolve through the two
+// new recipe entries - 1 Log input slot + 2 ore output slots = 3 each - and
+// the recipeless mine names keep the 0-slot fail-safe (inert mines stay
+// stockless exactly as before, R5).
+describe('Mine recipe-driven slot layout (CAV-030 CFG-07)', () => {
+  beforeEach(() => {
+    const fakeTexture = { dispose: jest.fn() } as any;
+    (TextureService as any).Instance = {
+      Destroy: jest.fn(),
+      GetTexture: jest.fn(() => fakeTexture),
+      GetBuildingTexture: jest.fn(() => fakeTexture),
+      GetBuildingTextureWithState: jest.fn(() => fakeTexture),
+    };
+  });
+
+  it.each([
+    ['Coalmine', 3],
+    ['Ironmine', 3],
+  ])('CFG-07a: GetSlotCount consults the recipe - %s resolves %s slots (1 input + 2 output)', (name, expected) => {
+    // Arrange + Act + Assert - the recipe entries alone lay out the mines'
+    // inventories; the plain-count table stays untouched (mine names were
+    // never in BUILDING_SLOT_COUNTS).
+    expect(GetProductionRecipe(name)).not.toBeNull();
+    expect(GetSlotCount(name)).toBe(expected);
+  });
+
+  it('CFG-07b: the recipeless mine names keep the 0-slot fail-safe (inert mines)', () => {
+    // Arrange + Act + Assert - Goldmine/Crystalmine/Mithrilmine resolve 0
+    // slots exactly as before the story; unknown names unchanged.
+    expect(GetProductionRecipe('Goldmine')).toBeNull();
+    expect(GetSlotCount('Goldmine')).toBe(0);
+    expect(GetProductionRecipe('Crystalmine')).toBeNull();
+    expect(GetSlotCount('Crystalmine')).toBe(0);
+    expect(GetProductionRecipe('Mithrilmine')).toBeNull();
+    expect(GetSlotCount('Mithrilmine')).toBe(0);
+    expect(GetSlotCount('NotAMine')).toBe(0);
+  });
+});
+
 // CAV-028 (architecture D1): the Stoneworks re-layout — the provisional 8
 // becomes the recipe-driven 2 input (Stone) + 2 output (Brick) = 4, the
 // Woodworks precedent; the shadow row is gone (single source of truth).
