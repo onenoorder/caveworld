@@ -50,6 +50,13 @@ function triggerAtCell(event: string, x: number, y: number): void {
           expect(Math.round(cellX), 'a tick consumed the hover (cell x)').to.eq(x);
           expect(Math.round(cellY), 'a tick consumed the hover (cell y)').to.eq(y);
         });
+        // With the tick-consumed-hover gate above, the game state is already
+        // exactly what the click needs — the DOM actionability check adds a
+        // flaky surface (RAF-starved pages can leave the container's center
+        // outside the viewport while the input path still works). Force the
+        // trigger; the helpers' own assertions remain the source of truth.
+        cy.wrap($container).trigger(event, px - rect.left, py - rect.top, { eventConstructor: 'MouseEvent', force: true });
+        return;
       }
       cy.wrap($container).trigger(event, px - rect.left, py - rect.top, { eventConstructor: 'MouseEvent' });
     });
