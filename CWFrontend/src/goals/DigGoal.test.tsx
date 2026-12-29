@@ -80,31 +80,30 @@ describe('DigGoal stone accrual and delivery (CAV-028 DG)', () => {
     setupPathDouble();
   });
 
-  it('TC-R4: exports the digger constants as plain data (3 cells per stone, trip at 3)', () => {
-    expect(DIG_CELLS_PER_STONE).toBe(3);
+  it('TC-R4: exports the digger constants as plain data (2 cells per stone, trip at 3)', () => {
+    expect(DIG_CELLS_PER_STONE).toBe(2);
     expect(STONE_TRIP_THRESHOLD).toBe(3);
   });
 
-  it('TC-DG1: the first two completed cells grant nothing', () => {
+  it('TC-DG1: the first completed cell grants nothing and the second grants one stone', () => {
     const dwarf = makeDwarf(4, 1);
 
     digCell(dwarf, 3);
     digCell(dwarf, 2);
 
     expect(dwarf.dugCells).toBe(2);
-    expect(dwarf.carriedItem).toBeNull();
-    expect(dwarf.carriedCount).toBe(0);
+    expect(dwarf.carriedItem).toBe(ItemIds.Stone);
+    expect(dwarf.carriedCount).toBe(1);
     expect(MapService.Instance.Free).toHaveBeenCalledTimes(2);
   });
 
-  it('TC-DG2: the 3rd completed cell grants exactly 1 stone (single Give)', () => {
+  it('TC-DG2: the 2nd completed cell grants exactly 1 stone (single Give)', () => {
     const dwarf = makeDwarf(4, 1);
 
     digCell(dwarf, 3);
     digCell(dwarf, 2);
-    digCell(dwarf, 1);
 
-    expect(dwarf.dugCells).toBe(3);
+    expect(dwarf.dugCells).toBe(2);
     expect(dwarf.carriedItem).toBe(ItemIds.Stone);
     expect(dwarf.carriedCount).toBe(1);
   });
@@ -128,7 +127,7 @@ describe('DigGoal stone accrual and delivery (CAV-028 DG)', () => {
     expect(MapService.Instance.Free).toHaveBeenCalledTimes(1);
   });
 
-  it('TC-DG3: a 12-cell tunnel accrues exactly 4 stones — 3 hauled to storage, 1 carried', () => {
+  it('TC-DG3: a 12-cell tunnel accrues exactly 6 stones — 6 hauled to storage', () => {
     const dwarf = makeDwarf(13, 1);
     const storage = new SmallStorageHouse(new Vector3(30, 1, 0));
     storage.state = 4;
@@ -140,12 +139,12 @@ describe('DigGoal stone accrual and delivery (CAV-028 DG)', () => {
       digCell(dwarf, 12 - cell);
     }
 
-    // 4 grants total (cells 3, 6, 9, 12): the cell-9 trip delivered 3, the
-    // cell-12 grant stays carried.
+    // 6 grants total (one every two cells). The threshold trips at 6 and 12
+    // completed cells, delivering the carried stones to storage.
     expect(dwarf.dugCells).toBe(12);
-    expect(InventoryService.Instance.Count(storage, ItemIds.Stone)).toBe(3);
-    expect(dwarf.carriedItem).toBe(ItemIds.Stone);
-    expect(dwarf.carriedCount).toBe(1);
+    expect(InventoryService.Instance.Count(storage, ItemIds.Stone)).toBe(6);
+    expect(dwarf.carriedItem).toBeNull();
+    expect(dwarf.carriedCount).toBe(0);
   });
 
   it('TC-DG5: at 3 carried stones the goal interrupts into the storage trip — never the Stoneworks', () => {
@@ -224,12 +223,11 @@ describe('DigGoal stone accrual and delivery (CAV-028 DG)', () => {
 
     digCell(dwarf, 3);
     digCell(dwarf, 2);
-    digCell(dwarf, 1); // grant cell — Give rejects against the Bamboo cargo
 
-    expect(dwarf.dugCells).toBe(3);
+    expect(dwarf.dugCells).toBe(2);
     expect(dwarf.carriedItem).toBe(ItemIds.Bamboo);
     expect(dwarf.carriedCount).toBe(2);
-    expect(MapService.Instance.Free).toHaveBeenCalledTimes(3);
+    expect(MapService.Instance.Free).toHaveBeenCalledTimes(2);
   });
 
   it('TC-DG9: with no storage the digger wait-polls in place, then delivers when one appears', () => {
@@ -279,15 +277,14 @@ describe('DigGoal stone accrual and delivery (CAV-028 DG)', () => {
     storage.state = 4;
     (EntityService as any).Instance.buildings.push(storage);
 
-    // "Job A": two cells — no grant yet.
+    // "Job A": one cell — no grant yet.
     digCell(dwarf, 3);
-    digCell(dwarf, 2);
-    expect(dwarf.dugCells).toBe(2);
+    expect(dwarf.dugCells).toBe(1);
     expect(dwarf.carriedCount).toBe(0);
 
-    // "Job B": a fresh DigGoal instance — the 3rd cumulative cell grants.
-    digCell(dwarf, 1);
-    expect(dwarf.dugCells).toBe(3);
+    // "Job B": a fresh DigGoal instance — the 2nd cumulative cell grants.
+    digCell(dwarf, 2);
+    expect(dwarf.dugCells).toBe(2);
     expect(dwarf.carriedItem).toBe(ItemIds.Stone);
     expect(dwarf.carriedCount).toBe(1);
   });

@@ -25,7 +25,7 @@ export interface IDwarf extends ITickableEntity, IWithTextureService, CarriedGoo
 	// CAV-028 (architecture D4): the digger's completed-cell tally - plain
 	// data, monotonic for the dwarf's life, never reset (AC-1: grants persist
 	// across dig cells and jobs). Single writer: DigGoal, at the once-per-cell
-	// completion seam (digProgress 140 -> MapService.Free). The 1-per-3-cells
+	// completion seam (digProgress 140 -> MapService.Free). The 1-per-2-cells
 	// rule reads dugCells % DIG_CELLS_PER_STONE - never the carried count,
 	// which delivery drains.
 	dugCells: number;

@@ -5,13 +5,13 @@ import { CompositeGoal, FollowPathGoal } from '_goals/index';
 import { StoreCarriedGoodsGoal } from './StoreCarriedGoodsGoal';
 import { ItemIds } from '_utilities/Enums';
 
-// CAV-028 tunables (architecture D4): one stone per three completed dig
+// CAV-028 tunables (architecture D4): one stone per two completed dig
 // cells (Q3 resolved: a section IS one fully dug cave cell), and the digger
 // breaks off for a delivery trip at three carried stones (Q1 resolved: the
 // destination is the nearest storage house — never the Stoneworks' input
 // slots; the Stoneworks worker owns the collect leg). Plain data, colocated
 // with the seam owner — manipulable by test fixtures.
-export const DIG_CELLS_PER_STONE = 3;
+export const DIG_CELLS_PER_STONE = 2;
 export const STONE_TRIP_THRESHOLD = 3;
 
 export class DigGoal extends CompositeGoal {
@@ -125,7 +125,7 @@ export class DigGoal extends CompositeGoal {
         // CAV-028 (architecture D4): the once-per-cell completion seam.
         // The tally lives on the dwarf (persisting across cells, tasks and
         // jobs — AC-1) and increments exactly here, never on walks or
-        // interrupted digs (TC-DG11). Every 3rd completed cell grants
+        // interrupted digs (TC-DG11). Every 2nd completed cell grants
         // exactly 1 stone into the carried goods (Give rejects a foreign
         // kind whole — never throws, TC-DG7).
         this.dwarf.dugCells += 1;
