@@ -4,7 +4,8 @@ import { IDwarf } from '_entities/dwarfs/index';
 import { CompositeGoal, FollowPathGoal } from '_goals/index';
 import { IBuilding } from '_buildings/index';
 import { InventoryService } from '_services/index';
-import { ProductionRecipe, PRODUCTION_WAIT_REPOLL_SECONDS } from '_buildings/inventory/ProductionRecipes';
+import { ProductionRecipe, PRODUCTION_WAIT_REPOLL_SECONDS, GetStartThreshold } from '_buildings/inventory/ProductionRecipes';
+import { Mine } from '_buildings/mines/Mine';
 import { FindNearestStorageWithStock } from './GoodsSourceFinder';
 import { CollectGoodsGoal } from './CollectGoodsGoal';
 import { DepositGoodsGoal } from './DepositGoodsGoal';
@@ -55,6 +56,23 @@ export class OperateProductionGoal extends CompositeGoal {
     door.x = Math.floor(door.x);
     door.y = Math.floor(door.y);
     return door;
+  }
+
+  // CAV-030 (architecture D5): the production-latch read for the park/hold
+  // conditions. Returns true when the building requires no threshold (the
+  // burst default - every landed factory) or when a threshold building's
+  // latch is engaged. The contract the goal relies on: a threshold building
+  // only advances its clock while its latch is engaged, so a disengaged
+  // latch means "parking here produces nothing" (the below-threshold
+  // stuck-worker bug this amendment removes).
+  private IsProductionEngaged(): boolean {
+    const threshold = GetStartThreshold(this.recipe);
+    if (threshold <= 1) {
+      return true;
+    }
+
+    const mine = this.building as Mine;
+    return mine.productionEngaged === true;
   }
 
   // True when the dwarf stands inside the building footprint (the
@@ -117,11 +135,15 @@ export class OperateProductionGoal extends CompositeGoal {
       return;
     }
 
-    // Phase 3 — process: a log is in the input and the output can take its
-    // planks. Park at the door cell; the building's Tick does the timed work
-    // while the dwarf is inside. The hold ends at the next log boundary (or
-    // when the conditions flip) — bounded by SECONDS_PER_LOG.
-    if (inputStock > 0 && outputRoomForNextYield >= this.recipe.outputPerInput) {
+    // Phase 3 — process: a log is in the input, the output can take the
+    // next yield, and (CAV-030) the production latch is engaged - parking
+    // inside a below-threshold mine that never produces while fetchable
+    // logs sit elsewhere is the stuck-worker bug the latch check removes;
+    // the fetch phase above builds the input toward the threshold instead.
+    // Park at the door cell; the building's Tick does the timed work
+    // while the dwarf is inside. The hold ends at the next boundary (or
+    // when the conditions flip).
+    if (inputStock > 0 && outputRoomForNextYield >= this.recipe.outputPerInput && this.IsProductionEngaged()) {
       this.subGoals.Push(new FollowPathGoal(this.dwarf, MapService.Instance.paths.ShortestUnweightedPath(from, doorCell)));
       this.completed = false;
       return;
@@ -165,8 +187,12 @@ export class OperateProductionGoal extends CompositeGoal {
       }
     } else if (this.holding) {
       const service = InventoryService.Instance;
+      // CAV-030: the hold also breaks when the production latch disengages
+      // (a threshold mine whose input emptied under the worker) - the next
+      // decision fetches toward the threshold instead of idling inside.
       const stillProcessable = service.Count(this.building, this.recipe.inputItem) > 0 &&
-        service.CanAccept(this.building, this.recipe.outputItem, this.recipe.outputPerInput) >= this.recipe.outputPerInput;
+        service.CanAccept(this.building, this.recipe.outputItem, this.recipe.outputPerInput) >= this.recipe.outputPerInput &&
+        this.IsProductionEngaged();
       if (!this.IsInsideFootprint() || !stillProcessable) {
         // Conditions flipped (log processed out, output filled, dwarf pushed
         // off the footprint): hand control back to WhatsNext immediately.
@@ -198,7 +224,7 @@ export class OperateProductionGoal extends CompositeGoal {
 
     const inputStock = service.Count(this.building, this.recipe.inputItem);
     const outputRoom = service.CanAccept(this.building, this.recipe.outputItem, this.recipe.outputPerInput);
-    if (inputStock > 0 && outputRoom >= this.recipe.outputPerInput) {
+    if (inputStock > 0 && outputRoom >= this.recipe.outputPerInput && this.IsProductionEngaged()) {
       this.lastInputStock = inputStock;
       return true;
     }
