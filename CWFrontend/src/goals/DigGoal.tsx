@@ -4,15 +4,16 @@ import { IDwarf } from '_entities/dwarfs/index';
 import { CompositeGoal, FollowPathGoal } from '_goals/index';
 import { StoreCarriedGoodsGoal } from './StoreCarriedGoodsGoal';
 import { ItemIds } from '_utilities/Enums';
+import { DWARF_CARRY_LIMIT } from '_entities/dwarfs/CarriedGoods';
 
 // CAV-028 tunables (architecture D4): one stone per two completed dig
 // cells (Q3 resolved: a section IS one fully dug cave cell), and the digger
-// breaks off for a delivery trip at three carried stones (Q1 resolved: the
-// destination is the nearest storage house — never the Stoneworks' input
+// breaks off for a delivery trip when carried stones reach the inventory limit (Q1 resolved: the
+// destination is the nearest storage house or MainHouse — never the Stoneworks' input
 // slots; the Stoneworks worker owns the collect leg). Plain data, colocated
 // with the seam owner — manipulable by test fixtures.
 export const DIG_CELLS_PER_STONE = 2;
-export const STONE_TRIP_THRESHOLD = 3;
+export const STONE_TRIP_THRESHOLD = DWARF_CARRY_LIMIT;
 
 export class DigGoal extends CompositeGoal {
   target: Vector3;
@@ -133,12 +134,11 @@ export class DigGoal extends CompositeGoal {
           InventoryService.Instance.Give(this.dwarf, ItemIds.Stone, 1);
         }
 
-        // The trip threshold reads at every cell boundary, not only at
-        // grant time (robust against exotic carry-in states). At >= 3
-        // stones the digger interrupts and delivers to the nearest storage
-        // house (Q1); carried stones never exceed 3 in reachable states
-        // (TC-DG5/TC-DG6).
-        if (this.dwarf.carriedItem === ItemIds.Stone && this.dwarf.carriedCount >= STONE_TRIP_THRESHOLD) {
+        // Once this dig cell is complete, haul any carried goods before the
+        // dig job is allowed to continue. This covers both partial loads and
+        // the full carry limit; StoreCarriedGoodsGoal waits until a storage
+        // or MainHouse has capacity, then the digger resumes with empty hands.
+        if (this.dwarf.carriedItem === ItemIds.Stone && this.dwarf.carriedCount > 0) {
           this.delivering = true;
           this.subGoals.Push(new StoreCarriedGoodsGoal(this.dwarf));
           this.completed = false;

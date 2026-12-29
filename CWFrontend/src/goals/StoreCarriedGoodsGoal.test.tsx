@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import { EntityService, InventoryService, MapService } from '_services/index';
-import { SmallStorageHouse } from '_buildings/index';
+import { MainHouse, SmallStorageHouse } from '_buildings/index';
 import { ItemIds } from '_utilities/Enums';
 import { StoreCarriedGoodsGoal } from './StoreCarriedGoodsGoal';
 
@@ -60,6 +60,20 @@ describe('StoreCarriedGoodsGoal', () => {
 
     expect(goal.completed).toBe(true);
     expect(InventoryService.Instance.Count(storage, ItemIds.Bamboo)).toBe(6);
+    expect(dwarf.carriedCount).toBe(0);
+  });
+
+  it('stores a full load in the MainHouse when no storage house has capacity', () => {
+    const dwarf = makeDwarf();
+    const mainHouse = new MainHouse(new Vector3(1, 1, 0));
+    (EntityService as any).Instance.buildings.push(mainHouse);
+    const goal = new StoreCarriedGoodsGoal(dwarf);
+
+    for (let index = 0; index < 8 && !goal.completed; index++)
+      goal.Run(0.3);
+
+    expect(goal.completed).toBe(true);
+    expect(InventoryService.Instance.Count(mainHouse, ItemIds.Bamboo)).toBe(6);
     expect(dwarf.carriedCount).toBe(0);
   });
 });

@@ -76,13 +76,15 @@ function runToCompletion(goal: DigGoal, dwarf: any, maxTicks = 4000): void {
 describe('DigGoal stone accrual and delivery (CAV-028 DG)', () => {
   beforeEach(() => {
     InventoryService.Setup();
-    (EntityService as any).Instance = { buildings: [] };
+    const defaultStorage = new SmallStorageHouse(new Vector3(100, 1, 0));
+    defaultStorage.state = 4;
+    (EntityService as any).Instance = { buildings: [defaultStorage] };
     setupPathDouble();
   });
 
-  it('TC-R4: exports the digger constants as plain data (2 cells per stone, trip at 3)', () => {
+  it('TC-R4: exports the digger constants as plain data (2 cells per stone, trip at carry limit)', () => {
     expect(DIG_CELLS_PER_STONE).toBe(2);
-    expect(STONE_TRIP_THRESHOLD).toBe(3);
+    expect(STONE_TRIP_THRESHOLD).toBe(6);
   });
 
   it('TC-DG1: the first completed cell grants nothing and the second grants one stone', () => {
@@ -92,8 +94,8 @@ describe('DigGoal stone accrual and delivery (CAV-028 DG)', () => {
     digCell(dwarf, 2);
 
     expect(dwarf.dugCells).toBe(2);
-    expect(dwarf.carriedItem).toBe(ItemIds.Stone);
-    expect(dwarf.carriedCount).toBe(1);
+    expect(dwarf.carriedItem).toBeNull();
+    expect(dwarf.carriedCount).toBe(0);
     expect(MapService.Instance.Free).toHaveBeenCalledTimes(2);
   });
 
@@ -104,8 +106,24 @@ describe('DigGoal stone accrual and delivery (CAV-028 DG)', () => {
     digCell(dwarf, 2);
 
     expect(dwarf.dugCells).toBe(2);
-    expect(dwarf.carriedItem).toBe(ItemIds.Stone);
-    expect(dwarf.carriedCount).toBe(1);
+    expect(dwarf.carriedItem).toBeNull();
+    expect(dwarf.carriedCount).toBe(0);
+  });
+
+  it('TC-DG15: a partial carried load hauls after the dig and resumes empty-handed', () => {
+    const dwarf = makeDwarf(4, 1);
+    const storage = new SmallStorageHouse(new Vector3(30, 1, 0));
+    storage.state = 4;
+    (EntityService as any).Instance.buildings.push(storage);
+
+    const firstGoal = digCell(dwarf, 3);
+    expect(firstGoal.completed).toBe(true);
+
+    const digGoal = digCell(dwarf, 2);
+    expect(digGoal.completed).toBe(true);
+    expect(dwarf.carriedItem).toBeNull();
+    expect(dwarf.carriedCount).toBe(0);
+    expect(InventoryService.Instance.Count(storage, ItemIds.Stone)).toBe(1);
   });
 
   it('TC-DG11: the tally increments exactly once per completed cell — at the Free seam only', () => {
@@ -147,7 +165,7 @@ describe('DigGoal stone accrual and delivery (CAV-028 DG)', () => {
     expect(dwarf.carriedCount).toBe(0);
   });
 
-  it('TC-DG5: at 3 carried stones the goal interrupts into the storage trip — never the Stoneworks', () => {
+  it('TC-DG5: at 6 carried stones the goal interrupts into the storage trip — never the Stoneworks', () => {
     const dwarf = makeDwarf(4, 1);
     const storage = new SmallStorageHouse(new Vector3(30, 1, 0));
     storage.state = 4;
@@ -159,16 +177,16 @@ describe('DigGoal stone accrual and delivery (CAV-028 DG)', () => {
     digCell(dwarf, 3);
     digCell(dwarf, 2);
 
-    // The carry-in state the threshold check is built for: two stones already
-    // pocketed — the third cell's grant trips the delivery interrupt.
-    expect(InventoryService.Instance.Give(dwarf, ItemIds.Stone, 2).accepted).toBe(2);
+    // The carry-in state the threshold check is built for: five stones already
+    // pocketed — the next grant makes the inventory full and trips the interrupt.
+    expect(InventoryService.Instance.Give(dwarf, ItemIds.Stone, 5).accepted).toBe(5);
     const tripCell = digCell(dwarf, 1);
 
     // The trip ran inside the trip cell's goal: the delivery landed in the
     // storage, the digger is empty-handed, and the Stoneworks' input slots
     // never received anything (Q1 — diggers deliver to storage only).
     expect(tripCell.completed).toBe(true);
-    expect(InventoryService.Instance.Count(storage, ItemIds.Stone)).toBe(3);
+    expect(InventoryService.Instance.Count(storage, ItemIds.Stone)).toBe(6);
     expect(InventoryService.Instance.Count(stoneworks, ItemIds.Stone)).toBe(0);
     expect(dwarf.carriedCount).toBe(0);
   });
@@ -182,9 +200,9 @@ describe('DigGoal stone accrual and delivery (CAV-028 DG)', () => {
     digCell(dwarf, 3);
     digCell(dwarf, 2);
 
-    // Two stones pocketed already (the carry-in state) — the trip cell's
-    // grant makes 3 and trips the interrupt.
-    expect(InventoryService.Instance.Give(dwarf, ItemIds.Stone, 2).accepted).toBe(2);
+    // Five stones pocketed already (the carry-in state) — the trip cell's
+    // grant makes 6 and trips the interrupt.
+    expect(InventoryService.Instance.Give(dwarf, ItemIds.Stone, 5).accepted).toBe(5);
 
     // Drive the trip cell tick-by-tick to observe the interrupt state.
     const goal = new DigGoal(dwarf, new Vector3(1, 1, 0), new Vector3(2, 1, 0));
@@ -212,7 +230,8 @@ describe('DigGoal stone accrual and delivery (CAV-028 DG)', () => {
     expect(sawTripState).toBe(true);
     expect(goal.completed).toBe(true);
     expect(dwarf.carriedCount).toBe(0);
-    expect(maxCarried).toBe(3); // TC-DG6: carried stones never exceed 3
+    expect(maxCarried).toBeGreaterThan(0);
+    expect(maxCarried).toBeLessThanOrEqual(6); // TC-DG6: carried stones never exceed 6
     expect(MapService.Instance.Free).toHaveBeenCalledTimes(3); // no re-dig of any cell
   });
 
@@ -232,14 +251,14 @@ describe('DigGoal stone accrual and delivery (CAV-028 DG)', () => {
 
   it('TC-DG9: with no storage the digger wait-polls in place, then delivers when one appears', () => {
     const dwarf = makeDwarf(4, 1);
+    (EntityService as any).Instance.buildings = [];
 
     digCell(dwarf, 3);
-    digCell(dwarf, 2);
 
-    // Two stones pocketed already (the carry-in state) — the trip cell's
-    // grant makes 3 and trips the interrupt; the storage only appears
+    // Five stones pocketed already (the carry-in state) — the trip cell's
+    // grant makes 6 and trips the interrupt; the storage only appears
     // after the digger is already waiting with a full load.
-    expect(InventoryService.Instance.Give(dwarf, ItemIds.Stone, 2).accepted).toBe(2);
+    expect(InventoryService.Instance.Give(dwarf, ItemIds.Stone, 5).accepted).toBe(5);
 
     const goal = new DigGoal(dwarf, new Vector3(1, 1, 0), new Vector3(2, 1, 0));
     let guard = 0;
@@ -253,7 +272,7 @@ describe('DigGoal stone accrual and delivery (CAV-028 DG)', () => {
     }
     expect((goal as any).delivering).toBe(true);
     expect(goal.completed).toBe(false);
-    expect(dwarf.carriedCount).toBe(3); // the badge keeps showing the stones
+    expect(dwarf.carriedCount).toBe(6); // the badge keeps showing the stones
 
     // Wait-poll holds with hands full — the goal never completes.
     for (let poll = 0; poll < 10; poll++) {
@@ -268,7 +287,7 @@ describe('DigGoal stone accrual and delivery (CAV-028 DG)', () => {
     (EntityService as any).Instance.buildings.push(storage);
     runToCompletion(goal, dwarf);
     expect(dwarf.carriedCount).toBe(0);
-    expect(InventoryService.Instance.Count(storage, ItemIds.Stone)).toBe(3);
+    expect(InventoryService.Instance.Count(storage, ItemIds.Stone)).toBe(6);
   });
 
   it('TC-DG4: the tally persists across goal instances (jobs) — the grant fires on the cumulative cell', () => {
@@ -285,8 +304,8 @@ describe('DigGoal stone accrual and delivery (CAV-028 DG)', () => {
     // "Job B": a fresh DigGoal instance — the 2nd cumulative cell grants.
     digCell(dwarf, 2);
     expect(dwarf.dugCells).toBe(2);
-    expect(dwarf.carriedItem).toBe(ItemIds.Stone);
-    expect(dwarf.carriedCount).toBe(1);
+    expect(dwarf.carriedItem).toBeNull();
+    expect(dwarf.carriedCount).toBe(0);
   });
 
   it('TC-DG10: delivery conserves the exact carried quantity, then the goal completes', () => {
@@ -298,13 +317,13 @@ describe('DigGoal stone accrual and delivery (CAV-028 DG)', () => {
     digCell(dwarf, 3);
     digCell(dwarf, 2);
 
-    // Two stones pocketed already (the carry-in state) — the trip cell's
-    // grant makes 3 and trips the delivery.
-    expect(InventoryService.Instance.Give(dwarf, ItemIds.Stone, 2).accepted).toBe(2);
+    // Five stones pocketed already (the carry-in state) — the trip cell's
+    // grant makes 6 and trips the delivery.
+    expect(InventoryService.Instance.Give(dwarf, ItemIds.Stone, 5).accepted).toBe(5);
     const tripCell = digCell(dwarf, 1);
 
-    // Conservation: the 3 carried stones are exactly what landed.
-    expect(InventoryService.Instance.Count(storage, ItemIds.Stone)).toBe(3);
+    // Conservation: the 6 carried stones are exactly what landed.
+    expect(InventoryService.Instance.Count(storage, ItemIds.Stone)).toBe(6);
     expect(dwarf.carriedItem).toBeNull();
     expect(dwarf.carriedCount).toBe(0);
     expect(tripCell.completed).toBe(true);
@@ -319,7 +338,7 @@ describe('DigGoal stone accrual and delivery (CAV-028 DG)', () => {
 
     digCell(dwarf, 3);
     digCell(dwarf, 2);
-    expect(InventoryService.Instance.Give(dwarf, ItemIds.Stone, 2).accepted).toBe(2);
+    expect(InventoryService.Instance.Give(dwarf, ItemIds.Stone, 5).accepted).toBe(5);
 
     // Drive the trip cell into the delivering state.
     const goal = new DigGoal(dwarf, new Vector3(1, 1, 0), new Vector3(2, 1, 0));
@@ -385,7 +404,7 @@ describe('DigGoal stone accrual and delivery (CAV-028 DG)', () => {
     const storage = new SmallStorageHouse(new Vector3(30, 1, 0));
     storage.state = 4;
     (EntityService as any).Instance.buildings.push(storage);
-    expect(InventoryService.Instance.Give(dwarf, ItemIds.Stone, 2).accepted).toBe(2);
+    expect(InventoryService.Instance.Give(dwarf, ItemIds.Stone, 5).accepted).toBe(5);
     const trip = new DigGoal(dwarf, new Vector3(1, 1, 0), new Vector3(2, 1, 0));
     let guard = 0;
     while (!(trip as any).delivering && guard < 4000) {

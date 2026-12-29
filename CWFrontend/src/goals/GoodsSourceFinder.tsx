@@ -56,8 +56,11 @@ export function FindNearestStorageWithCapacity(item: ItemIds, from: Vector3): IB
   let nearestDistance = Infinity;
 
   for (const building of EntityService.Instance.buildings) {
-    if (!IsStorage(building) ||
-        InventoryService.Instance.CanAccept(building, item, 1) <= 0) {
+    if (InventoryService.Instance.CanAccept(building, item, 1) <= 0) {
+      continue;
+    }
+
+    if (!IsStorage(building) && building.name !== 'MainHouse') {
       continue;
     }
 
