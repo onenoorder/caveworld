@@ -110,7 +110,11 @@ class Stoneworks extends Factory {
   }
 
   private AdvanceProcessingFrame(delta: number, isProcessing: boolean): void {
-    if (!isProcessing || this.state !== 4) {
+    if (this.state !== 4) {
+      this.processingFrameElapsed = 0;
+      return;
+    }
+    if (!isProcessing) {
       this.processingFrameElapsed = 0;
       this.SetProcessingFrame(3);
       return;
@@ -125,6 +129,9 @@ class Stoneworks extends Factory {
   }
 
   private SetProcessingFrame(frame: number): void {
+    if (this.state !== 4) {
+      return;
+    }
     this.processingFrame = frame;
     if (!this.object ||
         !this.object.material ||

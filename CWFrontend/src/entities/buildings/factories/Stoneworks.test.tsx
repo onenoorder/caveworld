@@ -228,6 +228,30 @@ describe('Stoneworks production (CAV-028 WDK/PJ)', () => {
     expect(JobService.Instance.jobs).toHaveLength(0);
   });
 
+  it('TC-B1: construction textures 0-3 stay visible until the Stoneworks is built', () => {
+    const fakeTexture = { dispose: jest.fn() } as any;
+    const getBuildingTexture = jest.fn(() => fakeTexture);
+    const getBuildingTextureWithState = jest.fn(() => fakeTexture);
+    (TextureService as any).Instance = {
+      GetBuildingTexture: getBuildingTexture,
+      GetBuildingTextureWithState: getBuildingTextureWithState,
+    };
+    const stoneworks = new Stoneworks(new Vector3(0, 0, 0));
+    stoneworks.BuildObject();
+
+    expect(stoneworks.state).toBe(0);
+    stoneworks.Tick(1);
+    expect(getBuildingTexture).not.toHaveBeenCalled();
+
+    for (let state = 1; state <= 3; state += 1) {
+      stoneworks.Build(stoneworks.buildTotal / 4);
+      expect(stoneworks.state).toBe(state);
+      expect(getBuildingTextureWithState).toHaveBeenLastCalledWith('Stoneworks', state);
+      stoneworks.Tick(1);
+      expect(getBuildingTexture).not.toHaveBeenCalled();
+    }
+  });
+
   it('TC-J1: reaching state 4 registers exactly one ProductionJob; Tick is idempotent (AC-3)', () => {
     // Arrange
     const stoneworks = makeStoneworks();
