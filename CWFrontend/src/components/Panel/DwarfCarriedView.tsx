@@ -3,11 +3,15 @@ import { DwarfPanelView } from './panelViews';
 import { DwarfKind } from '_utilities/Enums';
 import { ItemIds } from '_utilities/Enums';
 
-// CAV-021 (UX design): the dwarf panel body — exactly two rows (Kind and
-// Carried) inside a 3px kind-color left-border accent on the body container
-// (one accent, never per-row stripes). Carried format is the CAV-019 UD2
-// contract verbatim: `${count} × ${item}`; the explicit empty-handed state
-// renders for carriedCount === 0 AND for the absent-contract fallback (D6).
+// CAV-021 (UX design): the dwarf panel body — the Kind and Carried rows plus
+// the CAV-033 state rows (Goal and Job) inside a 3px kind-color left-border
+// accent on the body container (one accent, never per-row stripes). Carried
+// format is the CAV-019 UD2 contract verbatim: `${count} × ${item}`; the
+// explicit empty-handed state renders for carriedCount === 0 AND for the
+// absent-contract fallback (D6). CAV-033: Goal/Job render the view-model
+// labels; the mapper's fallbacks ('Idle' goal / 'None' job) render as the
+// dim explicit states, the same honesty rule as Empty-handed/Homeless —
+// no invented entities, no click handlers.
 
 const COLORS = {
   parchment: '#f4e8c8',
@@ -53,6 +57,24 @@ export function DwarfCarriedView({ view }: { view: DwarfPanelView }): JSX.Elemen
         <li className="row" style={rowStyle}>
           <span className="row__label" style={labelStyle}>Kind</span>
           <span className="row__value" data-dwarf-kind style={valueStyle}>{view.kindLabel}</span>
+        </li>
+        <li className="row row--goal" data-goal style={rowStyle}>
+          <span className="row__label" style={labelStyle}>Goal</span>
+          <span
+            className="row__value"
+            style={view.goalLabel === 'Idle' ? { ...valueStyle, color: COLORS.parchmentDim } : valueStyle}
+          >
+            {view.goalLabel}
+          </span>
+        </li>
+        <li className="row row--job" data-job style={rowStyle}>
+          <span className="row__label" style={labelStyle}>Job</span>
+          <span
+            className="row__value"
+            style={view.jobLabel === 'None' ? { ...valueStyle, color: COLORS.parchmentDim } : valueStyle}
+          >
+            {view.jobLabel}
+          </span>
         </li>
         <li className="row row--home" data-home style={rowStyle}>
           <span className="row__label" style={labelStyle}>Home</span>

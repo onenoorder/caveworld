@@ -26,10 +26,17 @@ export interface DwarfPanelView {
   // Position in EntityService.dwarfs — the header renders `${kindLabel} #${index + 1}`
   // (UX design; the registry is stable today, no dwarf removal exists).
   index: number;
-  hasCarriedContract: boolean;
+    hasCarriedContract: boolean;
   carriedItem: ItemIds | null;
   carriedCount: number;
   homeName?: string | null;
+  // CAV-033: the dwarf's current goal and job. goalLabel defers to the
+  // active sub-goal for composites (CompositeGoal.GetName already unwinds
+  // the stack); job is null when the dwarf holds no job — the mapper
+  // projects the explicit 'Idle' / 'None' fallbacks and the component
+  // renders them as plain states, never invented entities.
+  goalLabel: string;
+  jobLabel: string;
 }
 
 const KIND_LABELS: Record<DwarfKind, string> = {
@@ -69,8 +76,15 @@ export function GetDwarfPanelView(dwarf: IDwarf): DwarfPanelView {
     kindLabel: KIND_LABELS[dwarf.kind],
     index: EntityService.Instance.dwarfs.indexOf(dwarf),
     hasCarriedContract,
-    carriedItem: hasCarriedContract ? dwarf.carriedItem : null,
+        carriedItem: hasCarriedContract ? dwarf.carriedItem : null,
     carriedCount: hasCarriedContract ? dwarf.carriedCount : 0,
     homeName: dwarf.home?.name ?? null,
+    // CAV-033: goal/job labels straight off the IDwarf read surface
+    // (IDwarf.goal: IGoal, IDwarf.job: IJob | null). IGoal.GetName() already
+    // defers to the active sub-goal for composites (CompositeGoal.GetName),
+    // so no goal-tree walking is re-derived here; a null job means no job —
+    // the view reports the plain 'None' fallback.
+    goalLabel: dwarf.goal?.GetName() ?? 'Idle',
+    jobLabel: dwarf.job?.name ?? 'None',
   };
 }

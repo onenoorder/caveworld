@@ -53,9 +53,11 @@ function makeDwarf(kind: DwarfKind, carriedItem: ItemIds | null, carriedCount: n
     object: {} as any,
     height: 1,
     width: 1,
-    kind,
+        kind,
     carriedItem,
     carriedCount,
+    goal: { GetName: () => 'Idle' } as any,
+    job: null,
     BuildObject: () => ({}) as any,
     Destroy: () => undefined,
     Tick: () => undefined,
@@ -191,7 +193,7 @@ describe('GetDwarfPanelView (PVW)', () => {
     expect(view.carriedCount).toBe(0);
   });
 
-  it('PVW-08: projects the dwarf home name', () => {
+    it('PVW-08: projects the dwarf home name', () => {
     const dwarf = makeDwarf(DwarfKind.BLUE, null, 0);
     const home = { name: 'SmallHouse' } as any;
     (dwarf as any).home = home;
@@ -200,5 +202,35 @@ describe('GetDwarfPanelView (PVW)', () => {
     const view = GetDwarfPanelView(dwarf);
 
     expect(view.homeName).toBe('SmallHouse');
+  });
+
+  it('PVW-09: goal label maps from IGoal.GetName() passthrough (CAV-033)', () => {
+    // Arrange — a dwarf in a dig goal; the label defers to the goal itself
+    // (CompositeGoal.GetName already unwinds the sub-goal stack upstream).
+    const dwarf = makeDwarf(DwarfKind.RED, null, 0);
+    (dwarf as any).goal = { GetName: () => 'Dig Down' } as any;
+    stubEntityService([dwarf]);
+
+    // Act
+    const view = GetDwarfPanelView(dwarf);
+
+    // Assert — pass-through, never re-derived: the exact name the seam serves.
+    expect(view.goalLabel).toBe('Dig Down');
+  });
+
+  it('PVW-10: job label maps from IJob.name; a null job maps to None (CAV-033)', () => {
+    // Arrange — same dwarf shape, two states: assigned vs idle.
+    const busy = makeDwarf(DwarfKind.GREEN, null, 0);
+    (busy as any).job = { name: 'TinyHouse' } as any;
+    const idle = makeDwarf(DwarfKind.GREEN, null, 0);
+    stubEntityService([busy, idle]);
+
+    // Act
+    const busyView = GetDwarfPanelView(busy);
+    const idleView = GetDwarfPanelView(idle);
+
+    // Assert — the job name verbatim; the explicit idle fallback.
+    expect(busyView.jobLabel).toBe('TinyHouse');
+    expect(idleView.jobLabel).toBe('None');
   });
 });

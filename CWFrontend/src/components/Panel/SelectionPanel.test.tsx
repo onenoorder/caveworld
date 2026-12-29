@@ -71,9 +71,11 @@ function makeDwarf(): IDwarf {
     object: {} as any,
     height: 1,
     width: 1,
-    kind: DwarfKind.RED,
+        kind: DwarfKind.RED,
     carriedItem: ItemIds.Stone,
     carriedCount: 3,
+    goal: { GetName: () => 'Dig Down' } as any,
+    job: { name: 'TinyHouse' } as any,
     BuildObject: () => ({}) as any,
     Destroy: () => undefined,
     Tick: () => undefined,
@@ -193,5 +195,23 @@ describe('SelectionPanel (SPN)', () => {
 
     // Assert — the fail-safe no-selection policy, not an empty shell.
     expect(screen.queryByTestId('selection-panel')).toBeNull();
+  });
+
+  it('SPN-06: a dwarf selection renders the Goal and Job rows (CAV-033)', () => {
+    // Arrange — the double carries goal {GetName: 'Dig Down'} and job
+    // {name: 'TinyHouse'}; the live bridge must map and render both rows.
+    const dwarf = makeDwarf();
+    const { select } = setupInteractionDouble(null);
+    stubSeams([dwarf]);
+
+    // Act
+    render(<SelectionPanel />);
+    act(() => select(dwarf));
+
+    // Assert — CAV-033 rows visible end-to-end through the panel root.
+    expect(screen.getByText('Goal')).toBeInTheDocument();
+    expect(screen.getByText('Dig Down')).toBeInTheDocument();
+    expect(screen.getByText('Job')).toBeInTheDocument();
+    expect(screen.getByText('TinyHouse')).toBeInTheDocument();
   });
 });
