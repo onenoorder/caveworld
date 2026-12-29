@@ -29,6 +29,11 @@ function triggerAtCell(event: string, x: number, y: number): void {
   });
   cellScreenPosition(x, y).then(({ x: px, y: py }) => {
     cy.get('div[style*="width: 80%"]').then(($container: any) => {
+      // A prior command may have scrolled the page (toolbar clicks scroll the
+      // icon into view), pushing the container's center out of the viewport
+      // and failing trigger's actionability check. Snap the page back first —
+      // the container is anchored at the document top.
+      cy.window().then((win: any) => win.scrollTo(0, 0));
       const rect = $container[0].getBoundingClientRect();
       cy.wrap($container).trigger(event, px - rect.left, py - rect.top, { eventConstructor: 'MouseEvent' });
     });

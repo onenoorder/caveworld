@@ -19,11 +19,25 @@ import { clickCell, seedStorage } from '../support/e2e';
 // haul leg: worker trips ≤ 6 bricks each to the storage. The 45 s boundary
 // itself is unit-proven (TC-W1/W6) — one real stone is processed live in
 // E2E-03's release phase.
+// Boot plateau geometry (probed via the live buildable/workable maps — the
+// "More space" boot strips): the y=64 corridor runs x105..132 with the
+// MainHouse at x117..120, so the Stoneworks sits at the corridor's left end
+// and the dig directive starts at the same corridor edge digging LEFT into
+// rock. Three seeded storages flank the site (stones at 112, Bamboo at 114,
+// Planks at 116 — footprints 2 wide each, no overlap with the 5-wide site):
+// the construction goods stage fast from them, and the digger's delivered
+// stones land in the nearest one (112). The dig commit auto-disarms the tool
+// (TryPlaceJob's toggle-off), so no disarm click follows the strip.
 const DWARF_CELL = { x: 132, y: 64 };
-const PLACEMENT_CELL = { x: 121, y: 64 };
-const STORAGE_CELL = { x: 126, y: 64 };
-const DIG_START_CELL = { x: 113, y: 64 };
-const DIG_END_CELL = { x: 107, y: 64 }; // 6 cells: grants at cell 3 and cell 6 → one 3-stone trip
+const PLACEMENT_CELL = { x: 107, y: 64 };
+const STORAGE_CELL = { x: 112, y: 64 };
+const BAMBOO_STORAGE_CELL = { x: 114, y: 64 };
+const PLANKS_STORAGE_CELL = { x: 116, y: 64 };
+const RELEASE_STORAGE_CELL = { x: 128, y: 64 }; // fresh storage for E2E-03's release leg
+const DIG_START_CELL = { x: 105, y: 64 };
+const DIG_END_CELL = { x: 96, y: 64 }; // 9 rock cells: grants at cells 3, 6, 9 → one 3-stone trip (1 stone per 3 dug cells)
+const BAMBOO = 9;
+const PLANKS = 0;
 const STONE = 1;
 const BRICK = 11;
 
@@ -55,7 +69,6 @@ function expectStoneworksPlaceable(): void {
     expect(map.CanPlaceDig({ x: DIG_END_CELL.x, y: DIG_END_CELL.y, z: 0 }), 'CanPlaceDig the dig end').to.eq(true);
   });
 }
-
 function entityAtPlacement(win: any) {
   return win.__cw.services.EntityService.Instance.GetEntityAtPosition({ x: PLACEMENT_CELL.x, y: PLACEMENT_CELL.y, z: 0 });
 }
@@ -66,43 +79,62 @@ describe('CAV-028 Stoneworks production (TC-E2E1)', () => {
   it('E2E-01: a digger delivers accrued stones, the Stoneworks completes, one worker runs it, bricks reach storage', () => {
     prep();
 
-    // Arrange — stones seeded in a storage (the worker's fetch source); one
-    // free dwarf nearby (it digs, delivers, then builds and operates).
+    // Arrange — storages seeded on the corridor: stones for the fetch leg,
+    // Bamboo + Planks for the construction goods staging (the site stages
+    // fast from the flanks instead of the distant MainHouse fallback); one
+    // free dwarf (it digs, delivers, then builds and operates). The seed
+    // baseline is captured so the delivery assertion proves GROWTH (the
+    // digger's 3-stone trip), not the pre-seeded stock.
     seedStorage(STORAGE_CELL.x, STORAGE_CELL.y, STONE, 40);
+    seedStorage(BAMBOO_STORAGE_CELL.x, BAMBOO_STORAGE_CELL.y, BAMBOO, 40);
+    seedStorage(PLANKS_STORAGE_CELL.x, PLANKS_STORAGE_CELL.y, PLANKS, 40);
+    let seededStones = 0;
     cy.window().then((win: any) => {
+      const storages = win.__cw.services.EntityService.Instance.buildings.filter(
+        (b: any) => b.name === 'SmallStorageHouse'
+      );
+      seededStones = storages.reduce((sum: number, s: any) => sum + win.__cw.services.InventoryService.Instance.Count(s, STONE), 0);
       win.__cw.helpers.addDwarf(DWARF_CELL.x, DWARF_CELL.y);
     });
 
-    // Act — arm the Dig tool and commit a 6-cell strip (start click, end
-    // click), then disarm.
-    cy.get('img[alt="Dig"]').click();
+    // Act — arm the Dig tool and commit a 9-cell strip (start click, end
+    // click). The commit toggles the tool off by itself — no disarm click
+    // (a second click here would RE-ARM Dig). force:true on the toolbar
+    // icons: the strip scroll induced by a plain .click() can push the game
+    // container's center out of view and break the later cell triggers.
+    cy.get('img[alt="Dig"]').click({ force: true });
     expectStoneworksPlaceable();
     clickCell(DIG_START_CELL.x, DIG_START_CELL.y);
     clickCell(DIG_END_CELL.x, DIG_END_CELL.y);
-    cy.get('img[alt="Dig"]').click(); // disarm
 
-    // The dig job is queued.
+    // The dig job is queued and the tool is disarmed (the commit's toggle).
     cy.window().should((win: any) => {
       const jobs = win.__cw.services.JobService.Instance.jobs as any[];
       const digJob = jobs.find((job: any) => job.constructor.name === 'DigJob');
       expect(digJob, 'DigJob queued').to.not.be.undefined;
+      expect(win.__cw.services.PlacementService.Instance.IsArmed(), 'Dig tool auto-disarmed by the commit').to.eq(false);
     });
 
-    // AC-1/AC-2: the digger digs the strip (6 cells → grants at cells 3 and
-    // 6), interrupts at 3 carried stones and delivers them to the nearest
-    // storage house. Real dig cadence: ~30 s per cell plus the trip.
-    cy.window({ timeout: 480000 }).should((win: any) => {
+    // AC-1/AC-2: the digger digs the strip (9 cells → grants at cells 3, 6,
+    // 9), interrupts at 3 carried stones and delivers them to the nearest
+    // storage house. Real dig cadence: ~30 s per cell plus the trip. The
+    // assert proves growth over the seed baseline (the digger's trip), and
+    // that the construction stones are still stocked (they are only staged
+    // into the site after this poll can already have passed — both run in
+    // parallel, so the poll asserts the SUM grows, never a fixed value).
+    cy.window({ timeout: 720000 }).should((win: any) => {
       const storages = win.__cw.services.EntityService.Instance.buildings.filter(
         (b: any) => b.name === 'SmallStorageHouse'
       );
       const stones = storages.reduce((sum: number, s: any) => sum + win.__cw.services.InventoryService.Instance.Count(s, STONE), 0);
-      expect(stones, 'digger-delivered stones reached the storage (>= 3)').to.be.greaterThan(2);
+      expect(stones, `digger-delivered stones grew the storage stock (${seededStones} seeded)`).to.be.greaterThan(seededStones + 2);
     });
 
-    // Act — arm the Stoneworks tool and place it on the proven cell.
-    cy.get('img[alt="Stoneworks"]').click();
+    // Act — arm the Stoneworks tool and place it on the proven cell
+    // (forced toolbar clicks — see the Dig arming note above).
+    cy.get('img[alt="Stoneworks"]').click({ force: true });
     clickCell(PLACEMENT_CELL.x, PLACEMENT_CELL.y);
-    cy.get('img[alt="Stoneworks"]').click(); // disarm
+    cy.get('img[alt="Stoneworks"]').click({ force: true }); // disarm
 
     // The site is registered, unbuilt, gated: buildProgress 0, no production
     // job effects while unbuilt (TC-E2E2's core folded in — nothing accepts
@@ -180,10 +212,11 @@ describe('CAV-028 Stoneworks production (TC-E2E1)', () => {
       win.__cw.helpers.addDwarf(DWARF_CELL.x, DWARF_CELL.y);
     });
 
-    // Act — place a Stoneworks with empty storages everywhere.
-    cy.get('img[alt="Stoneworks"]').click();
+    // Act — place a Stoneworks with empty storages everywhere (forced
+    // toolbar clicks — see the Dig arming note in E2E-01).
+    cy.get('img[alt="Stoneworks"]').click({ force: true });
     clickCell(PLACEMENT_CELL.x, PLACEMENT_CELL.y);
-    cy.get('img[alt="Stoneworks"]').click();
+    cy.get('img[alt="Stoneworks"]').click({ force: true });
 
     // While unbuilt: select the site — 4 slot rows, honest zeros, the
     // under-construction state row.
@@ -207,7 +240,14 @@ describe('CAV-028 Stoneworks production (TC-E2E1)', () => {
 
   // TC-E2E3: the wait-release proof — with no stones stocked anywhere,
   // nothing is fetched or produced; seeding stones releases the fetch leg
-  // (the worker idles, never stuck).
+  // (the worker idles, never stuck). Construction goods are staged from the
+  // flank storages (one dwarf would otherwise stage 15 goods from the
+  // distant MainHouse fallback — out of CI budget). "No stones anywhere" is
+  // only honest AFTER construction: the boot MainHouse holds 32 Stone and
+  // the site's own 6 construction stones are consumed at state 4, so the
+  // MainHouse stock is drained first (the real InventoryService.Remove —
+  // the same seeded-state family as seedStorage) and the release leg seeds
+  // a FRESH storage the fetch leg has never used.
   it('E2E-03: without stocked stones nothing is fetched; seeding storage releases the loop', () => {
     prep();
 
@@ -215,10 +255,15 @@ describe('CAV-028 Stoneworks production (TC-E2E1)', () => {
       win.__cw.helpers.addDwarf(DWARF_CELL.x, DWARF_CELL.y);
     });
 
-    // Act — place a Stoneworks with empty storages everywhere.
-    cy.get('img[alt="Stoneworks"]').click();
+    // Arrange — construction goods staged from the flank storages; the
+    // site's own 6 construction stones come from the MainHouse fallback.
+    seedStorage(BAMBOO_STORAGE_CELL.x, BAMBOO_STORAGE_CELL.y, BAMBOO, 40);
+    seedStorage(PLANKS_STORAGE_CELL.x, PLANKS_STORAGE_CELL.y, PLANKS, 40);
+
+    // Act — place a Stoneworks (forced toolbar clicks — see E2E-01).
+    cy.get('img[alt="Stoneworks"]').click({ force: true });
     clickCell(PLACEMENT_CELL.x, PLACEMENT_CELL.y);
-    cy.get('img[alt="Stoneworks"]').click();
+    cy.get('img[alt="Stoneworks"]').click({ force: true });
 
     // Bounded window: construction completes; no stone is ever fetched
     // while no building holds stones (and no brick without input).
@@ -230,6 +275,18 @@ describe('CAV-028 Stoneworks production (TC-E2E1)', () => {
       expect(service.Count(placed, BRICK), 'no bricks without input').to.eq(0);
     });
 
+    // Drain the boot MainHouse stone stock through the real InventoryService
+    // — now "no stones stocked anywhere" is genuinely true (the Stoneworks
+    // construction stones were consumed at completion).
+    cy.window().then((win: any) => {
+      const service = win.__cw.services.InventoryService.Instance;
+      const mainHouse = win.__cw.services.EntityService.Instance.buildings.find(
+        (b: any) => b.name === 'MainHouse'
+      );
+      expect(service.Count(mainHouse, STONE), 'MainHouse construction stones still stocked').to.be.greaterThan(0);
+      service.Remove(mainHouse, STONE, service.Count(mainHouse, STONE));
+    });
+
     cy.wait(3000);
     cy.window().should((win: any) => {
       const placed = entityAtPlacement(win);
@@ -237,9 +294,9 @@ describe('CAV-028 Stoneworks production (TC-E2E1)', () => {
       expect(service.Count(placed, STONE), 'still zero across the sampling window').to.eq(0);
     });
 
-    // Wait-release: seed the stones; the fetch leg fills the input slots
-    // (storage-mediated — the Q1 flow).
-    seedStorage(STORAGE_CELL.x, STORAGE_CELL.y, STONE, 40);
+    // Wait-release: seed the stones into a fresh storage; the fetch leg
+    // fills the input slots (storage-mediated — the Q1 flow).
+    seedStorage(RELEASE_STORAGE_CELL.x, RELEASE_STORAGE_CELL.y, STONE, 40);
 
     cy.window({ timeout: 480000 }).should((win: any) => {
       const placed = entityAtPlacement(win);
