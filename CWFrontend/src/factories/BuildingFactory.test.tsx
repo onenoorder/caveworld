@@ -1,7 +1,7 @@
 import { Vector3 } from 'three';
 import { BuildingFactory } from '_factories/BuildingFactory';
 import { BuildingIds } from '_utilities/Enums';
-import { BambooField, TreeForest, GetSlotCount, BUILDING_SLOT_COUNTS } from '_buildings/index';
+import { BambooField, TreeForest, GetSlotCount, BUILDING_SLOT_COUNTS, GetProductionRecipe } from '_buildings/index';
 import { TinyHouse } from '_houses/index';
 import {
   CoalMine, CrystalMine, GoldMine, IronMine, MithrilMine
@@ -106,7 +106,12 @@ describe('BuildingFactory inventory initialization (CAV-022 FTY-01)', () => {
     for (const id of constructionIds) {
             const building = BuildingFactory.Build(id, position);
       expect(building.inventory.slotCount).toBe(GetSlotCount(building.name));
-      const expected = building.name === 'Woodworks' ? 4 : (BUILDING_SLOT_COUNTS as any)[building.name];
+      // CAV-028: the expected count mirrors GetSlotCount's real resolution
+      // order — the production recipes (Woodworks AND Stoneworks, 2+2 slots
+      // each) before the plain count table.
+      const recipe = GetProductionRecipe(building.name);
+      const expected = recipe ? recipe.inputSlots + recipe.outputSlots
+        : (BUILDING_SLOT_COUNTS as any)[building.name];
       expect(building.inventory.slotCount).toBe(expected);
       expect(building.inventory.slotCount).toBeGreaterThan(0);
     }

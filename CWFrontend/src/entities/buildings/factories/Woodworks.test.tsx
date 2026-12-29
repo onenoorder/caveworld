@@ -1,9 +1,9 @@
-import { Vector3 } from 'three';
+import { MeshBasicMaterial, Vector3 } from 'three';
 // Import order matters: entering the buildings -> services -> factories ->
 // houses require cycle from the services side first is the established
 // convention (Building.test / Plant.test) — importing the factories leaf
 // first leaves Factory extending an unfinished re-export.
-import { JobService, InventoryService } from '_services/index';
+import { JobService, InventoryService, TextureService } from '_services/index';
 import { Woodworks, ProduceOneLog } from './Woodworks';
 import { ItemIds } from '_utilities/Enums';
 import { SlotStatus } from '_buildings/inventory/IInventory';
@@ -39,6 +39,11 @@ function makeDwarf(x: number, y: number): IDwarf {
 function stockLog(woodworks: Woodworks): void {
   const result = InventoryService.Instance.Add(woodworks, ItemIds.Log, 1);
   expect(result).toEqual({ accepted: 1, rejected: 0 });
+}
+
+// Move the worker outside the footprint (the pause gate).
+function workerOff(woodworks: Woodworks, job: ProductionJob): void {
+  job.dwarfs[0].position.set(20, 20, 0);
 }
 
 describe('Woodworks production (CAV-027 WDK/PJ)', () => {
@@ -78,6 +83,82 @@ describe('Woodworks production (CAV-027 WDK/PJ)', () => {
     expect(InventoryService.Instance.Count(woodworks, ItemIds.Planks)).toBe(4);
     woodworks.Tick(0.016);
     expect(woodworks.processingFrame).toBe(3);
+  });
+
+  it('WDK-14a: the completion Build tick paints processing frame 3 — the border frame (delta-driven, no wall-clock)', () => {
+    // Arrange — a TextureService double first (CreateMaterial reads it during
+    // BuildObject), then the building's mesh assembled (the state-4 border).
+    const fakeTexture = { dispose: jest.fn() } as any;
+    const getBuildingTexture = jest.fn(() => fakeTexture);
+    (TextureService as any).Instance = {
+      GetBuildingTexture: getBuildingTexture,
+      GetBuildingTextureWithState: jest.fn(() => fakeTexture),
+    };
+    const woodworks = makeWoodworks();
+    woodworks.BuildObject();
+
+    // Act — the completing Build tick sets the idle processing frame.
+    woodworks.Build(1);
+
+    // Assert — frame 3 is painted by name through the service boundary.
+    expect(woodworks.processingFrame).toBe(3);
+    expect(getBuildingTexture).toHaveBeenCalledWith('Woodworks3');
+    expect(((woodworks.object.material as MeshBasicMaterial).map as any)).toBe(fakeTexture);
+  });
+
+  it('WDK-14b: SetProcessingFrame guards mesh-less and service-less renders (jsdom-safe Tick)', () => {
+    // Arrange — no BuildObject, no TextureService.Instance: Tick must stay
+    // pure state (the frame counter), never touch a render surface.
+    (TextureService as any).Instance = undefined;
+    const woodworks = makeWoodworks();
+    woodworks.Tick(0.016);
+    const job = JobService.Instance.jobs[0] as ProductionJob;
+    job.AddDwarf(makeDwarf(0, 0));
+    stockLog(woodworks);
+
+    // Act — process across a frame boundary and a log completion; every
+    // SetProcessingFrame call hits the geometry guard (no object) and the
+    // service guard (no Instance).
+    expect(() => woodworks.Tick(2.0)).not.toThrow();
+    expect(() => woodworks.Tick(SECONDS_PER_LOG)).not.toThrow();
+
+    // Assert — the state machine advanced on the plain field only.
+    expect(woodworks.processingFrame).toBe(3);
+    expect(InventoryService.Instance.Count(woodworks, ItemIds.Planks)).toBe(PLANKS_PER_LOG);
+
+    // The mesh guard: an object without a material (a stripped or not-yet-
+    // assembled mesh) short-circuits before the service lookup.
+    (woodworks as any).object = {};
+    expect(() => woodworks.Tick(0.016)).not.toThrow();
+  });
+
+  it('WDK-14c: processing paints animated frames through the texture service when a mesh exists', () => {
+    // Arrange — a TextureService double first (CreateMaterial reads it during
+    // BuildObject), then mesh + service: the full render path of the swap line.
+    const fakeTexture = { dispose: jest.fn() } as any;
+    const getBuildingTexture = jest.fn(() => fakeTexture);
+    (TextureService as any).Instance = {
+      GetBuildingTexture: getBuildingTexture,
+      GetBuildingTextureWithState: jest.fn(() => fakeTexture),
+    };
+    const woodworks = makeWoodworks();
+    woodworks.BuildObject();
+    woodworks.Tick(0.016);
+    const job = JobService.Instance.jobs[0] as ProductionJob;
+    job.AddDwarf(makeDwarf(0, 0));
+    stockLog(woodworks);
+
+    // Act — two frames advance (offset 1 → frame 5 painted, then 6), the
+    // pause returns to frame 3.
+    woodworks.Tick(0.2);
+    expect(getBuildingTexture).toHaveBeenLastCalledWith('Woodworks5');
+    expect(((woodworks.object.material as MeshBasicMaterial).map as any)).toBe(fakeTexture);
+    woodworks.Tick(0.2);
+    expect(getBuildingTexture).toHaveBeenLastCalledWith('Woodworks6');
+
+    workerOff(woodworks, job);
+    woodworks.Tick(0.2);
+    expect(getBuildingTexture).toHaveBeenLastCalledWith('Woodworks3');
   });
 
   it('WDK-01: exports the story constants — 30 s per log, 4 planks per log (AC-2, AC-3)', () => {

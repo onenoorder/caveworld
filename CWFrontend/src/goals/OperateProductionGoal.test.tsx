@@ -31,6 +31,17 @@ function makeDwarf(x: number, y: number): IDwarf {
   } as any;
 }
 
+// The Dwarf.Tick integration contract: velocity is applied through the
+// dwarf's facing (direction.x is flipped by the TurnGoal legs — a leftward
+// walk's velocity must move the dwarf LEFT). Raw velocity integration broke
+// when the hauling fix swapped CollectGoodsGoal's return leg to a full
+// FollowPathGoal: the facing-dependent completion check of its WalkGoal legs
+// can never fire on a raw loop (the DigGoal.test integrate precedent).
+function integrateWalk(dwarf: IDwarf, velocity: Vector3): void {
+  dwarf.position.x += velocity.x * dwarf.direction.x;
+  dwarf.position.y += velocity.y * dwarf.direction.y;
+}
+
 function setupPathDouble() {
   (MapService as any).Instance = {
     paths: {
@@ -253,12 +264,11 @@ describe('OperateProductionGoal (CAV-027 OPG)', () => {
     // Act — activate, then walk-integrate the returned velocity (the DGG walk
     // contract). Once parked, the building consumes input logs (its Tick);
     // the hold ends at the first boundary (OPG-10's verified path).
-    goal.Run(0.1);
+        goal.Run(0.1);
     let guard = 0;
     while (!goal.completed && guard < 4000) {
       const velocity = goal.Run(0.1);
-      dwarf.position.x += velocity.x;
-      dwarf.position.y += velocity.y;
+      integrateWalk(dwarf, velocity);
       const logs = InventoryService.Instance.Count(woodworks, ItemIds.Log);
       // The parked worker sits inside while the building's Tick processes:
       // the input drains and the output receives the yield — simulated only
@@ -293,12 +303,11 @@ describe('OperateProductionGoal (CAV-027 OPG)', () => {
     const goal = new OperateProductionGoal(dwarf, woodworks, recipeOf(woodworks));
 
     // Act — walk-integrate to completion.
-    goal.Run(0.1);
+        goal.Run(0.1);
     let guard = 0;
     while (!goal.completed && guard < 4000) {
       const velocity = goal.Run(0.1);
-      dwarf.position.x += velocity.x;
-      dwarf.position.y += velocity.y;
+      integrateWalk(dwarf, velocity);
       guard++;
     }
 

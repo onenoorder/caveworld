@@ -106,7 +106,7 @@ describe('Building inventory attach point (CAV-022 BLD)', () => {
     // Woodworks via its CAV-027 production recipe), every slot starts empty,
         // and no type is silently missing from the catalogue.
     for (const building of buildings) {
-      const expected = building.name === 'Woodworks' ? 4 : (BUILDING_SLOT_COUNTS as any)[building.name];
+      const expected = (building.name === 'Woodworks' || building.name === 'Stoneworks') ? 4 : (BUILDING_SLOT_COUNTS as any)[building.name];
       expect(building.inventory.slotCount).toBe(expected);
       expect(building.inventory.GetSlots()).toHaveLength(building.inventory.slotCount);
       for (const slot of building.inventory.GetSlots()) {

@@ -4,17 +4,20 @@ import {
   GetSlotCount,
 } from '_buildings/index';
 import { GetProductionRecipe } from '_buildings/inventory/ProductionRecipes';
+import { ItemIds } from '_utilities/Enums';
+import { GetBuildingGoodsRequirements } from './ConstructionGoodsConfig';
 
 // CAV-022 test design suite B (CFG-01..CFG-05): per-building-type slot-count
 // configuration — data-driven, exhaustive over the 19 construction types,
 // fail-safe for unknown names (plants). CAV-027 (architecture D4): the
 // Woodworks resolves through its production recipe (2 input + 2 output = 4
 // slots, the single source of truth) — the plain-count table no longer
-// carries a Woodworks key; rows 0–1 accept Log, rows 2–3 accept Planks.
+// carries a Woodworks key. CAV-028: the Stoneworks follows — recipe-driven 4
+// slots (Stone rows 0–1, Brick rows 2–3); the plain table lost its row too.
 
 // The catalogue: 6 houses, 3 storages, 10 factories — every concrete
 // constructor's super() name (verified against the live tree). The Woodworks
-// entry is the recipe-driven value (4), not a table row.
+// and Stoneworks entries are the recipe-driven values (4), not table rows.
 const CATALOGUE: Record<string, number> = {
   MainHouse: 10,
   TinyHouse: 2,
@@ -26,7 +29,7 @@ const CATALOGUE: Record<string, number> = {
   MediumStorageHouse: 24,
   BigStorageHouse: 48,
   Woodworks: 4,
-  Stoneworks: 8,
+  Stoneworks: 4,
   Steelworks: 8,
   Waterworks: 8,
   ToolFactory: 8,
@@ -52,7 +55,7 @@ describe('BuildingInventoryConfig (CAV-022 CFG)', () => {
 
   it('CFG-01: every catalogue building name resolves to its configured slot count (AC-1, AC-2)', () => {
     // Arrange + Act + Assert — table-driven over all 19 construction types;
-    // the Woodworks resolves through its recipe (4 slots).
+    // the Woodworks and Stoneworks resolve through their recipes (4 slots).
     for (const name of Object.keys(CATALOGUE)) {
       expect(GetSlotCount(name)).toBe(CATALOGUE[name]);
     }
@@ -87,15 +90,15 @@ describe('BuildingInventoryConfig (CAV-022 CFG)', () => {
     expect(GetSlotCount('HugeHouse')).toBeLessThan(GetSlotCount('SmallStorageHouse'));
   });
 
-  it('CFG-05: the plain-count record is exhaustive over the 18 non-production types (CAV-027)', () => {
+  it('CFG-05: the plain-count record is exhaustive over the 17 non-production types (CAV-028)', () => {
     // Arrange + Act
     const keys = Object.keys(BUILDING_SLOT_COUNTS);
 
     // Assert — Record<> gives compile-time exhaustiveness; this pins the
-    // runtime shape: 18 keys (the Woodworks lives in its recipe), all
-    // positive integers (slot counts are data).
-    expect(keys).toHaveLength(18);
-    expect(keys.sort()).toEqual(Object.keys(CATALOGUE).filter(name => name !== 'Woodworks').sort());
+    // runtime shape: 17 keys (Woodworks and Stoneworks live in their
+    // recipes), all positive integers (slot counts are data).
+    expect(keys).toHaveLength(17);
+    expect(keys.sort()).toEqual(Object.keys(CATALOGUE).filter(name => name !== 'Woodworks' && name !== 'Stoneworks').sort());
     for (const value of Object.values(BUILDING_SLOT_COUNTS)) {
       expect(Number.isInteger(value)).toBe(true);
       expect(value).toBeGreaterThan(0);
@@ -126,19 +129,41 @@ describe('Woodworks recipe-driven slot layout (CAV-027 CFG-06)', () => {
     // Arrange + Act + Assert — the recipe consult is name-scoped.
     expect(GetProductionRecipe('TinyHouse')).toBeNull();
     expect(GetProductionRecipe('SmallStorageHouse')).toBeNull();
-    expect(GetSlotCount('Stoneworks')).toBe(8);
+    expect(GetSlotCount('Steelworks')).toBe(8);
   });
 });
 
-// Barrel regression (CAV-022): the buildings barrel re-exports the inventory
-// module for external consumers — InventoryService and the suites import
-// through it (architecture D8 import-direction rules).
-describe('buildings barrel re-exports (CAV-022)', () => {
-  it('exposes the inventory domain module through _buildings/index', () => {
-    // Arrange + Act + Assert — reading every runtime export of the barrel
-    // guards the re-export surface (see also Building.test.tsx which touches
-    // the class exports of every concrete type).
-    expect(typeof GetSlotCount).toBe('function');
-    expect(typeof BUILDING_SLOT_COUNTS).toBe('object');
+// CAV-028 (architecture D1): the Stoneworks re-layout — the provisional 8
+// becomes the recipe-driven 2 input (Stone) + 2 output (Brick) = 4, the
+// Woodworks precedent; the shadow row is gone (single source of truth).
+describe('Stoneworks recipe-driven slot layout (CAV-028 CFG-07)', () => {
+  beforeEach(() => {
+    const fakeTexture = { dispose: jest.fn() } as any;
+    (TextureService as any).Instance = {
+      Destroy: jest.fn(),
+      GetTexture: jest.fn(() => fakeTexture),
+      GetBuildingTexture: jest.fn(() => fakeTexture),
+      GetBuildingTextureWithState: jest.fn(() => fakeTexture),
+    };
+  });
+
+  it('CFG-07a: GetSlotCount consults the recipe — 2 input + 2 output = 4 (the provisional 8 is gone)', () => {
+    // Arrange + Act + Assert
+    expect(GetProductionRecipe('Stoneworks')).not.toBeNull();
+    expect(GetSlotCount('Stoneworks')).toBe(4);
+    expect(BUILDING_SLOT_COUNTS).not.toHaveProperty('Stoneworks');
+  });
+
+  it('CFG-07b: construction staging is untouched — the Stoneworks stays the bigger tier', () => {
+    // Arrange + Act + Assert — TC-C1's data face: the recipe re-layout does
+    // not disturb construction goods (staging flows unchanged until state 4).
+    // The bigger tier is Bamboo 6 / Stone 6 / Planks 6, and the scaffolding
+    // Bamboo (width × height = 15 for the 3×5 Stoneworks) sums into the
+    // Bamboo line (21), unshifted first (the ConstructionGoodsConfig shape).
+    expect(GetBuildingGoodsRequirements('Stoneworks', 5, 3)).toEqual([
+      { itemType: ItemIds.Bamboo, count: 21 },
+      { itemType: ItemIds.Stone, count: 6 },
+      { itemType: ItemIds.Planks, count: 6 },
+    ]);
   });
 });

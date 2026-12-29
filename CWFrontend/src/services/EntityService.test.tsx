@@ -7,7 +7,7 @@ import { RedDwarf } from '_dwarfs/index';
 import { SmallStorageHouse } from '_buildings/storages/index';
 import { BambooField, Tree, TreeForest } from '_buildings/index';
 import { CoalMine, CrystalMine } from '_buildings/mines';
-import { PlantingJob, GoodsPrepJob, BuildingConstructionJob } from '_jobs/index';
+import { PlantingJob, GoodsPrepJob, BuildingConstructionJob, BambooHarvestJob, TreeHarvestJob } from '_jobs/index';
 import { ItemIds } from '_utilities/Enums';
 
 function makeIEntityDouble(x: number, y: number): IEntity {
@@ -628,6 +628,10 @@ describe('EntityService (CAV-002)', () => {
       transferredSection.growthElapsed = 1020;
       service.AddBuilding(left);
       service.AddBuilding(right);
+      // A live harvest job on the absorbed field: the merge sweep must strip
+      // it from the JobService queue alongside the planting job.
+      const rightHarvest = new BambooHarvestJob(right, [right.sections[0].id], 7);
+      service.AddJob(rightHarvest);
       (MapService as any).Instance.CanPlace = jest.fn(() => true);
 
       expect(service.RegisterSeed(left, new Vector3(31, 10, 0))).toBe(true);
@@ -641,6 +645,8 @@ describe('EntityService (CAV-002)', () => {
       expect(JobService.Instance.jobs.filter(job => job instanceof PlantingJob)).toHaveLength(0);
       expect(service.constructions).toHaveLength(0);
       expect(service.scene.remove).toHaveBeenCalledWith(right.object);
+      // The absorbed field's harvest job left the queue with it.
+      expect(JobService.Instance.jobs.filter(job => job === rightHarvest)).toHaveLength(0);
     });
 
     it('uses section footprints rather than the field bounding box for entity lookup', () => {
@@ -677,6 +683,11 @@ describe('EntityService (CAV-002)', () => {
       const transferredSection = right.sections[0];
       transferredSection.frame = 7;
       transferredSection.growthElapsedSincePlanted = 420;
+      // A live harvest job on the soon-absorbed forest — registered BEFORE
+      // the AddBuilding call, because adjacent forests merge inside it and
+      // the sweep must strip the job from the queue alongside the planting.
+      const rightHarvest = new TreeHarvestJob(right, [transferredSection.id], 9);
+      service.AddJob(rightHarvest);
 
       service.AddBuilding(left);
       service.AddBuilding(right);
@@ -690,6 +701,8 @@ describe('EntityService (CAV-002)', () => {
       expect(JobService.Instance.jobs.filter(job => job instanceof PlantingJob))
         .toHaveLength(1);
       expect((JobService.Instance.jobs[0] as PlantingJob).plant).toBe(left);
+      // The absorbed forest's harvest job left the queue with it.
+      expect(JobService.Instance.jobs.filter(job => job === rightHarvest)).toHaveLength(0);
     });
 
     it('registers a seeded tree as a section of its existing forest', () => {
@@ -820,6 +833,97 @@ describe('EntityService (CAV-002)', () => {
       ]);
       expect(prepJob.staging.slotCount).toBe(2); // ceil(13/64) + ceil(4/64)
       expect(prepJob.tasks.Size()).toBe(4);
+    });
+  });
+
+  // CAV-028 gate restoration: the hard 100% global threshold swept these
+  // EntityService branches red after master's post-CAV-027 test churn (the
+  // source itself is unchanged since the CAV-027 merge). Each test drives a
+  // real registration/removal seam — coverage by behavior, never ignores.
+  describe('registration and reconciliation seams (CAV-028 gate restoration)', () => {
+    it('AddBuilding registers a plain plant (Tree) with its PlantingJob and flag construction', () => {
+      // Arrange — a Tree is a plant but neither a BambooField nor a
+      // TreeForest, so it must fall through to the generic planting branch.
+      const tree = new Tree(new Vector3(40, 10, 0));
+
+      // Act
+      service.AddBuilding(tree);
+
+      // Assert — the PlantingJob and its flag are registered.
+      expect(JobService.Instance.jobs[0]).toBeInstanceOf(PlantingJob);
+      expect(service.constructions).toHaveLength(1);
+      expect(service.buildings).toContain(tree);
+    });
+
+    it('RemoveBambooSection frees the section cell and reports success; an unknown id reports false', () => {
+      // Arrange
+      const field = new BambooField(new Vector3(50, 10, 0));
+      service.AddBuilding(field);
+      const sectionId = field.sections[0].id;
+      const sectionPosition = field.sections[0].position.clone();
+
+      // Act + Assert — success: the cell is freed and the section is gone.
+      expect(service.RemoveBambooSection(field, sectionId)).toBe(true);
+      expect((MapService as any).Instance.Free).toHaveBeenCalledWith(sectionPosition, 2, 1);
+      expect(field.sections).toHaveLength(0);
+
+      // Unknown id: the removal reports false without touching the map.
+      expect(service.RemoveBambooSection(field, 99999)).toBe(false);
+    });
+
+    it('RemoveTreeSection reports false for an unknown section id (no map touch)', () => {
+      // Arrange
+      const forest = new TreeForest(new Vector3(52, 10, 0));
+      service.AddBuilding(forest);
+
+      // Act + Assert
+      expect(service.RemoveTreeSection(forest, 99999)).toBe(false);
+      expect((MapService as any).Instance.Free).not.toHaveBeenCalled();
+    });
+
+    it('re-registering an unplanted bamboo field dedups its PlantingJob (the Ensure guard)', () => {
+      // Arrange + Act — the same field registered twice.
+      const field = new BambooField(new Vector3(60, 10, 0));
+      service.AddBuilding(field);
+      service.AddBuilding(field);
+
+      // Assert — exactly one PlantingJob and one flag construction survive.
+      const plantingJobs = JobService.Instance.jobs.filter(j => j instanceof PlantingJob);
+      expect(plantingJobs).toHaveLength(1);
+      expect((plantingJobs[0] as PlantingJob).plant).toBe(field);
+      expect(service.constructions).toHaveLength(1);
+    });
+
+    it('re-registering an unplanted tree forest dedups its PlantingJob (the Ensure guard)', () => {
+      // Arrange + Act — the same forest registered twice.
+      const forest = new TreeForest(new Vector3(62, 10, 0));
+      service.AddBuilding(forest);
+      service.AddBuilding(forest);
+
+      // Assert — exactly one PlantingJob and one flag construction survive.
+      const plantingJobs = JobService.Instance.jobs.filter(j => j instanceof PlantingJob);
+      expect(plantingJobs).toHaveLength(1);
+      expect((plantingJobs[0] as PlantingJob).plant).toBe(forest);
+      expect(service.constructions).toHaveLength(1);
+    });
+
+    it('re-registering a forest that is still in the registry splices the absorbed duplicate out', () => {
+      // Arrange — both forests registered (the stale-duplicate state the
+      // absorbed-forest splice reconciles): the survivor stays, the stale
+      // twin is removed from the registry and the scene.
+      const left = new TreeForest(new Vector3(70, 10, 0));
+      const right = new TreeForest(new Vector3(71, 10, 0));
+      service.AddBuilding(left);
+      service.buildings.push(right);
+
+      // Act
+      service.AddBuilding(right);
+
+      // Assert — the registry holds only the survivor; the twin left the
+      // scene and was destroyed.
+      expect(service.buildings.filter(b => b instanceof TreeForest)).toEqual([left]);
+      expect(service.scene.remove).toHaveBeenCalledWith(right.object);
+      expect(right.IsAbsorbed).toBe(true);
     });
   });
 });
