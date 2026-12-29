@@ -65,7 +65,14 @@ export class OperateProductionGoal extends CompositeGoal {
   // only advances its clock while its latch is engaged, so a disengaged
   // latch means "parking here produces nothing" (the below-threshold
   // stuck-worker bug this amendment removes).
-  private IsProductionEngaged(): boolean {
+    private IsProductionEngaged(): boolean {
+    // CAV-032: a depleted mine never parks a worker for processing - the
+    // production clock is switched off for good, so parking would idle the
+    // dwarf inside a mine that can no longer produce.
+    if ((this.building as Mine).depleted === true) {
+      return false;
+    }
+
     const threshold = GetStartThreshold(this.recipe);
     if (threshold <= 1) {
       return true;
@@ -111,9 +118,16 @@ export class OperateProductionGoal extends CompositeGoal {
     const inputRoom = service.CanAccept(this.building, inputItem, DWARF_CARRY_LIMIT);
     const outputStock = service.Count(this.building, outputItem);
 
+    // CAV-032: a depleted mine's only work is the haul-out closure - drain
+    // the produced ore and the leftover fuel Logs into a storage house.
+    const depleted = (this.building as Mine).depleted === true;
+
     // Phase 1 — haul: the output cannot fit the next log's planks, or it
     // still holds planks that must move while nothing can be processed.
-    const mustHaul = outputRoomForNextYield < this.recipe.outputPerInput ||
+    // CAV-032: a depleted mine hauls its ore out unconditionally - no
+    // further production can ever make room for it again.
+    const mustHaul = depleted ||
+      outputRoomForNextYield < this.recipe.outputPerInput ||
       (outputStock > 0 && inputStock === 0 && inputRoom === 0);
 
     if (mustHaul && outputStock > 0) {
@@ -124,9 +138,22 @@ export class OperateProductionGoal extends CompositeGoal {
       this.completed = false;
       return;
     }
+    // Phase 1b (CAV-032) - depleted fuel drain: the mine no longer burns
+    // Logs, so its leftover fuel is plain goods. Withdraw the rest and let
+    // the store goal place it in the nearest storage with capacity - the
+    // input kind is no longer reserved for this building's input slots.
+    if (depleted && inputStock > 0) {
+      this.subGoals.Push(new StoreCarriedGoodsGoal(this.dwarf));
+      this.subGoals.Push(new WithdrawGoodsGoal(this.dwarf, this.building, inputItem, DWARF_CARRY_LIMIT, doorCell));
+      this.subGoals.Push(new FollowPathGoal(this.dwarf, MapService.Instance.paths.ShortestUnweightedPath(from, doorCell)));
+      this.completed = false;
+      return;
+    }
 
     // Phase 2 — fetch: input has room and some building holds stock.
-    if (inputRoom > 0 && FindNearestStorageWithStock(inputItem, this.dwarf.position)) {
+    // CAV-032: never fetch for a depleted mine - refilling a closed mine
+    // would strand the goods in a building that cannot use them.
+    if (!depleted && inputRoom > 0 && FindNearestStorageWithStock(inputItem, this.dwarf.position)) {
       const tripQty = Math.min(DWARF_CARRY_LIMIT, inputRoom);
       // LIFO: the deposit-at-door leg runs last, the collect trip first.
       this.subGoals.Push(new DepositGoodsGoal(this.dwarf, this.building, inputItem, doorCell));

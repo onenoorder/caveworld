@@ -29,6 +29,13 @@ export const OUTPUT_PER_INPUT_MINE = 3;
 export const SECONDS_PER_OUTPUT_DRIP_MINE = 10;
 export const MINE_START_THRESHOLD_LOGS = 21;
 
+// CAV-032 (depletion): the story's product-fixed lifetime yield - a mine
+// gives 1024 items over its whole life and then it is depleted. A lifetime
+// counter (not an output-stock read: the 2 output slots hold only 128, the
+// worker hauls continuously) is compared against this cap; later balance
+// tuning is a data edit like its sibling constants above.
+export const MINE_LIFETIME_OUTPUT = 1024;
+
 // One recipe: what a production building consumes and produces, how long one
 // input takes, and how its slots are laid out (input slots first, then output
 // slots — the panel's row order).

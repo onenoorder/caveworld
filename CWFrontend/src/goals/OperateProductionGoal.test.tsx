@@ -4,11 +4,12 @@ import { ItemIds } from '_utilities/Enums';
 import { SmallStorageHouse, TinyHouse } from '_buildings/index';
 import { Woodworks } from '_buildings/factories/index';
 import { CoalMine } from '_buildings/mines/CoalMine';
-import { GetProductionRecipe, ProductionRecipe } from '_buildings/inventory/ProductionRecipes';
+import { GetProductionRecipe, ProductionRecipe, PRODUCTION_WAIT_REPOLL_SECONDS } from '_buildings/inventory/ProductionRecipes';
 import { OperateProductionGoal } from './OperateProductionGoal';
 import { CollectGoodsGoal } from './CollectGoodsGoal';
 import { StoreCarriedGoodsGoal } from './StoreCarriedGoodsGoal';
 import { DepositGoodsGoal } from './DepositGoodsGoal';
+import { WithdrawGoodsGoal } from './WithdrawGoodsGoal';
 import { FollowPathGoal } from './FollowPathGoal';
 import { IDwarf } from '_dwarfs/index';
 
@@ -526,7 +527,141 @@ describe('OperateProductionGoal mine latch awareness (CAV-030 OPG-M)', () => {
     // WhatsNext, which re-decides fetch-toward-threshold instead of idling
     // inside). The flag itself intentionally stays set through the handback
     // (the same shape as the OPG-05c log-vanish handback).
-    expect(goal.completed).toBe(true);
+        expect(goal.completed).toBe(true);
     expect(goal.subGoals.Size()).toBe(0);
+  });
+});
+
+// CAV-032 test design suite OPGD - the worker cycle's depletion phases.
+// The depleted latch is set directly (its flip semantics live in the
+// Mine.test MDEP suite); these tests pin the goal's phase decisions.
+describe('OperateProductionGoal mine depletion (CAV-032 OPGD)', () => {
+  beforeEach(() => {
+    InventoryService.Setup();
+    EntityService.Setup({ add: jest.fn(), remove: jest.fn(), clear: jest.fn() } as any);
+    setupPathDouble();
+    JobService.Setup();
+  });
+
+  it('OPGD-01: a depleted mine hauls its ore out unconditionally - the phase-1 legs push', () => {
+    // Arrange - depleted with a full output; empty input (ore is the load).
+    const mine = makeBuiltCoalMine();
+    mine.depleted = true;
+    InventoryService.Instance.Add(mine, ItemIds.Coal, 128);
+    const dwarf = makeDwarf(7, 7);
+    const goal = new OperateProductionGoal(dwarf, mine, mine.recipe as ProductionRecipe);
+
+    // Act
+    goal.Run(0.016);
+
+    // Assert - the haul leg stack (store last, withdraw at the door, the
+    // walk first): 3 legs pushed. Pop the completed zero-length walk leg
+    // (the stack's LIFO top) to inspect the withdrawal beneath it - the
+    // item kind is the pin: ore, not fuel.
+    expect(goal.subGoals.Size()).toBe(3);
+    goal.subGoals.Pop();
+    expect(goal.subGoals.Peek()).toBeInstanceOf(WithdrawGoodsGoal);
+    expect((goal.subGoals.Peek() as WithdrawGoodsGoal).item).toBe(ItemIds.Coal);
+    expect(goal.completed).toBe(false);
+  });
+
+  it('OPGD-02: depleted fuel drain - the leftover Logs withdraw as plain goods (phase 1b)', () => {
+    // Arrange - depleted, ore already moved out, fuel still in the slot.
+    const mine = makeBuiltCoalMine();
+    mine.depleted = true;
+    InventoryService.Instance.Add(mine, ItemIds.Log, 40);
+    const dwarf = makeDwarf(7, 7);
+    const goal = new OperateProductionGoal(dwarf, mine, mine.recipe as ProductionRecipe);
+
+    // Act
+    goal.Run(0.016);
+
+    // Assert - the input kind is no longer reserved for the dead mine
+    // (pop the walk leg; inspect the Log withdrawal beneath it).
+    expect(goal.subGoals.Size()).toBe(3);
+    goal.subGoals.Pop();
+    expect((goal.subGoals.Peek() as WithdrawGoodsGoal).item).toBe(ItemIds.Log);
+  });
+
+  it('OPGD-03: ore hauls before fuel - the drain order follows the phase priority', () => {
+    // Arrange - depleted holding both kinds.
+    const mine = makeBuiltCoalMine();
+    mine.depleted = true;
+    InventoryService.Instance.Add(mine, ItemIds.Coal, 128);
+    InventoryService.Instance.Add(mine, ItemIds.Log, 20);
+    const dwarf = makeDwarf(7, 7);
+
+    // Act + Assert - the first decision hauls the produced ore (pop the
+    // walk leg to inspect the withdrawal beneath it)...
+    const oreGoal = new OperateProductionGoal(dwarf, mine, mine.recipe as ProductionRecipe);
+    oreGoal.Run(0.016);
+    oreGoal.subGoals.Pop();
+    expect((oreGoal.subGoals.Peek() as WithdrawGoodsGoal).item).toBe(ItemIds.Coal);
+
+    // ...and once the ore is gone, the same cycle turns to the fuel.
+    InventoryService.Instance.Remove(mine, ItemIds.Coal, 128);
+    const fuelGoal = new OperateProductionGoal(dwarf, mine, mine.recipe as ProductionRecipe);
+    fuelGoal.Run(0.016);
+    fuelGoal.subGoals.Pop();
+    expect((fuelGoal.subGoals.Peek() as WithdrawGoodsGoal).item).toBe(ItemIds.Log);
+  });
+
+  it('OPGD-04: a drained depleted mine enters the bounded wait - never a stuck state', () => {
+    // Arrange - depleted, both slots empty: nothing left to haul or fetch.
+    const mine = makeBuiltCoalMine();
+    mine.depleted = true;
+    const dwarf = makeDwarf(7, 7);
+    const goal = new OperateProductionGoal(dwarf, mine, mine.recipe as ProductionRecipe);
+
+    // Act
+    goal.Run(0.016);
+
+    // Assert - the repoll window is armed with no legs pushed; completion
+    // hands the dwarf back to WhatsNext (which drops the retired job).
+    expect(goal.subGoals.Size()).toBe(0);
+    expect(goal.completed).toBe(false);
+    expect((goal as any).holdSeconds).toBe(PRODUCTION_WAIT_REPOLL_SECONDS);
+  });
+
+  it('OPGD-05: a depleted mine never fetches - fetchable stock elsewhere stays untouched', () => {
+    // Arrange - depleted and empty; a storage holds Logs.
+    const mine = makeBuiltCoalMine();
+    mine.depleted = true;
+    const storage = new SmallStorageHouse(new Vector3(8, 8, 0));
+    storage.state = 4;
+    InventoryService.Instance.Add(storage, ItemIds.Log, 6);
+    EntityService.Instance.buildings.push(storage);
+    const dwarf = makeDwarf(7, 7);
+    const goal = new OperateProductionGoal(dwarf, mine, mine.recipe as ProductionRecipe);
+
+    // Act
+    goal.Run(0.016);
+
+    // Assert - no Collect/Deposit legs; the bounded wait instead.
+    expect(goal.subGoals.Size()).toBe(0);
+    expect((goal as any).holdSeconds).toBe(PRODUCTION_WAIT_REPOLL_SECONDS);
+  });
+
+  it('OPGD-06: a depleted mine never parks the worker - even 21+ fuel Logs drain, not hold', () => {
+    // Arrange - an engaged latch worth of fuel in a depleted mine; the
+    // dwarf stands at the door cell where the park would normally hold.
+    const mine = makeBuiltCoalMine();
+    mine.depleted = true;
+    InventoryService.Instance.Add(mine, ItemIds.Log, 21);
+    const dwarf = makeDwarf(0, 0);
+    const goal = new OperateProductionGoal(dwarf, mine, mine.recipe as ProductionRecipe);
+
+    // Act - the zero-length walk leg completes on the first frame (the
+    // dwarf stands ON the door cell) and pops; the Log withdrawal and the
+    // store trip remain - fuel drains, no park/hold anywhere: the
+    // production clock is off for good.
+    goal.Run(0.1);
+    goal.Run(0.1);
+    goal.Run(0.1);
+
+    // Assert
+    expect(goal.subGoals.Size()).toBe(2);
+    expect((goal.subGoals.Peek() as WithdrawGoodsGoal).item).toBe(ItemIds.Log);
+    expect((goal as any).holding).toBe(false);
   });
 });
