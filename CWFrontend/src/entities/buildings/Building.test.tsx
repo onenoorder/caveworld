@@ -230,9 +230,21 @@ describe('Building base methods (coverage gate)', () => {
     building.BuildObject();
 
     // Act + Assert — no exceptions; base contract is inert.
-    building.Tick(1);
+        building.Tick(1);
     building.Destroy();
     expect(true).toBe(true);
+  });
+
+  it('BLD-08 (CAV-034 TC-U13): the operational flag defaults On and SetOperational flips it (D1)', () => {
+    // Arrange — the base Building via a concrete subclass.
+    const building = new TestBuilding('TinyHouse');
+
+    // Act + Assert — default On; the single write path flips both ways.
+    expect(building.isOperational).toBe(true);
+    building.SetOperational(false);
+    expect(building.isOperational).toBe(false);
+    building.SetOperational(true);
+    expect(building.isOperational).toBe(true);
   });
 });
 

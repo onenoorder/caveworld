@@ -169,6 +169,17 @@ module.exports = {
     // (ProductionRecipes, BuildingInventoryConfig, OperateProductionGoal)
     // are already gated above; their suites extend.
     'src/entities/buildings/factories/Steelworks.tsx',
+    // Gated files (CAV-034, On/Off operational gate): the Factory base joins
+    // the pool (touched for the isFactory family marker — the CAV-030
+    // Mine.tsx precedent: the 100% gate silently does not apply unless the
+    // changed file is pooled; the ctor-only-subclass family rule does NOT
+    // apply here because the marker makes the base logic-bearing for the
+    // panel projection). IJob.tsx is a zero-counter interface (compile-time
+    // + re-export gated, the barrel-family rule). ProductionJob/Job/LifeGoal/
+    // OperateProductionGoal/Building/IBuilding and the five Panel modules
+    // are already gated above; their suites extend.
+    'src/entities/buildings/factories/Factory.tsx',
+    'src/jobs/IJob.tsx',
     // Test-strategy allow-list: excluded from the gate entirely.
     '!src/services/TextureService.tsx',
     '!src/entities/Cave.tsx',

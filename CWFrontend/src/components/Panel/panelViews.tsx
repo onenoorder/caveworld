@@ -18,6 +18,12 @@ export interface BuildingPanelView {
   isHouse?: boolean;
   residents?: string[];
   residentLabels?: string[];
+  // CAV-034 (architecture D5): the On/Off projection. canToggle is the
+  // FAMILY check (isMine || isFactory — never a recipe lookup, so the
+  // inert Gold/Crystal/Mithril mines keep their control); isOperational
+  // reads the live flag with the ?? true default for flag-less doubles.
+  canToggle?: boolean;
+  isOperational?: boolean;
 }
 
 export interface DwarfPanelView {
@@ -54,7 +60,23 @@ export function GetBuildingPanelView(building: IBuilding): BuildingPanelView {
     isHouse,
     residents,
     residentLabels: residents,
+    // CAV-034 (architecture D5): the toggle projection — family-based
+    // visibility, live operational state. The panel components render
+    // exactly this shape; the write path goes through SetBuildingOperational
+    // below (the ONE write seam).
+    canToggle: building.isMine === true || building.isFactory === true,
+    isOperational: building.isOperational ?? true,
   };
+}
+
+// CAV-034 (architecture D5): the single write seam for the panel layer —
+// the deliberate, one-extension of CAV-021's display-only panel contract.
+// Pure data-in/data-out: no React, no service imports, the service layer
+// stays React-free and the panel components stay render-thin. Safe no-op
+// on flag-less IBuilding doubles (the defensive `?.` read-shape mirrored
+// on the write side).
+export function SetBuildingOperational(building: IBuilding, on: boolean): void {
+  building.SetOperational?.(on);
 }
 
 export function GetDwarfPanelView(dwarf: IDwarf): DwarfPanelView {

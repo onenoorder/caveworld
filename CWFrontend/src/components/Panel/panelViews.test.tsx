@@ -4,8 +4,15 @@ import { Vector3 } from 'three';
 // (InventoryService.test / InteractionService.test).
 import { EntityService, InventoryService } from '_services/index';
 import { IBuilding, SlotView, SlotStatus } from '_buildings/index';
+import { BambooField, Tree, SmallStorageHouse, CoalMine, IronMine, GoldMine, CrystalMine, MithrilMine } from '_buildings/index';
+import { MainHouse } from '_houses/index';
+import {
+  Woodworks, Stoneworks, Steelworks, Waterworks, ToolFactory,
+  CogwheelFactory, FoodFactory, CharcoalBurner, Laboratory, CrystalLoadingstation,
+} from '_buildings/factories/index';
+import { Factory } from '_buildings/factories/Factory';
 import { IDwarf } from '_dwarfs/index';
-import { GetBuildingPanelView, GetDwarfPanelView, BuildingPanelView, DwarfPanelView } from './panelViews';
+import { GetBuildingPanelView, GetDwarfPanelView, SetBuildingOperational, BuildingPanelView, DwarfPanelView } from './panelViews';
 import { ItemIds, DwarfKind } from '_utilities/Enums';
 import { IHouse } from '_buildings/houses';
 
@@ -130,6 +137,149 @@ describe('GetBuildingPanelView (PVW)', () => {
 
     expect(view.isHouse).toBe(true);
     expect(view.residents).toEqual(['Red Dwarf #1', 'Green Dwarf #2']);
+  });
+});
+
+// A minimal concrete Factory — the abstract base carries the isFactory
+// marker (D5), so a tiny subclass proves the inheritance shape (every
+// future factory subclass is toggleable without code).
+class TestFactory extends Factory {
+  constructor() {
+    super('Woodworks', new Vector3(0, 0, 0), 3, 5, 1, 16);
+  }
+}
+
+// CAV-034 suite OGW: the toggle projection (canToggle/isOperational) and
+// the single write seam SetBuildingOperational — TC-U1..U7 of the test
+// design. Family-based visibility pinned against REAL family instances
+// (concrete leaves — no flags to fake), including the inert mine trio;
+// non-families prove the negative space (AC6). Real buildings need no
+// doubles: construction never touches textures or services.
+describe('GetBuildingPanelView toggle projection (CAV-034 OGW)', () => {
+  afterEach(() => {
+    (InventoryService as any).Instance = undefined;
+  });
+
+  it('OGW-01 (TC-U1): every factory-family instance projects canToggle true — family marker, never recipe data', () => {
+    // Arrange — all ten concrete factory leaves + a base-Factory subclass.
+    stubInventoryService([]);
+    const factories: IBuilding[] = [
+      new TestFactory(),
+      new Woodworks(new Vector3(0, 0, 0)),
+      new Stoneworks(new Vector3(0, 0, 0)),
+      new Steelworks(new Vector3(0, 0, 0)),
+      new Waterworks(new Vector3(0, 0, 0)),
+      new ToolFactory(new Vector3(0, 0, 0)),
+      new CogwheelFactory(new Vector3(0, 0, 0)),
+      new FoodFactory(new Vector3(0, 0, 0)),
+      new CharcoalBurner(new Vector3(0, 0, 0)),
+      new Laboratory(new Vector3(0, 0, 0)),
+      new CrystalLoadingstation(new Vector3(0, 0, 0)),
+    ];
+
+    // Act + Assert — the family check is structural (the isFactory marker
+    // inherited from the Factory base), so every leaf toggles.
+    for (const factory of factories) {
+      const view = GetBuildingPanelView(factory);
+      expect(view.canToggle).toBe(true);
+      expect((factory as any).isFactory).toBe(true);
+    }
+  });
+
+  it('OGW-02 (TC-U2): all five mines project canToggle true — the inert Gold/Crystal/Mithril trio included', () => {
+    // Arrange — productive and inert mines side by side (recipe presence
+    // must make NO difference to visibility).
+    stubInventoryService([]);
+    const mines: IBuilding[] = [
+      new CoalMine(new Vector3(0, 0, 0)),
+      new IronMine(new Vector3(0, 0, 0)),
+      new GoldMine(new Vector3(0, 0, 0)),
+      new CrystalMine(new Vector3(0, 0, 0)),
+      new MithrilMine(new Vector3(0, 0, 0)),
+    ];
+
+    // Act + Assert — family-based, not recipe-based (AC1/AC6).
+    for (const mine of mines) {
+      const view = GetBuildingPanelView(mine);
+      expect(view.canToggle).toBe(true);
+      expect((mine as any).isMine).toBe(true);
+    }
+  });
+
+  it('OGW-03 (TC-U3): house, storage, plant, and tree panels get no toggle — canToggle false (AC6 negative space)', () => {
+    // Arrange — one instance per non-family shape.
+    stubInventoryService([]);
+    const nonFamily: IBuilding[] = [
+      new MainHouse(new Vector3(0, 0, 0)),
+      new SmallStorageHouse(new Vector3(0, 0, 0)),
+      new BambooField(new Vector3(0, 0, 0)),
+      new Tree(new Vector3(0, 0, 0)),
+    ];
+
+    // Act + Assert — no family marker, no control.
+    for (const building of nonFamily) {
+      const view = GetBuildingPanelView(building);
+      expect(view.canToggle).toBe(false);
+      expect((building as any).isMine).toBeUndefined();
+      expect((building as any).isFactory).toBeUndefined();
+    }
+  });
+
+  it('OGW-04 (TC-U4): a fresh building projects isOperational true — the ?? true default read path', () => {
+    // Arrange — a factory whose flag was never touched.
+    stubInventoryService([]);
+    const woodworks = new Woodworks(new Vector3(0, 0, 0));
+
+    // Act
+    const view = GetBuildingPanelView(woodworks);
+
+    // Assert — default On (architecture D1).
+    expect(view.isOperational).toBe(true);
+    expect(woodworks.isOperational).toBe(true);
+  });
+
+  it('OGW-05 (TC-U5): SetOperational(false/true) flips the projection both ways (AC2)', () => {
+    // Arrange
+    stubInventoryService([]);
+    const stoneworks = new Stoneworks(new Vector3(0, 0, 0));
+
+    // Act — Off, then On again.
+    stoneworks.SetOperational(false);
+    const offView = GetBuildingPanelView(stoneworks);
+    stoneworks.SetOperational(true);
+    const onCreateView = GetBuildingPanelView(stoneworks);
+
+    // Assert
+    expect(offView.isOperational).toBe(false);
+    expect(onCreateView.isOperational).toBe(true);
+  });
+
+  it('OGW-06 (TC-U6): SetBuildingOperational routes through the setter — and no-ops safely without one', () => {
+    // Arrange — a spy double (the seam contract: ONE write path) and a
+    // contract-less IBuilding double (the defensive read shape mirrored).
+    stubInventoryService([]);
+    const withSetter = { SetOperational: jest.fn() } as unknown as IBuilding;
+    const withoutSetter = { name: 'FutureBuilding' } as unknown as IBuilding;
+
+    // Act
+    SetBuildingOperational(withSetter, false);
+    expect(() => SetBuildingOperational(withoutSetter, false)).not.toThrow();
+
+    // Assert
+    expect(withSetter.SetOperational).toHaveBeenCalledWith(false);
+  });
+
+  it('OGW-07 (TC-U7): an under-construction factory still toggles — no build-state filter (UD2)', () => {
+    // Arrange — a fresh Woodworks (born state 0, unbuilt).
+    stubInventoryService([]);
+    const unbuilt = new Woodworks(new Vector3(0, 0, 0));
+    expect(unbuilt.state).toBeLessThan(4);
+
+    // Act
+    const view = GetBuildingPanelView(unbuilt);
+
+    // Assert — the flag persists and is honored at completion.
+    expect(view.canToggle).toBe(true);
   });
 });
 

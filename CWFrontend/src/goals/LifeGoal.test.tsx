@@ -36,6 +36,20 @@ function makeStubJob(completed: boolean): IJob {
   } as unknown as IJob;
 }
 
+// CAV-034: an IJob double WITHOUT the release members — the degraded shape
+// every pre-CAV-034 stub presents. WhatsNext's release branch must treat a
+// falsy ShouldRelease (undefined) as "no release" (same read pattern as the
+// existing `job?.IsCompleted()` guard).
+function makeLegacyStubJob(completed: boolean): IJob {
+  return {
+    position: new Vector3(5, 2, 0),
+    IsCompleted: jest.fn(() => completed),
+    IsFull: jest.fn(() => false),
+    AddDwarf: jest.fn(),
+    Work: jest.fn(() => null),
+  } as unknown as IJob;
+}
+
 describe('LifeGoal tired branch (CAV-026 LG)', () => {
   beforeEach(() => {
     JobService.Setup();
@@ -165,6 +179,99 @@ describe('LifeGoal tired branch (CAV-026 LG)', () => {
     expect(goal.subGoals.Peek()).toBeInstanceOf(SleepGoal);
     expect(goal.subGoals.Peek()).not.toBe(firstSleep);
     expect(goal.completed).toBe(false);
-    expect(dwarf.Wake).toHaveBeenCalledTimes(1);
+        expect(dwarf.Wake).toHaveBeenCalledTimes(1);
+  });
+});
+
+// CAV-034 test design suite LG-034 (TC-U20..TC-U22; risks R1/R2): the
+// boundary release in WhatsNext — placed after the completed-job cleanup
+// and BEFORE the tiredness check. The release double records the Release
+// call; the assertions pin ordering, slot freeing, and the no-release
+// paths (flag On, legacy stub).
+describe('LifeGoal boundary release (CAV-034 LG-034)', () => {
+  beforeEach(() => {
+    JobService.Setup();
+  });
+
+  it('LG-034-01 (TC-U20): OFF job releases at the boundary — slot freed, job detached, dwarf proceeds to Find (AC5)', () => {
+    // Arrange — a dwarf holding a job whose building went OFF.
+    const dwarf = makeStubDwarf(null, false);
+    const heldJob = makeStubJob(false);
+    (heldJob as any).ShouldRelease = jest.fn(() => true);
+    (heldJob as any).Release = jest.fn();
+    dwarf.job = heldJob;
+    const findSpy = jest.spyOn(JobService.Instance, 'Find').mockReturnValue(null);
+    const goal = new LifeGoal(dwarf);
+
+    // Act
+    goal.WhatsNext();
+
+    // Assert — release ran with the dwarf, the job detached, and the dwarf
+    // continued into the normal Find (which returned null → idle).
+    expect(heldJob.Release).toHaveBeenCalledWith(dwarf);
+    expect(dwarf.job).toBeNull();
+    expect(findSpy).toHaveBeenCalledTimes(1);
+    expect(goal.subGoals.Peek()).toBeInstanceOf(IdleGoal);
+  });
+
+  it('LG-034-02 (TC-U21): release fires BEFORE the tiredness check — release then sleep (CAV-026 ordering preserved)', () => {
+    // Arrange — a tired dwarf whose OFF job hits the boundary first.
+    const house = new MainHouse(new Vector3(10, 2, 0));
+    const dwarf = makeStubDwarf(house, true);
+    const heldJob = makeStubJob(false);
+    (heldJob as any).ShouldRelease = jest.fn(() => true);
+    (heldJob as any).Release = jest.fn();
+    dwarf.job = heldJob;
+    const findSpy = jest.spyOn(JobService.Instance, 'Find');
+    const goal = new LifeGoal(dwarf);
+
+    // Act
+    goal.WhatsNext();
+
+    // Assert — the job was released (not held through the sleep), and the
+    // sleep branch engaged after the release; Find was never reached.
+    expect(heldJob.Release).toHaveBeenCalledWith(dwarf);
+    expect(dwarf.job).toBeNull();
+    expect(goal.subGoals.Peek()).toBeInstanceOf(SleepGoal);
+    expect(findSpy).not.toHaveBeenCalled();
+  });
+
+  it('LG-034-03 (TC-U22): an On building never releases — repeated boundaries keep the assignment (R2)', () => {
+    // Arrange — a job whose ShouldRelease is false (the base verdict /
+    // building On).
+    const dwarf = makeStubDwarf(null, false);
+    const heldJob = makeStubJob(false);
+    (heldJob as any).ShouldRelease = jest.fn(() => false);
+    (heldJob as any).Release = jest.fn();
+    dwarf.job = heldJob;
+    jest.spyOn(JobService.Instance, 'Find').mockReturnValue(null);
+    const goal = new LifeGoal(dwarf);
+
+    // Act — several decision points.
+    goal.WhatsNext();
+    goal.WhatsNext();
+    goal.WhatsNext();
+
+    // Assert — no release, no churn: the dwarf keeps the job slot through
+    // every boundary (slot-reservation intact).
+    expect(heldJob.Release).not.toHaveBeenCalled();
+    expect(dwarf.job).toBe(heldJob);
+  });
+
+  it('LG-034-04 (R2): a legacy job stub without release members flows unchanged (falsy → no release)', () => {
+    // Arrange — the pre-CAV-034 stub shape: ShouldRelease undefined.
+    const dwarf = makeStubDwarf(null, false);
+    const legacyJob = makeLegacyStubJob(false);
+    dwarf.job = legacyJob;
+    jest.spyOn(JobService.Instance, 'Find').mockReturnValue(null);
+    const goal = new LifeGoal(dwarf);
+
+    // Act
+    goal.WhatsNext();
+
+    // Assert — the undefined verdict is falsy: no throw, no release, the
+    // job stays and Work runs as before.
+    expect(dwarf.job).toBe(legacyJob);
+    expect(legacyJob.Work).toHaveBeenCalledWith(dwarf);
   });
 });

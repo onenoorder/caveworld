@@ -163,6 +163,16 @@ export class OperateProductionGoal extends CompositeGoal {
   Activate(): void {
     super.Activate();
 
+    // CAV-034 (architecture D4): defensive top guard — a goal activating
+    // against a building that went OFF completes immediately, handing
+    // control back to WhatsNext, whose release branch detaches the dwarf.
+    // No phase legs are pushed for an OFF building (no haul, no fetch, no
+    // re-park).
+    if (!(this.building.isOperational ?? true)) {
+      this.completed = true;
+      return;
+    }
+
     const service = InventoryService.Instance;
     const outputItem = this.recipe.outputItem;
 
@@ -347,6 +357,13 @@ export class OperateProductionGoal extends CompositeGoal {
   // True when the walk drained with the dwarf at the door cell and the
   // processing preconditions hold — the hold phase of the process cycle.
   private ShouldHoldAtDoor(): boolean {
+    // CAV-034 (architecture D4): a building that went OFF refuses any NEW
+    // park (the guard runs before the stock checks) — a hold that BEGAN
+    // before the toggle still finishes its step, because the hold
+    // continuation check in Run is deliberately left flag-free.
+    if (!(this.building.isOperational ?? true)) {
+      return false;
+    }
     const service = InventoryService.Instance;
     const atDoor = this.dwarf.position.x === this.DoorCell().x &&
       this.dwarf.position.y === this.DoorCell().y;

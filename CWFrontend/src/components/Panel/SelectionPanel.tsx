@@ -1,6 +1,6 @@
 import React from 'react';
 import { useSelection } from './useSelection';
-import { GetBuildingPanelView, GetDwarfPanelView } from './panelViews';
+import { GetBuildingPanelView, GetDwarfPanelView, SetBuildingOperational } from './panelViews';
 import { BuildingInventoryView } from './BuildingInventoryView';
 import { DwarfCarriedView } from './DwarfCarriedView';
 
@@ -9,6 +9,11 @@ import { DwarfCarriedView } from './DwarfCarriedView';
 // entity name (32px, aria-live polite so screen readers announce the swap);
 // body = the building slot rows or the dwarf carried rows. Display-only: no
 // click handlers, no tab stops, nothing writes to services.
+//
+// CAV-034 (architecture D5): the contract gains exactly ONE write path —
+// the On/Off radio's change events flow through the single exported seam
+// helper. The panel component itself stays render-thin: it wires the
+// callback, it never touches services directly.
 
 const COLORS = {
   parchment: '#f4e8c8',
@@ -38,7 +43,9 @@ export function SelectionPanel(): JSX.Element | null {
         style={panelStyle}
       >
         <header className="panel__header" aria-live="polite" style={headerStyle}>{view.name}</header>
-        <BuildingInventoryView view={view} />
+        {/* CAV-034 (architecture D5): the write wiring — the panel's only
+            service-side write, through the pure seam helper. */}
+        <BuildingInventoryView view={view} onSetOperational={(on) => SetBuildingOperational(entity, on)} />
       </aside>
     );
   }

@@ -143,12 +143,150 @@ describe('Inert mines (CAV-030 MN)', () => {
     mine.Tick(1);
     mine.Tick(SECONDS_PER_INPUT_MINE);
 
-    // Assert - null recipe, no job, latch never engages, nothing threw.
+        // Assert - null recipe, no job, latch never engages, nothing threw.
     expect(mine.recipe).toBeNull();
     expect(JobService.Instance.jobs).toHaveLength(0);
     expect(mine.productionEngaged).toBe(false);
     expect(mine.dripElapsed).toBe(0);
     expect(mine.logElapsed).toBe(0);
+  });
+});
+
+// CAV-034 test design suites (TC-U28 freeze, TC-U31 inert-mine flag): the
+// OFF freeze is DELIVERED by D3 composition (no flag conjunct in the Tick —
+// the empty roster engages the existing worker-presence gate), and the
+// inert mines carry the toggle with zero simulated effect (D6).
+describe('Mine operational gate (CAV-034 MOP)', () => {
+  beforeEach(() => {
+    setupTextureDouble();
+    JobService.Setup();
+    InventoryService.Setup();
+  });
+
+  it('MOP-01 (TC-U28): OFF with the roster emptied - both accumulators frozen with progress kept, no ore added (AC3)', () => {
+    // Arrange - a built Coalmine, engaged latch, one Log in, progress
+    // banked on both clocks; then OFF.
+    const mine = buildMine(new CoalMine(new Vector3(0, 0, 0)));
+    mine.Tick(0.016);
+    const job = JobService.Instance.jobs[0] as ProductionJob;
+    job.AddDwarf(makeDwarf(0, 0));
+    stockLogs(mine, 21);
+    mine.Tick(0.016); // latch engage tick
+    expect(mine.productionEngaged).toBe(true);
+    stockLogs(mine, 20); // 41 total - the latch holds (input never empties)
+    mine.Tick(3);
+    const dripFrozen = mine.dripElapsed;
+    const logFrozen = mine.logElapsed;
+    expect(dripFrozen).toBeGreaterThan(0);
+    expect(logFrozen).toBeGreaterThan(0);
+
+    // Act - OFF; the roster empties exactly as the boundary release
+    // empties it (Job.Release splices the finishing dwarf); then long
+    // ticks: the empty roster engages the existing worker-presence gate.
+    mine.SetOperational(false);
+    job.Release(job.dwarfs[0]);
+    expect(job.dwarfs).toHaveLength(0);
+    mine.Tick(SECONDS_PER_INPUT_MINE);
+    mine.Tick(SECONDS_PER_OUTPUT_DRIP_MINE * 4);
+
+    // Assert - no ore added, no Log consumed, both accumulators untouched.
+    expect(InventoryService.Instance.Count(mine, ItemIds.Log)).toBe(41);
+    expect(InventoryService.Instance.Count(mine, ItemIds.Coal)).toBe(0);
+    expect(mine.dripElapsed).toBe(dripFrozen);
+    expect(mine.logElapsed).toBe(logFrozen);
+  });
+
+  it('MOP-02 (TC-U29): freeze → resume continues from the kept clocks - no reset, no duplication (AC4)', () => {
+    // Arrange - engaged mine with a worker inside; bank 9 s on both clocks
+    // (just under the 10 s drip boundary).
+    const mine = buildMine(new CoalMine(new Vector3(0, 0, 0)));
+    mine.Tick(0.016);
+    const job = JobService.Instance.jobs[0] as ProductionJob;
+    const worker = makeDwarf(0, 0);
+    job.AddDwarf(worker);
+    stockLogs(mine, 41);
+    mine.Tick(9);
+    const dripFrozen = mine.dripElapsed;
+    expect(dripFrozen).toBeGreaterThan(8);
+
+    // Act - OFF freeze: the release empties the roster and the clocks
+    // keep the banked values through long ticks.
+    mine.SetOperational(false);
+    job.Release(worker);
+    mine.Tick(60);
+    expect(mine.dripElapsed).toBe(dripFrozen);
+
+    // Act - ON + the same roster state (the worker re-enters the reopened
+    // slot): accumulation resumes from the kept value; 1 s more crosses
+    // the drip boundary exactly once.
+    mine.SetOperational(true);
+    job.AddDwarf(worker);
+    mine.Tick(1);
+
+    // Assert - exactly one drip: the banked 9 s still counted (no loss),
+    // no double-drip (no duplication).
+    expect(InventoryService.Instance.Count(mine, ItemIds.Coal)).toBe(1);
+    expect(mine.lifetimeProduced).toBe(1);
+  });
+
+  it('MOP-03 (TC-U31): an inert mine carries the flag with zero simulated effect in both states (D6)', () => {
+    // Arrange - a fully built Goldmine (recipe null, never registers).
+    const mine = buildMine(new GoldMine(new Vector3(0, 0, 0)));
+    expect(mine.recipe).toBeNull();
+
+    // Act + Assert - the flag flips and persists; ticks stay no-ops.
+    mine.SetOperational(false);
+    expect(mine.isOperational).toBe(false);
+    expect(() => mine.Tick(1)).not.toThrow();
+    expect(mine.dripElapsed).toBe(0);
+    expect(mine.logElapsed).toBe(0);
+    expect(JobService.Instance.jobs).toHaveLength(0);
+
+    // Act + Assert - back On, still inert; a future recipe entry picks the
+    // gate up automatically with no further code.
+    mine.SetOperational(true);
+    expect(() => mine.Tick(1)).not.toThrow();
+    expect(mine.dripElapsed).toBe(0);
+    expect(mine.logElapsed).toBe(0);
+  });
+
+  // CAV-034: the depletion guard drive (the PJ-04 private-method pattern).
+  // The off-by-one window in UpdateDepletion — the under-cap refusal line
+  // — is only reachable by a direct drive: production past the cap always
+  // enters through the tick boundary, whose own cap check already returned.
+  // Driving the private method keeps the guard covered by behavior (no
+  // istanbul-ignore) and pins the window: under-cap refuses, at-cap flips,
+  // post-cap is idempotent.
+  it('MOP-04: the depletion guard refuses below the cap and flips idempotently at it (CAV-032 window, direct drive)', () => {
+    // Arrange - a built Coalmine with a materialized mesh (the texture arm
+    // needs it) and the TextureService double recording GetMineTexture.
+    class ProbeMine extends CoalMine {
+      DriveUpdateDepletion(): void {
+        (this as any).UpdateDepletion();
+      }
+    }
+    const mine = buildMine(new ProbeMine(new Vector3(0, 0, 0)));
+    mine.BuildObject();
+    const getMineTexture = (TextureService as any).Instance.GetMineTexture as jest.Mock;
+
+    // Act + Assert - under the cap: refused, no latch, no texture swap.
+    mine.DriveUpdateDepletion();
+    expect(mine.depleted).toBe(false);
+    expect(getMineTexture).not.toHaveBeenCalledWith('Coalmine_depleted');
+
+    // Act + Assert - at the cap: the latch flips ONCE and the texture arms.
+    (mine as any).lifetimeProduced = MINE_LIFETIME_OUTPUT;
+    mine.DriveUpdateDepletion();
+    expect(mine.depleted).toBe(true);
+    expect(getMineTexture).toHaveBeenCalledWith('Coalmine_depleted');
+    const depletedArms = getMineTexture.mock.calls.filter((c: any[]) => c[0] === 'Coalmine_depleted').length;
+    expect(depletedArms).toBe(1);
+
+    // Act + Assert - already depleted: the idempotent early return (the
+    // TickDepleted texture arm path) - no second arm.
+    mine.DriveUpdateDepletion();
+    const depletedArmsAfter = getMineTexture.mock.calls.filter((c: any[]) => c[0] === 'Coalmine_depleted').length;
+    expect(depletedArmsAfter).toBe(1);
   });
 });
 

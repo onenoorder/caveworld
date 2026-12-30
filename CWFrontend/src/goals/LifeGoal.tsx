@@ -15,6 +15,24 @@ export class LifeGoal extends CompositeGoal {
     if (this.dwarf.job !== null && this.dwarf.job?.IsCompleted())
       this.dwarf.job = null;
 
+    // CAV-034 (architecture D4): the boundary release — evaluated before
+    // the tiredness check, so a finishing dwarf under a toggle-off is
+    // detached FIRST and then proceeds through the normal tiredness /
+    // Find / Idle flow. Lazy by construction: a dwarf mid-step only
+    // reaches this line at its next goal-composite boundary, which is
+    // exactly the "finish the current task, then leave" contract (AC5).
+    // The verdict is read defensively (`?.` — the `job?.IsCompleted()`
+    // shape above): an IJob implementation from before the seam (or a
+    // minimal double) carries no member, which is falsy → no release —
+    // every pre-existing job stays byte-identical, and the CAV-026
+    // slot-reservation design is untouched on every other path (including
+    // the tired sleep hold, where WhatsNext is not re-entered at all
+    // while the SleepGoal occupies the stack).
+    if (this.dwarf.job !== null && this.dwarf.job.ShouldRelease?.(this.dwarf)) {
+      this.dwarf.job.Release(this.dwarf);
+      this.dwarf.job = null;
+    }
+
     // CAV-026 (architecture D5): tiredness preempts both job acquisition and
     // continuation, after the completed-job cleanup above. Tiredness is only
     // evaluated at this decision point — a mid-task dwarf finishes its

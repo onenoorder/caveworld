@@ -9,6 +9,18 @@ export interface IBuilding extends ITickableEntity, IWithTextureService {
   state: number;
   inventory: IInventory;
   isMine?: boolean;
+  // CAV-034 (architecture D1/D5): the operational gate, typed optional on the
+  // interface because the flag READERS hold IBuilding references (the
+  // ProductionJob assignment gate and the panel projection) while the flag
+  // itself lives on the base Building. Optional + `?? true` keeps every
+  // existing IBuilding-shaped double and stub compiling unchanged.
+  isOperational?: boolean;
+  SetOperational?(on: boolean): void;
+  // CAV-034 (architecture D5): the factory-family marker — the isMine
+  // precedent (CAV-030). Panel visibility is family-based (never recipe-
+  // based), so the inert mines keep their toggle and a future factory
+  // subclass is toggleable by inheritance alone.
+  isFactory?: boolean;
 
   GetDoorPosition(): Vector3;
   GetLeftCorner(): Vector3;

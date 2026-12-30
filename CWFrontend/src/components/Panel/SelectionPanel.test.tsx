@@ -1,11 +1,12 @@
 import React from 'react';
-import { act, render, screen } from '@testing-library/react';
+import { act, render, screen, fireEvent } from '@testing-library/react';
 // Import order matters: entering the buildings -> services -> factories ->
 // houses cycle from the services side first is the established convention
 // (InventoryService.test / InteractionService.test).
 import { InteractionService, InventoryService, EntityService } from '_services/index';
 import SelectionPanel from './SelectionPanel';
 import { IBuilding, SlotView, SlotStatus } from '_buildings/index';
+import { Woodworks } from '_buildings/factories/Woodworks';
 import { IDwarf } from '_dwarfs/index';
 import { ItemIds, DwarfKind } from '_utilities/Enums';
 import { Vector3 } from 'three';
@@ -193,5 +194,32 @@ describe('SelectionPanel (SPN)', () => {
 
     // Assert — the fail-safe no-selection policy, not an empty shell.
     expect(screen.queryByTestId('selection-panel')).toBeNull();
+  });
+
+  // CAV-034 (SPN-034-01): the panel root's write wiring — the ONE write
+  // path added to the display-only CAV-021 contract. A radio change must
+  // reach the selected building through the SetBuildingOperational seam
+  // (architecture D5), calling the building's setter with the requested
+  // state; the panel component itself never touches services.
+  it('SPN-034-01: a radio change routes through the seam to the selected building (CAV-034 D5)', () => {
+    // Arrange — a REAL building instance as the selection (the flag must
+    // land on it, so a plain double will not do), a family member so the
+    // Working row renders.
+    stubSeams();
+    const woodworks = new Woodworks(new Vector3(0, 0, 0));
+    const setSpy = jest.spyOn(woodworks, 'SetOperational');
+    const { select } = setupInteractionDouble(null);
+
+    // Act
+    render(<SelectionPanel />);
+    act(() => select(woodworks));
+    expect(screen.getByTestId('operational-row')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByTestId('operational-row').querySelector('input[value="off"]')!);
+
+    // Assert — the setter received false through the seam; the building's
+    // flag actually flipped (the whole write path, end to end).
+    expect(setSpy).toHaveBeenCalledWith(false);
+    expect(woodworks.isOperational).toBe(false);
   });
 });
