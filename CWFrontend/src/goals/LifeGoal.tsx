@@ -11,6 +11,15 @@ export class LifeGoal extends CompositeGoal {
     this.target = this.dwarf.position;
   }
 
+  GetGoalPath(): string {
+    const activeGoal = this.subGoals.Peek();
+    if (!activeGoal) return this.name;
+
+    return activeGoal instanceof CompositeGoal
+      ? activeGoal.GetGoalPath()
+      : activeGoal.GetName();
+  }
+
     WhatsNext() {
     if (this.dwarf.job !== null && this.dwarf.job?.IsCompleted())
       this.dwarf.job = null;

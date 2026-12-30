@@ -10,8 +10,8 @@ import { ItemIds } from '_utilities/Enums';
 // explicit empty-handed state renders for carriedCount === 0 AND for the
 // absent-contract fallback (D6). CAV-033: Goal/Job render the view-model
 // labels; the mapper's fallbacks ('Idle' goal / 'None' job) render as the
-// dim explicit states, the same honesty rule as Empty-handed/Homeless —
-// no invented entities, no click handlers.
+// dim explicit states. Job and Home rows are selectable when their targets
+// exist.
 
 const COLORS = {
   parchment: '#f4e8c8',
@@ -50,7 +50,13 @@ function CarriedRow({ view }: { view: DwarfPanelView }): JSX.Element {
   );
 }
 
-export function DwarfCarriedView({ view }: { view: DwarfPanelView }): JSX.Element {
+interface DwarfCarriedViewProps {
+  view: DwarfPanelView;
+  onSelectJob?: () => void;
+  onSelectHome?: () => void;
+}
+
+export function DwarfCarriedView({ view, onSelectJob, onSelectHome }: DwarfCarriedViewProps): JSX.Element {
   return (
     <div className="panel__body" data-dwarf-kind={view.kind} style={{ borderLeft: `3px solid ${KIND_ACCENTS[view.kind]}` }}>
       <ul className="panel__rows" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
@@ -58,32 +64,48 @@ export function DwarfCarriedView({ view }: { view: DwarfPanelView }): JSX.Elemen
           <span className="row__label" style={labelStyle}>Kind</span>
           <span className="row__value" data-dwarf-kind style={valueStyle}>{view.kindLabel}</span>
         </li>
-        <li className="row row--goal" data-goal style={rowStyle}>
+        <li
+          className="row row--goal"
+          data-goal
+          style={{ ...rowStyle, height: 'auto', alignItems: 'flex-start', paddingTop: 6, paddingBottom: 6 }}
+        >
           <span className="row__label" style={labelStyle}>Goal</span>
           <span
             className="row__value"
-            style={view.goalLabel === 'Idle' ? { ...valueStyle, color: COLORS.parchmentDim } : valueStyle}
+            style={{
+              ...valueStyle,
+              whiteSpace: 'normal',
+              overflowWrap: 'anywhere',
+              textAlign: 'right',
+              ...(view.goalLabel === 'Idle' ? { color: COLORS.parchmentDim } : {}),
+            }}
           >
             {view.goalLabel}
           </span>
         </li>
         <li className="row row--job" data-job style={rowStyle}>
           <span className="row__label" style={labelStyle}>Job</span>
-          <span
-            className="row__value"
-            style={view.jobLabel === 'None' ? { ...valueStyle, color: COLORS.parchmentDim } : valueStyle}
-          >
-            {view.jobLabel}
-          </span>
+          {onSelectJob ? (
+            <button type="button" className="row__value row__value--link" aria-label={`Select job ${view.jobLabel}`} onClick={onSelectJob} style={linkStyle}>
+              {view.jobLabel}
+            </button>
+          ) : (
+            <span className="row__value" style={view.jobLabel === 'None' ? { ...valueStyle, color: COLORS.parchmentDim } : valueStyle}>
+              {view.jobLabel}
+            </span>
+          )}
         </li>
         <li className="row row--home" data-home style={rowStyle}>
           <span className="row__label" style={labelStyle}>Home</span>
-          <span
-            className="row__value"
-            style={view.homeName ? valueStyle : { ...valueStyle, color: COLORS.parchmentDim }}
-          >
-            {view.homeName ?? 'Homeless'}
-          </span>
+          {onSelectHome && view.homeName ? (
+            <button type="button" className="row__value row__value--link" aria-label={`Select home ${view.homeName}`} onClick={onSelectHome} style={linkStyle}>
+              {view.homeName}
+            </button>
+          ) : (
+            <span className="row__value" style={view.homeName ? valueStyle : { ...valueStyle, color: COLORS.parchmentDim }}>
+              {view.homeName ?? 'Homeless'}
+            </span>
+          )}
         </li>
         <CarriedRow view={view} />
       </ul>
@@ -110,6 +132,17 @@ const valueStyle: React.CSSProperties = {
   marginLeft: 'auto',
   color: COLORS.parchment,
   whiteSpace: 'nowrap',
+};
+
+const linkStyle: React.CSSProperties = {
+  ...valueStyle,
+  border: 0,
+  padding: 0,
+  background: 'none',
+  font: 'inherit',
+  textDecoration: 'underline',
+  textUnderlineOffset: 2,
+  cursor: 'pointer',
 };
 
 export default DwarfCarriedView;

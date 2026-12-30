@@ -3,12 +3,14 @@ import { useSelection } from './useSelection';
 import { GetBuildingPanelView, GetDwarfPanelView } from './panelViews';
 import { BuildingInventoryView } from './BuildingInventoryView';
 import { DwarfCarriedView } from './DwarfCarriedView';
+import { InteractionService } from '_services/index';
+import { GetDwarfJobTarget } from './panelViews';
 
 // CAV-021 (UX design): the selection panel root — mounts ONLY while a
 // selection exists; hidden means absence (never display:none). Header = the
 // entity name (32px, aria-live polite so screen readers announce the swap);
-// body = the building slot rows or the dwarf carried rows. Display-only: no
-// click handlers, no tab stops, nothing writes to services.
+// body = the building slot rows or the dwarf carried rows. Dwarf Job/Home
+// actions route selection changes through InteractionService.
 
 const COLORS = {
   parchment: '#f4e8c8',
@@ -25,8 +27,8 @@ export function SelectionPanel(): JSX.Element | null {
 
   // Structural narrowing (same 'in' checks ClassifyEntity performs — TS
   // narrows unions through them). The service only ever selects buildings or
-  // dwarfs; 'other' entities (stairs) are deselected by TryInteract, so the
-  // exhaustive else below is defensive unreachable code.
+  // dwarfs and construction markers. Other entities (stairs) are deselected
+  // by TryInteract, so the final branch remains defensive.
   if ('inventory' in entity) {
     const view = GetBuildingPanelView(entity);
     return (
@@ -45,6 +47,8 @@ export function SelectionPanel(): JSX.Element | null {
 
   if ('kind' in entity) {
     const view = GetDwarfPanelView(entity);
+    const jobTarget = GetDwarfJobTarget(entity);
+    const home = entity.home;
     return (
       <aside
         className="panel"
@@ -54,7 +58,25 @@ export function SelectionPanel(): JSX.Element | null {
         style={panelStyle}
       >
         <header className="panel__header" aria-live="polite" style={headerStyle}>{`${view.kindLabel} #${view.index + 1}`}</header>
-        <DwarfCarriedView view={view} />
+        <DwarfCarriedView
+          view={view}
+          onSelectJob={jobTarget ? () => InteractionService.Instance.Select(jobTarget) : undefined}
+          onSelectHome={home ? () => InteractionService.Instance.Select(home) : undefined}
+        />
+      </aside>
+    );
+  }
+
+  if ('job' in entity) {
+    return (
+      <aside
+        className="panel"
+        data-testid="selection-panel"
+        data-entity-view="job"
+        aria-label="Selected job"
+        style={panelStyle}
+      >
+        <header className="panel__header" aria-live="polite" style={headerStyle}>{entity.job.name}</header>
       </aside>
     );
   }

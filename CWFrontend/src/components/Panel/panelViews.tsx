@@ -3,6 +3,7 @@ import { IDwarf } from '_dwarfs/index';
 import { SlotView } from '_buildings/inventory/IInventory';
 import { ItemIds, DwarfKind } from '_utilities/Enums';
 import { EntityService, InventoryService } from '_services/index';
+import { IConstruction } from '_constructions/index';
 
 // CAV-021 (architecture D5/D6): pure view-model mapping for the selection
 // panel. Data-in/data-out — no React, no Three.js, no state. Every value is
@@ -30,14 +31,16 @@ export interface DwarfPanelView {
   carriedItem: ItemIds | null;
   carriedCount: number;
   homeName?: string | null;
-  // CAV-033: the dwarf's current goal and job. goalLabel defers to the
-  // active sub-goal for composites (CompositeGoal.GetName already unwinds
-  // the stack); job is null when the dwarf holds no job — the mapper
+  // CAV-033: the dwarf's current goal and job. goalLabel includes the active
+  // composite-goal path after the life-cycle root; job is null when the dwarf
+  // holds no job — the mapper
   // projects the explicit 'Idle' / 'None' fallbacks and the component
   // renders them as plain states, never invented entities.
   goalLabel: string;
   jobLabel: string;
 }
+
+export type DwarfJobTarget = IBuilding | IConstruction;
 
 const KIND_LABELS: Record<DwarfKind, string> = {
   [DwarfKind.RED]: 'Red Dwarf',
@@ -79,12 +82,38 @@ export function GetDwarfPanelView(dwarf: IDwarf): DwarfPanelView {
         carriedItem: hasCarriedContract ? dwarf.carriedItem : null,
     carriedCount: hasCarriedContract ? dwarf.carriedCount : 0,
     homeName: dwarf.home?.name ?? null,
-    // CAV-033: goal/job labels straight off the IDwarf read surface
-    // (IDwarf.goal: IGoal, IDwarf.job: IJob | null). IGoal.GetName() already
-    // defers to the active sub-goal for composites (CompositeGoal.GetName),
-    // so no goal-tree walking is re-derived here; a null job means no job —
-    // the view reports the plain 'None' fallback.
-    goalLabel: dwarf.goal?.GetName() ?? 'Idle',
+    // CAV-033: prefer the composite path when available; simple goal doubles
+    // and non-composite goals retain the existing GetName() behavior.
+    goalLabel: dwarf.goal && 'GetGoalPath' in dwarf.goal && typeof dwarf.goal.GetGoalPath === 'function'
+      ? dwarf.goal.GetGoalPath()
+      : dwarf.goal?.GetName() ?? 'Idle',
     jobLabel: dwarf.job?.name ?? 'None',
   };
+}
+
+export function GetDwarfJobTarget(dwarf: IDwarf): DwarfJobTarget | null {
+  const job = dwarf.job;
+  if (!job) return null;
+
+  const jobWithTarget = job as typeof job & {
+    building?: IBuilding;
+    buildJob?: { building?: IBuilding };
+    plant?: IBuilding;
+    forest?: IBuilding;
+    field?: IBuilding;
+  };
+  const building = jobWithTarget.building
+    ?? jobWithTarget.buildJob?.building
+    ?? jobWithTarget.plant
+    ?? jobWithTarget.forest
+    ?? jobWithTarget.field;
+  if (building) return building;
+
+  const entityService = EntityService.Instance;
+  const construction = entityService?.constructions?.find(item => item.job === job);
+  if (construction) return construction;
+
+  return entityService?.buildings?.find(item =>
+    item.position.x === job.position.x && item.position.y === job.position.y,
+  ) ?? null;
 }

@@ -249,6 +249,18 @@ describe('DwarfCarriedView (DCV)', () => {
     expect(container.querySelector('[data-goal]')!.textContent).toBe('GoalDig Down');
   });
 
+  it('DCV-10: wraps a full goal path so the selected view can show every level', () => {
+    const view = makeDwarfView({ goalLabel: 'Construction > Hauling > WalkLeft' });
+
+    const { container } = render(<DwarfCarriedView view={view} />);
+
+    const row = container.querySelector('[data-goal]') as HTMLElement;
+    const value = row.querySelector('.row__value') as HTMLElement;
+    expect(row.style.height).toBe('auto');
+    expect(value.textContent).toBe('Construction > Hauling > WalkLeft');
+    expect(value.style.whiteSpace).toBe('normal');
+  });
+
   it('DCV-08: renders the Job row with the view-model label (CAV-033)', () => {
     // Arrange
     const view = makeDwarfView({ jobLabel: 'TinyHouse' });

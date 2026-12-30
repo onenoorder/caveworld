@@ -218,6 +218,19 @@ describe('GetDwarfPanelView (PVW)', () => {
     expect(view.goalLabel).toBe('Dig Down');
   });
 
+  it('PVW-11: goal label prefers the full composite goal path', () => {
+    const dwarf = makeDwarf(DwarfKind.RED, null, 0);
+    (dwarf as any).goal = {
+      GetName: () => 'WalkLeft',
+      GetGoalPath: () => 'Construction > Hauling > WalkLeft',
+    };
+    stubEntityService([dwarf]);
+
+    const view = GetDwarfPanelView(dwarf);
+
+    expect(view.goalLabel).toBe('Construction > Hauling > WalkLeft');
+  });
+
   it('PVW-10: job label maps from IJob.name; a null job maps to None (CAV-033)', () => {
     // Arrange — same dwarf shape, two states: assigned vs idle.
     const busy = makeDwarf(DwarfKind.GREEN, null, 0);
