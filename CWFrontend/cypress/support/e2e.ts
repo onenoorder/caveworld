@@ -5,6 +5,24 @@
 // exposed by World's constructor; a spec-side import of game modules would
 // create a second module graph with its own (unset) service singletons.
 
+// CAV-034 (test-stack fix, 2026-12-31): the app installs `window.__cw` only
+// AFTER the async texture preload resolves (GameComponent.startGame →
+// `new World()`), while `cy.visit` resolves on the document load event —
+// every spec that read the hook straight after a visit raced the boot and
+// failed under CPU pressure (the 2026-12-30 container run: 40/40 tests with
+// `Cannot read properties of undefined (reading 'services')`, all ten specs,
+// including the three landed before this story; the same run uncapped boots
+// in seconds). Overriding `visit` HERE makes the wait deterministic for
+// every spec — existing and future — without touching them: after the page
+// loads, poll until the hook exists (retried up to the page-load budget).
+Cypress.Commands.overwrite('visit', (originalFn: any, url: any, options?: any) => {
+  return originalFn(url, options).then(() => {
+    cy.window({ timeout: 180000 }).should((win: any) => {
+      expect(win.__cw, 'game booted (window.__cw installed)').to.not.be.undefined;
+    });
+  });
+});
+
 // Resolve the projected screen position of a grid cell centre through the live
 // camera (the world itself is never mutated by the specs).
 export function cellScreenPosition(x: number, y: number): Cypress.Chainable<{ x: number; y: number }> {
