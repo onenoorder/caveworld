@@ -33,7 +33,7 @@ services:
       nginx:
         condition: service_healthy
     working_dir: /e2e
-        volumes:
+    volumes:
       - ./CWFrontend:/e2e
     environment:
       CYPRESS_baseUrl: http://nginx:80
