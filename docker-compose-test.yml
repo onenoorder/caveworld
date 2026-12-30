@@ -33,10 +33,20 @@ services:
       nginx:
         condition: service_healthy
     working_dir: /e2e
-    volumes:
+        volumes:
       - ./CWFrontend:/e2e
     environment:
       CYPRESS_baseUrl: http://nginx:80
+      # CAV-034 validation (2026-12-30): Electron's GPU process crashes
+      # mid-boot on this host — `gpu_process_host.cc(991)] GPU process
+      # exited unexpectedly: exit_code=512`, 13 crashes across two full
+      # runs, killing the WebGL context during the texture preload so the
+      # page never fires `load` (180 s pageLoadTimeout) and `window.__cw`
+      # never installs (every spec failed identically, including the
+      # pre-existing ones). Force pure software GL: with --disable-gpu the
+      # GPU process is not started at all and WebGL runs in-process on
+      # SwiftShader — nothing left to crash.
+      ELECTRON_EXTRA_LAUNCH_ARGS: --disable-gpu --disable-gpu-compositing
     shm_size: '512m'
     command: cypress run
     deploy:
