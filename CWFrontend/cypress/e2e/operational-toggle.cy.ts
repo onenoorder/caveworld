@@ -20,9 +20,19 @@ import { clickCell, seedStorage } from '../support/e2e';
 // worker; place on the proven buildable strip; seed logs into a storage on
 // the proven strip cells. ItemIds literals (the enum is not on the __cw
 // hook): Log = 10, Planks = 0.
-const DWARF_CELL = { x: 132, y: 64 };
-const PLACEMENT_CELL = { x: 121, y: 64 };
-const STORAGE_CELL = { x: 126, y: 64 };
+//
+// Boot plateau geometry (stoneworks-production precedent, probed against the
+// live boot layout): the y=64 corridor runs x105..116 with the MainHouse at
+// x117..120, so the 3x5 Woodworks sits at the corridor's left end at (107,64)
+// — the (121,64) cell copied from the CAV-027 woodworks spec does NOT hold a
+// 3x5 footprint on the current boot strips (x124..125 rows 65/66 are rock;
+// replay-proven 2026-12-31), which cascaded every test into "no building"
+// failures. The 2-wide storage goes to (114,64) (the stoneworks spec's
+// proven storage cell) and the seeded dwarf to (123,64) (proven corridor
+// cell right of the MainHouse).
+const DWARF_CELL = { x: 123, y: 64 };
+const PLACEMENT_CELL = { x: 107, y: 64 };
+const STORAGE_CELL = { x: 114, y: 64 };
 const LOG = 10;
 const PLANKS = 0;
 
@@ -41,6 +51,19 @@ function prep(): void {
 // Place a Woodworks on the proven cell (arm → click → disarm).
 function placeWoodworks(): void {
   cy.get('img[alt="Woodworks"]').click();
+  // Granular CanPlace inputs (woodworks/stoneworks precedent): a boot-layout
+  // divergence pinpoints itself instead of cascading into "no building".
+  cy.window().should((win: any) => {
+    const map = win.__cw.services.MapService.Instance;
+    const px = PLACEMENT_CELL.x;
+    const py = PLACEMENT_CELL.y;
+    for (let x = px; x < px + 5; x++) {
+      expect(map.buildable[x][py], `buildable[${x}][${py}]`).to.eq(true);
+      expect(map.buildable[x][py + 1], `buildable[${x}][${py + 1}]`).to.eq(true);
+      expect(map.buildable[x][py + 2], `buildable[${x}][${py + 2}]`).to.eq(true);
+    }
+    expect(map.CanPlace({ x: px, y: py, z: 0 }, 3, 5), 'CanPlace the Woodworks').to.eq(true);
+  });
   clickCell(PLACEMENT_CELL.x, PLACEMENT_CELL.y);
   cy.get('img[alt="Woodworks"]').click(); // disarm
 }
