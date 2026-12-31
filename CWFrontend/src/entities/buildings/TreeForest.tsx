@@ -128,12 +128,21 @@ class TreeForest extends Building implements IPlant {
     return !this.IsAbsorbed && this.harvestJob !== null && this.harvestJob.id === jobId;
   }
 
-  GetHarvestTarget(sectionId: number): Vector3 {
+    GetHarvestTarget(sectionId: number): Vector3 {
     const forest = this.Resolve();
     const section = forest.FindSection(sectionId);
     if (!section)
       throw new Error(`Tree section ${sectionId} no longer belongs to its forest`);
-    return section.position.clone().add(new Vector3(1, 0, 0));
+
+    // CAV-038: the stand cell must be a walk-graph node. The old fixed
+    // section.position + (1,0,0) is often occupied by a connected neighbor
+    // section, so pathfinding returned no route and the dwarf livelocked at
+    // the wrong spot. Prefer the right side (the historical visual
+    // convention), then left, then the cells below/above the 1x3 column.
+    const standCell = forest.FindStandCell(section);
+    if (!standCell)
+      throw new Error(`Tree section ${sectionId} has no walkable stand cell`);
+    return standCell;
   }
 
   IsConnectedTo(other: TreeForest): boolean {
@@ -241,8 +250,27 @@ class TreeForest extends Building implements IPlant {
     super.Destroy();
   }
 
-  private Resolve(): TreeForest {
+    private Resolve(): TreeForest {
     return this.absorbedInto ? this.absorbedInto.Resolve() : this;
+  }
+
+  // CAV-038: first adjacent cell of the section's footprint that is a member
+  // of the walk graph (probe: MapService.paths.HasPosition). Preference order:
+  // right, left, below, above — the walk graph only contains cells freed by
+  // MapService.Free, never cells occupied by a plant section.
+  private FindStandCell(section: Tree): Vector3 | null {
+    const base = section.position;
+    const candidates = [
+      new Vector3(base.x + 1, base.y, 0),
+      new Vector3(base.x - 1, base.y, 0),
+      new Vector3(base.x, base.y - 1, 0),
+      new Vector3(base.x, base.y + 3, 0),
+    ];
+    for (const candidate of candidates) {
+      if (MapService.Instance.paths.HasPosition(candidate))
+        return candidate;
+    }
+    return null;
   }
 
   private FindSection(sectionId: number): Tree | undefined {
@@ -311,8 +339,11 @@ class TreeForest extends Building implements IPlant {
     if (slots <= 0)
       return;
 
+        // CAV-038: only reserve sections with at least one walkable stand cell —
+    // reserving unreachable sections churned reserve → skip → re-reserve.
     const selected = this.SortForHarvest(mature.filter(section =>
-      section.reservedJobId === null)).slice(0, slots);
+      section.reservedJobId === null &&
+      this.FindStandCell(section) !== null)).slice(0, slots);
     if (selected.length === 0)
       return;
 

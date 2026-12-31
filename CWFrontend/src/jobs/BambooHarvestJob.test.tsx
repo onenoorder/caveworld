@@ -25,10 +25,25 @@ function setupServices() {
     RemoveBambooSection: jest.fn((field: BambooField, sectionId: number) =>
       field.RemoveSection(sectionId) !== null),
   };
-  (MapService as any).Instance = {
+    (MapService as any).Instance = {
     CanPlace: jest.fn(() => false),
     Free: jest.fn(),
-    paths: { ShortestUnweightedPath: jest.fn(() => []) },
+    // CAV-038: the stand-cell probe joins the graph contract. This suite
+    // models a fully walkable neighbourhood (HasPosition always true), so the
+    // +1,0 stand-cell convention its dwarf fixtures embody stays reachable.
+    // The path double mirrors Graph.ShortestUnweightedPath for the on-target
+    // dwarf: a same-cell query yields the single-node path, never [].
+    paths: {
+      HasPosition: jest.fn(() => true),
+      ShortestUnweightedPath: jest.fn((from: Vector3, to: Vector3) =>
+        from.x === to.x && from.y === to.y
+          ? [{
+              position: from.clone(),
+              EqualsPosition: (other: Vector3) =>
+                other.x === from.x && other.y === from.y,
+            }]
+          : []),
+    },
   };
   JobService.Setup();
   InventoryService.Setup();
