@@ -49,13 +49,9 @@ services:
       ELECTRON_EXTRA_LAUNCH_ARGS: --disable-gpu --disable-gpu-compositing
     shm_size: '512m'
     command: cypress run
-    deploy:
-      resources:
-        limits:
-          # CAV-034 (2026-12-31): raised from '2' — under the forced
-          # software-GL workaround each page boot decodes/uploads 1407
-          # textures on CPU; at 2 cores a boot took ~3 min (40 tests ≈ 2 h,
-          # killed by the runner stall guard). 6 of the host's 8 logical
-          # cores bring a boot to ~35 s. nginx keeps its own '2' cap.
-          cpus: '6'
-          memory: 2G
+    # No CPU/memory caps on the runner (CAV-034, 2026-12-31): the software-GL
+    # workaround makes Electron decode/upload 1407 textures per page boot on
+    # CPU; under container caps boots degraded run-long (2 cores ~3 min each,
+    # 6 cores still degrading past 180 s by the last specs — the shared
+    # desktop is idle during a validation run, and the uncapped diagnostic
+    # boot on this host completes in well under 80 s). nginx keeps its cap.
