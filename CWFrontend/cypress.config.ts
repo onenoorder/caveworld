@@ -4,8 +4,14 @@ export default defineConfig({
   e2e: {
     baseUrl: 'http://nginx:80',
     supportFile: 'cypress/support/e2e.ts',
-    specPattern: 'cypress/e2e/**/*.cy.ts',
+        specPattern: 'cypress/e2e/**/*.cy.ts',
     video: false,
+    // The compose loop runs one Cypress process PER SPEC; with the default
+    // trash-before-runs every process wiped cypress/screenshots at boot, so
+    // all but the LAST spec's junit/screenshots were destroyed before the
+    // volume was unmounted (CAV-034, 2026-12-31). Keep them: each spec
+    // overwrites its own junit-${SPEC_NAME}.xml on every run.
+    trashAssetsBeforeRuns: false,
     // JUnit XML beside the screenshots (inside the mounted volume) — durable
     // per-failure messages for CI/headless runs whose terminal tails get
     // truncated.
