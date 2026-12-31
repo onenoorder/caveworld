@@ -48,7 +48,14 @@ services:
       # SwiftShader — nothing left to crash.
       ELECTRON_EXTRA_LAUNCH_ARGS: --disable-gpu --disable-gpu-compositing
     shm_size: '512m'
-    command: cypress run
+    # One fresh Cypress/Electron process PER SPEC (CAV-034, 2026-12-31):
+    # under the software-GL workaround a single Electron session degrades
+    # run-long — after ~30 page navigations each boot exceeds the 180 s
+    # page-load budget (runs 2/3: green early specs, then wall-clock
+    # timeouts, 1h55m total). A fresh process boots in well under 80 s
+    # (measured, uncapped single-spec diagnostic). The loop keeps the gate
+    # semantics: any spec failure aborts with a non-zero exit code.
+    command: sh -c "for f in cypress/e2e/*.cy.ts; do cypress run --spec \"$$f\" || exit 1; done"
     # No CPU/memory caps on the runner (CAV-034, 2026-12-31): the software-GL
     # workaround makes Electron decode/upload 1407 textures per page boot on
     # CPU; under container caps boots degraded run-long (2 cores ~3 min each,
