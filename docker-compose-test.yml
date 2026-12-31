@@ -53,9 +53,12 @@ services:
     # run-long — after ~30 page navigations each boot exceeds the 180 s
     # page-load budget (runs 2/3: green early specs, then wall-clock
     # timeouts, 1h55m total). A fresh process boots in well under 80 s
-    # (measured, uncapped single-spec diagnostic). The loop keeps the gate
-    # semantics: any spec failure aborts with a non-zero exit code.
-    command: sh -c "for f in cypress/e2e/*.cy.ts; do cypress run --spec \"$$f\" || exit 1; done"
+    # (measured, uncapped single-spec diagnostic). The loop CONTINUES past
+    # a failing spec (a known master-debt spec must not mask the rest) and
+    # aggregates: the exit code fails only if at least one spec failed.
+    # Each spec writes its own junit file — the single shared file was
+    # overwritten by every spec, destroying per-spec evidence.
+    command: sh -c "fail=0; for f in cypress/e2e/*.cy.ts; do name=$$(basename \"$$f\" .cy.ts); cypress run --spec \"$$f\" --reporter-options \"mochaFile=cypress/screenshots/junit-$$name.xml,toConsole=false\" || fail=1; done; exit $$fail"
     # No CPU/memory caps on the runner (CAV-034, 2026-12-31): the software-GL
     # workaround makes Electron decode/upload 1407 textures per page boot on
     # CPU; under container caps boots degraded run-long (2 cores ~3 min each,
