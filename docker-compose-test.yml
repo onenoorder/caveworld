@@ -52,5 +52,10 @@ services:
     deploy:
       resources:
         limits:
-          cpus: '2'
+          # CAV-034 (2026-12-31): raised from '2' — under the forced
+          # software-GL workaround each page boot decodes/uploads 1407
+          # textures on CPU; at 2 cores a boot took ~3 min (40 tests ≈ 2 h,
+          # killed by the runner stall guard). 6 of the host's 8 logical
+          # cores bring a boot to ~35 s. nginx keeps its own '2' cap.
+          cpus: '6'
           memory: 2G
