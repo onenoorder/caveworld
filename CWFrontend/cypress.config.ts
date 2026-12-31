@@ -10,13 +10,22 @@ export default defineConfig({
     // per-failure messages for CI/headless runs whose terminal tails get
     // truncated.
     reporter: 'junit',
-    reporterOptions: {
-      mochaFile: 'cypress/screenshots/junit-results.xml',
+        reporterOptions: {
+      // Per-spec file when SPEC_NAME is set (the compose per-spec loop sets
+      // it; a single `cypress run` without it keeps the shared default) —
+      // otherwise every spec overwrites one file and all but the last
+      // spec's evidence is lost.
+      mochaFile: process.env.SPEC_NAME
+        ? `cypress/screenshots/junit-${process.env.SPEC_NAME}.xml`
+        : 'cypress/screenshots/junit-results.xml',
       toConsole: false,
     },
-    // The first visit boots the whole game: TextureService preloads every
-    // dwarf animation frame (~350 PNGs served from nginx). Give the initial
-    // page load room; per-assertion retries use the default command timeout.
-    pageLoadTimeout: 180000,
+        // The first visit boots the whole game: TextureService preloads every
+    // texture (1407 PNGs served from nginx) — under software GL on a loaded
+    // desktop even the `load` event can exceed 3 minutes (CAV-034,
+    // 2026-12-31: a 180 s budget timed out on a busy host). Give the
+    // initial page load room; per-assertion retries use the default
+    // command timeout.
+    pageLoadTimeout: 300000,
   },
 });

@@ -47,18 +47,20 @@ services:
       # GPU process is not started at all and WebGL runs in-process on
       # SwiftShader — nothing left to crash.
       ELECTRON_EXTRA_LAUNCH_ARGS: --disable-gpu --disable-gpu-compositing
+      # per-spec junit file (cypress.config.ts reads SPEC_NAME)
+      SPEC_NAME: ""
     shm_size: '512m'
     # One fresh Cypress/Electron process PER SPEC (CAV-034, 2026-12-31):
     # under the software-GL workaround a single Electron session degrades
-    # run-long — after ~30 page navigations each boot exceeds the 180 s
-    # page-load budget (runs 2/3: green early specs, then wall-clock
-    # timeouts, 1h55m total). A fresh process boots in well under 80 s
-    # (measured, uncapped single-spec diagnostic). The loop CONTINUES past
-    # a failing spec (a known master-debt spec must not mask the rest) and
-    # aggregates: the exit code fails only if at least one spec failed.
-    # Each spec writes its own junit file — the single shared file was
-    # overwritten by every spec, destroying per-spec evidence.
-    command: sh -c "fail=0; for f in cypress/e2e/*.cy.ts; do name=$$(basename \"$$f\" .cy.ts); cypress run --spec \"$$f\" --reporter-options \"mochaFile=cypress/screenshots/junit-$$name.xml,toConsole=false\" || fail=1; done; exit $$fail"
+    # run-long — after ~30 page navigations each boot exceeds the page-load
+    # budget (runs 2/3: green early specs, then wall-clock timeouts, 1h55m
+    # total). A fresh process boots in well under 80 s (measured, uncapped
+    # single-spec diagnostic). The loop CONTINUES past a failing spec (a
+    # known master-debt spec must not mask the rest) and aggregates: the
+    # exit code fails only if at least one spec failed. Each spec writes
+    # its own junit file via SPEC_NAME (config-level, not CLI — the config
+    # file overrides CLI reporter options).
+    command: sh -c "fail=0; for f in cypress/e2e/*.cy.ts; do name=$$(basename \"$$f\" .cy.ts); SPEC_NAME=$$name cypress run --spec \"$$f\" || fail=1; done; exit $$fail"
     # No CPU/memory caps on the runner (CAV-034, 2026-12-31): the software-GL
     # workaround makes Electron decode/upload 1407 textures per page boot on
     # CPU; under container caps boots degraded run-long (2 cores ~3 min each,
