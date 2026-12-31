@@ -53,15 +53,18 @@ describe('CollectGoodsGoal (CAV-023 CGG)', () => {
   });
 
   it('CGG-02: fetches up to the carry window and returns to the stair start', () => {
-    // Arrange — a storage with plenty of stock; the dwarf starts on it (the
-    // withdraw fires immediately; the return walk integrates position-true).
+    // Arrange — a storage with plenty of stock; the stair start sits one cell
+    // right of the storage's door cell (door +1 to (5,4)), so both real walk
+    // legs (to the door, back to the start) travel +x — the direction the
+    // CAV-023 mock-dwarf double integrates (SeekBehavior's component-wise
+    // .min drifts +x; real Dwarf.Tick transforms by facing, covered by e2e).
     const storage = new SmallStorageHouse(new Vector3(4, 4, 0));
     storage.state = 4;
     InventoryService.Instance.Add(storage, ItemIds.Bamboo, 20);
     EntityService.Instance.buildings.push(storage);
 
     const dwarf = makeDwarf(4, 4);
-    const goal = new CollectGoodsGoal(dwarf, ItemIds.Bamboo, 6, new Vector3(4, 4, 0));
+    const goal = new CollectGoodsGoal(dwarf, ItemIds.Bamboo, 6, new Vector3(6, 4, 0));
 
     // Act — activate, then integrate the returned velocity (Dwarf.Tick's
     // contract) until the trip completes.
@@ -80,7 +83,7 @@ describe('CollectGoodsGoal (CAV-023 CGG)', () => {
     expect(dwarf.carriedItem).toBe(ItemIds.Bamboo);
     expect(dwarf.carriedCount).toBe(6);
     expect(InventoryService.Instance.Count(storage, ItemIds.Bamboo)).toBe(14);
-    expect(dwarf.position.x).toBe(4);
+    expect(dwarf.position.x).toBe(6);
     expect(dwarf.position.y).toBe(4);
   });
 
@@ -92,7 +95,8 @@ describe('CollectGoodsGoal (CAV-023 CGG)', () => {
     EntityService.Instance.buildings.push(storage);
 
     const dwarf = makeDwarf(4, 4);
-    const goal = new CollectGoodsGoal(dwarf, ItemIds.Bamboo, 6, new Vector3(4, 4, 0));
+    // CAV-037: stair start on the +x side of the door cell (5,4) — see CGG-02.
+    const goal = new CollectGoodsGoal(dwarf, ItemIds.Bamboo, 6, new Vector3(6, 4, 0));
 
     // Act
     goal.Run(0.1);

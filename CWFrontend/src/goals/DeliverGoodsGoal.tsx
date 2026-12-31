@@ -51,10 +51,12 @@ export class DeliverGoodsGoal extends CompositeGoal {
 
     this.legsPushed = true;
 
-    // Position the dwarf parks on: the storage cell while withdrawing, the
-    // site's left-corner cell while depositing (goal position convention).
-    const storageCell = new Vector3(Math.floor(storage.position.x), Math.floor(storage.position.y), 0);
-    const siteCell = new Vector3(Math.floor(this.site.position.x), Math.floor(this.site.position.y), 0);
+    // Position the dwarf parks on: the storage's door cell while withdrawing,
+    // the site's door cell while depositing (CAV-037 — the haul walk uses the
+    // building door, not the footprint corner; the SleepGoal quantization
+    // precedent, doors sit on fractional offsets).
+    const storageCell = this.DoorCellOf(storage);
+    const siteCell = this.DoorCellOf(this.site);
 
     let from = this.dwarf.position.clone();
     from.x = Math.floor(from.x);
@@ -68,6 +70,17 @@ export class DeliverGoodsGoal extends CompositeGoal {
     this.subGoals.Push(new FollowPathGoal(this.dwarf, MapService.Instance.paths.ShortestUnweightedPath(from, storageCell)));
 
     this.completed = false;
+  }
+
+  // The quantized door cell of a haul endpoint (the OperateProductionGoal
+  // DoorCell precedent, generalized to a parameter — both the storage and
+  // the site are buildings; the path graph holds integer cells only).
+  private DoorCellOf(building: IBuilding): Vector3 {
+    const door = building.GetDoorPosition();
+    door.x = Math.floor(door.x);
+    door.y = Math.floor(door.y);
+    door.z = 0;
+    return door;
   }
 
   Run(delta: number): Vector3 {
