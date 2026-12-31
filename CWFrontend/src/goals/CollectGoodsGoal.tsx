@@ -40,7 +40,13 @@ export class CollectGoodsGoal extends CompositeGoal {
 
     this.legsPushed = true;
 
-    const storageCell = new Vector3(Math.floor(storage.position.x), Math.floor(storage.position.y), 0);
+    // CAV-037: the withdraw leg parks at the storage's door cell — the
+    // quantized door-cell convention (the SleepGoal precedent; the path
+    // graph holds integer cells only).
+    const storageCell = storage.GetDoorPosition();
+    storageCell.x = Math.floor(storageCell.x);
+    storageCell.y = Math.floor(storageCell.y);
+    storageCell.z = 0;
     const returnCell = new Vector3(Math.floor(this.returnTo.x), Math.floor(this.returnTo.y), 0);
 
     let from = this.dwarf.position.clone();

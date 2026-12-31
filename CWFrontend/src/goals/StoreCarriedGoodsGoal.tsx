@@ -35,10 +35,13 @@ export class StoreCarriedGoodsGoal extends CompositeGoal {
     }
 
     this.legsPushed = true;
-    this.target = new Vector3(
-      Math.floor(this.storage.position.x),
-      Math.floor(this.storage.position.y),
-      0);
+    // CAV-037: the haul walk parks at the storage's door cell, not the
+    // footprint corner (the SleepGoal quantization precedent — doors sit on
+    // fractional offsets; the path graph holds integer cells only).
+    this.target = this.storage.GetDoorPosition();
+    this.target.x = Math.floor(this.target.x);
+    this.target.y = Math.floor(this.target.y);
+    this.target.z = 0;
 
     const from = this.dwarf.position.clone();
     from.x = Math.floor(from.x);

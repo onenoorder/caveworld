@@ -106,8 +106,11 @@ describe('Tree forest harvesting', () => {
     forest.Tick(900);
     const job = JobService.Instance.jobs[0] as TreeHarvestJob;
     const dwarf = makeDwarf();
-    const storage = new SmallStorageHouse(new Vector3(11, 10, 0));
+        const storage = new SmallStorageHouse(new Vector3(11, 10, 0));
     storage.state = 4;
+    // CAV-037: the haul walk parks at the door cell; pin the door to the
+    // harvester's cell (11,10) so the mocked-path store leg completes there.
+    storage.door = 0;
     EntityService.Instance.buildings.push(storage);
     const goal = job.Work(dwarf) as TreeHarvestGoal;
     const sectionId = goal.sectionId;
