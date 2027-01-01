@@ -4,9 +4,9 @@ import { CountItem, GetBuildingGoodsRequirements, StagingSlotCount, STAIR_TILE_G
 import { Inventory } from './Inventory';
 
 // CAV-023 test design suite CFG: the pure goods-requirements config — the
-// approved formulas (scaffolding Bamboo = width × height merged with the tier
-// list, stairs = STAIR_TILE_GOODS), the type→tier mapping, the fail-safe
-// zero for unconfigured names, and the 64-stack staging capacity.
+// approved formulas (scaffolding Bamboo = 4 per cell, CAV-041, merged with
+// the tier list, stairs = STAIR_TILE_GOODS), the type→tier mapping, the
+// fail-safe zero for unconfigured names, and the 64-stack staging capacity.
 
 describe('ConstructionGoodsConfig (CAV-023 CFG)', () => {
   describe('GetBuildingGoodsRequirements', () => {
@@ -32,15 +32,15 @@ describe('ConstructionGoodsConfig (CAV-023 CFG)', () => {
       expect(GetBuildingGoodsRequirements('CoalMine', 1, 1)).toEqual([]);
     });
 
-    it('CFG-02: a small house needs scaffolding Bamboo (w×h) plus its tier goods', () => {
+    it('CFG-02: a small house needs scaffolding Bamboo (4/cell) plus its tier goods', () => {
       // Arrange — TinyHouse (2×2, tier small: Bamboo 4 + Stone 4).
       // Act
       const requirements = GetBuildingGoodsRequirements('TinyHouse', 2, 2);
 
-      // Assert — scaffolding Bamboo (4) merged with the tier Bamboo (4) into
+      // Assert — scaffolding Bamboo (16) merged with the tier Bamboo (4) into
       // one leading line item; Stone follows.
-      expect(requirements).toEqual([
-        { itemType: ItemIds.Bamboo, count: 8 },
+            expect(requirements).toEqual([
+        { itemType: ItemIds.Bamboo, count: 20 },
         { itemType: ItemIds.Stone, count: 4 },
       ]);
     });
@@ -51,8 +51,8 @@ describe('ConstructionGoodsConfig (CAV-023 CFG)', () => {
       const requirements = GetBuildingGoodsRequirements('MediumHouse', 3, 2);
 
       // Assert
-      expect(requirements).toEqual([
-        { itemType: ItemIds.Bamboo, count: 12 },
+            expect(requirements).toEqual([
+        { itemType: ItemIds.Bamboo, count: 30 },
         { itemType: ItemIds.Stone, count: 6 },
         { itemType: ItemIds.Planks, count: 6 },
       ]);
@@ -64,8 +64,8 @@ describe('ConstructionGoodsConfig (CAV-023 CFG)', () => {
       const requirements = GetBuildingGoodsRequirements('HugeHouse', 4, 5);
 
       // Assert
-      expect(requirements).toEqual([
-        { itemType: ItemIds.Bamboo, count: 30 },
+            expect(requirements).toEqual([
+        { itemType: ItemIds.Bamboo, count: 90 },
         { itemType: ItemIds.Stone, count: 10 },
         { itemType: ItemIds.Planks, count: 10 },
         { itemType: ItemIds.Steel, count: 10 },
@@ -75,26 +75,39 @@ describe('ConstructionGoodsConfig (CAV-023 CFG)', () => {
     it('CFG-05: the tier mapping covers every placeable storage and factory name', () => {
       // Arrange + Act + Assert — the storage/factory families land on the
       // tiers their names imply (data-driven mapping, AC-4).
-      expect(GetBuildingGoodsRequirements('SmallStorageHouse', 2, 2)).toEqual([
-        { itemType: ItemIds.Bamboo, count: 8 },
+            expect(GetBuildingGoodsRequirements('SmallStorageHouse', 2, 2)).toEqual([
+        { itemType: ItemIds.Bamboo, count: 20 },
         { itemType: ItemIds.Stone, count: 4 },
       ]);
       expect(GetBuildingGoodsRequirements('BigStorageHouse', 2, 2)).toEqual([
-        { itemType: ItemIds.Bamboo, count: 14 },
+        { itemType: ItemIds.Bamboo, count: 30 },
         { itemType: ItemIds.Stone, count: 10 },
         { itemType: ItemIds.Planks, count: 10 },
         { itemType: ItemIds.Steel, count: 10 },
       ]);
+      // CAV-040: Woodworks/Stoneworks/Steelworks no longer resolve through the
+      // tier table; their pins moved to CFG-11 (EXACT_GOODS_REQUIREMENTS).
+    });
+
+    it('CFG-11: exact overrides - Woodworks, Stoneworks, Steelworks each cost exactly 16 Planks + 12 Bricks (CAV-040)', () => {
+      // Arrange + Act + Assert - the flat fixed list, identical for all three
+      // names and independent of the footprint (no scaffolding Bamboo merge,
+      // no tier lookup).
       expect(GetBuildingGoodsRequirements('Woodworks', 2, 2)).toEqual([
-        { itemType: ItemIds.Bamboo, count: 10 },
-        { itemType: ItemIds.Stone, count: 6 },
-        { itemType: ItemIds.Planks, count: 6 },
+        { itemType: ItemIds.Planks, count: 16 },
+        { itemType: ItemIds.Brick, count: 12 },
+      ]);
+      expect(GetBuildingGoodsRequirements('Stoneworks', 2, 2)).toEqual([
+        { itemType: ItemIds.Planks, count: 16 },
+        { itemType: ItemIds.Brick, count: 12 },
+      ]);
+      expect(GetBuildingGoodsRequirements('Stoneworks', 5, 3)).toEqual([
+        { itemType: ItemIds.Planks, count: 16 },
+        { itemType: ItemIds.Brick, count: 12 },
       ]);
       expect(GetBuildingGoodsRequirements('Steelworks', 2, 2)).toEqual([
-        { itemType: ItemIds.Bamboo, count: 14 },
-        { itemType: ItemIds.Stone, count: 10 },
-        { itemType: ItemIds.Planks, count: 10 },
-        { itemType: ItemIds.Steel, count: 10 },
+        { itemType: ItemIds.Planks, count: 16 },
+        { itemType: ItemIds.Brick, count: 12 },
       ]);
     });
   });

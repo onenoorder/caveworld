@@ -6,15 +6,17 @@ import { CompositeGoal, FollowPathGoal, DeconstructScaffoldGoal, StoreCarriedGoo
 import { Scaffold } from '_entities/Scaffold';
 import { IQueue } from '_utilities/Queue';
 import { ItemIds } from '_utilities/Enums';
+import { SCAFFOLD_REFUND_BAMBOO_PER_CELL } from '_buildings/inventory/ConstructionGoodsConfig';
 
 export class DeconstructScaffoldingGoal extends CompositeGoal {
   building: IBuilding;
   starting: boolean = true;
   scaffolds: IQueue<Scaffold>;
 
-  // CAV-035 (architecture D1): refund accrual state. refundTotal is the
-  // unchanged CAV-023 D8 expression floor(width × height / 2) — odd totals
-  // round down. scaffoldCount (N) is captured at activation, when the
+  // CAV-035 (architecture D1): refund accrual state. refundTotal follows
+  // the CAV-041 formula SCAFFOLD_REFUND_BAMBOO_PER_CELL per cell (2 per cell;
+  // the old /2 rounding is gone — the product is an integer always).
+  // scaffoldCount (N) is captured at activation, when the
   // IQueue<Scaffold> is fully drained (the deconstruct task pops last, after
   // all construction tasks). granted advances only by what
   // InventoryService.Give accepts; removalsDone counts completed leaves.
@@ -53,7 +55,7 @@ export class DeconstructScaffoldingGoal extends CompositeGoal {
     // queue is drained by now, so N is exact (extra ladder-stair scaffolds
     // included) and the cumulative-floor spread totals refundTotal exactly.
     this.scaffoldCount = leaves;
-    this.refundTotal = Math.floor(this.building.width * this.building.height / 2);
+    this.refundTotal = SCAFFOLD_REFUND_BAMBOO_PER_CELL * this.building.width * this.building.height;
     this.completed = false;
   }
 
@@ -70,6 +72,18 @@ export class DeconstructScaffoldingGoal extends CompositeGoal {
       const executing = this.subGoals.Peek();
       returnValue = super.Run(delta);
 
+      if (executing instanceof StoreCarriedGoodsGoal
+        && executing.completed
+        && this.subGoals.Size() > 0) {
+        let from = this.dwarf.position.clone();
+        from.x = Math.floor(from.x);
+        from.y = Math.floor(from.y);
+        from.z = 0;
+        this.subGoals.Push(new FollowPathGoal(
+          this.dwarf,
+          MapService.Instance.paths.ShortestUnweightedPath(from, this.building.GetLeftCorner())));
+      }
+
       if (executing instanceof DeconstructScaffoldGoal && executing.completed) {
         this.removalsDone++;
         this.GrantRefundDue();
@@ -82,10 +96,11 @@ export class DeconstructScaffoldingGoal extends CompositeGoal {
   }
 
   // CAV-035 (architecture D1): the per-leaf grant seam. The refund quota
-  // spreads over the leaves via the cumulative floor:
+    // spreads over the leaves via the cumulative floor:
   //   due = floor(removalsDone × refundTotal / N) − granted
   // The spread is exact: total granted equals refundTotal once all leaves
-  // are removed, odd totals round down, and a rejected grant self-heals (the
+  // are removed (an integer per cell — CAV-041), and a rejected grant
+  // self-heals (the
   // owed delta rides the next leaf's due and the terminal drain).
   private GrantRefundDue(): void {
     const due = Math.floor((this.removalsDone * this.refundTotal) / this.scaffoldCount) - this.granted;

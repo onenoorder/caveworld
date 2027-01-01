@@ -5,6 +5,7 @@ import { ProductionJob } from '_jobs/ProductionJob';
 import { ItemIds } from '_utilities/Enums';
 import {
   ProductionRecipe, GetProductionRecipe, GetSecondsPerDrip, GetStartThreshold,
+  MINE_LIFETIME_OUTPUT,
 } from '_buildings/inventory/ProductionRecipes';
 
 // CAV-030 (architecture D2/D3): the mine family's production machinery lives
@@ -56,6 +57,9 @@ abstract class Mine extends Building {
   // strand in a refilling mine), re-arms only at the threshold again after
   // the input empties.
   productionEngaged: boolean = false;
+  lifetimeProduced: number = 0;
+  depleted: boolean = false;
+  depletedJobRetired: boolean = false;
   private productionJob: ProductionJob | null = null;
 
   constructor(name: string, position: Vector3) {
@@ -106,6 +110,9 @@ abstract class Mine extends Building {
     if (!this.recipe || this.state < 6) {
       return;
     }
+    if (this.depletedJobRetired) {
+      return;
+    }
     if (this.productionJob) {
       return;
     }
@@ -120,6 +127,11 @@ abstract class Mine extends Building {
     // The inert mines: no recipe, no production state machine at all (AC-8
     // by data - the Tick is a no-op for Goldmine and siblings).
     if (!this.recipe) {
+      return;
+    }
+
+    if (this.depleted) {
+      this.TickDepleted();
       return;
     }
 
@@ -148,12 +160,20 @@ abstract class Mine extends Building {
 
     // Drip boundary - 1 ore per drip interval (AC-1's visible 10 s drip).
     while (this.dripElapsed >= GetSecondsPerDrip(this.recipe)) {
+      if (this.lifetimeProduced >= MINE_LIFETIME_OUTPUT) {
+        this.UpdateDepletion();
+        return;
+      }
       if (service.Count(this, this.recipe.inputItem) < 1 ||
           service.CanAccept(this, this.recipe.outputItem, 1) < 1) {
         return;
       }
       DripOneOre(this, service);
       this.dripElapsed -= GetSecondsPerDrip(this.recipe);
+      if (this.lifetimeProduced >= MINE_LIFETIME_OUTPUT) {
+        this.UpdateDepletion();
+        return;
+      }
     }
 
     // Log boundary - 1 Log per input interval (30 s; 3 drips per Log by
@@ -187,6 +207,29 @@ abstract class Mine extends Building {
     }
   }
 
+  private UpdateDepletion(): void {
+    if (this.depleted || this.lifetimeProduced < MINE_LIFETIME_OUTPUT) {
+      return;
+    }
+
+    this.depleted = true;
+    (this.object.material as MeshBasicMaterial).map =
+      TextureService.Instance.GetMineTexture(this.name + '_depleted');
+  }
+
+  private TickDepleted(): void {
+    if (this.depletedJobRetired) {
+      return;
+    }
+
+    const service = InventoryService.Instance;
+    const recipe = this.recipe as ProductionRecipe;
+    if (service.Count(this, recipe.outputItem) === 0 &&
+        service.Count(this, recipe.inputItem) === 0) {
+      this.depletedJobRetired = true;
+    }
+  }
+
   // The cell-containment test (the EntityService.GetBuildingAt convention;
   // the Woodworks private-helper clone, architecture Open Decision 6): the
   // worker's cell must lie within the footprint.
@@ -211,6 +254,7 @@ export function DripOneOre(mine: Mine, service: InventoryService): void {
   if (added.accepted !== 1) {
     throw new Error(`${mine.name} dripped without output capacity (accepted ${added.accepted} of 1 ${ItemIds[recipe.outputItem]}) - capacity drifted between the precondition check and the boundary`);
   }
+  mine.lifetimeProduced += 1;
 }
 
 // The log boundary step (architecture D3): remove exactly 1 Log from the

@@ -9,7 +9,7 @@ import { GoldMine } from './GoldMine';
 import { ItemIds } from '_utilities/Enums';
 import {
   SECONDS_PER_INPUT_MINE, SECONDS_PER_OUTPUT_DRIP_MINE, OUTPUT_PER_INPUT_MINE,
-  MINE_START_THRESHOLD_LOGS,
+  MINE_START_THRESHOLD_LOGS, MINE_LIFETIME_OUTPUT,
 } from '_buildings/inventory/ProductionRecipes';
 import { ProductionJob } from '_jobs/index';
 import { IDwarf } from '_dwarfs/index';
@@ -301,6 +301,40 @@ describe('Mine operational gate (CAV-034 MOP)', () => {
     mine.DriveUpdateDepletion();
     const depletedArmsAfter = getMineTexture.mock.calls.filter((c: any[]) => c[0] === 'Coalmine_depleted').length;
     expect(depletedArmsAfter).toBe(1);
+  });
+
+  it('depletes on the cap-crossing drip and never produces beyond the lifetime limit', () => {
+    const mine = buildMine(new CoalMine(new Vector3(0, 0, 0)));
+    assignWorkerInside(mine);
+    stockLogs(mine, MINE_START_THRESHOLD_LOGS);
+    mine.lifetimeProduced = MINE_LIFETIME_OUTPUT - 1;
+
+    mine.Tick(SECONDS_PER_OUTPUT_DRIP_MINE);
+    mine.Tick(SECONDS_PER_OUTPUT_DRIP_MINE * 2);
+
+    expect(mine.lifetimeProduced).toBe(MINE_LIFETIME_OUTPUT);
+    expect(mine.depleted).toBe(true);
+    expect(InventoryService.Instance.Count(mine, ItemIds.Coal)).toBe(1);
+  });
+
+  it('retires a depleted mine only after both inventory slots are drained', () => {
+    const mine = buildMine(new CoalMine(new Vector3(0, 0, 0)));
+    mine.Tick(0.016);
+    const job = JobService.Instance.jobs[0] as ProductionJob;
+    stockLogs(mine, 1);
+    expect(InventoryService.Instance.Add(mine, ItemIds.Coal, 1)).toEqual({ accepted: 1, rejected: 0 });
+    mine.depleted = true;
+
+    mine.Tick(0.016);
+    expect(mine.depletedJobRetired).toBe(false);
+    expect(job.IsCompleted()).toBe(false);
+
+    InventoryService.Instance.Remove(mine, ItemIds.Log, 1);
+    InventoryService.Instance.Remove(mine, ItemIds.Coal, 1);
+    mine.Tick(0.016);
+
+    expect(mine.depletedJobRetired).toBe(true);
+    expect(job.IsCompleted()).toBe(true);
   });
 });
 

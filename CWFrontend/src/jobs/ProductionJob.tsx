@@ -58,8 +58,10 @@ class ProductionJob extends Job {
   ShouldRelease(_dwarf: IDwarf): boolean {
     return !(this.building.isOperational ?? true);
   }
+
   IsCompleted(): boolean {
-    return false;
+    const mine = this.building as { isMine?: boolean; depletedJobRetired?: boolean };
+    return mine.isMine === true && mine.depletedJobRetired === true;
   }
 }
 

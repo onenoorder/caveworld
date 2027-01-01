@@ -104,8 +104,8 @@ describe('BuildingMenu (CAV-017 BM)', () => {
   });
 
   it('T-BM-05: hover a met icon opens the popover — header = alt, config-order rows, glyphs, have/required (AC-1)', () => {
-    // Arrange — board pinned so the rows are deterministic: Bamboo 21/8 met,
-    // Stone 22/4 met.
+    // Arrange — board pinned so the rows are deterministic: Bamboo 21/20 met
+    // Stone 22/4 met (CAV-041 scaffold rate).
     stockDouble(item => (item === ItemIds.Bamboo ? 21 : item === ItemIds.Stone ? 22 : 0));
     render(<BuildingMenu />);
 
@@ -123,8 +123,8 @@ describe('BuildingMenu (CAV-017 BM)', () => {
     const count = bambooRow!.querySelector('[data-have]');
     expect(count).not.toBeNull();
     expect(count).toHaveAttribute('data-have', '21');
-    expect(count).toHaveAttribute('data-required', '8');
-    expect(count!.textContent).toBe('21/8');
+        expect(count).toHaveAttribute('data-required', '20');
+    expect(count!.textContent).toBe('21/20');
     // Glyph channel: '+' on met rows.
     expect(bambooRow!.textContent).toContain('+');
   });
@@ -193,7 +193,7 @@ describe('BuildingMenu (CAV-017 BM)', () => {
     expect(screen.getByAltText('TinyHouse').closest('[data-testid="menu-icon"]'))
       .toHaveAttribute('aria-label', 'TinyHouse. Requirements met.');
     expect(screen.getByAltText('MediumHouse').closest('[data-testid="menu-icon"]'))
-      .toHaveAttribute('aria-label', 'MediumHouse. Needs 12 Bamboo, 6 Stone, 6 Planks. Materials short.');
+      .toHaveAttribute('aria-label', 'MediumHouse. Needs 30 Bamboo, 6 Stone, 6 Planks. Materials short.');
   });
 
   it('T-BM-11: the popover is aria-hidden and gated icons carry no title (no double tooltip)', () => {
