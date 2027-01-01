@@ -111,7 +111,7 @@ abstract class Mine extends Building {
   Tick(delta: number): void {
     this.EnsureProductionJob();
 
-        // The inert mines: no recipe, no production state machine at all (AC-8
+            // The inert mines: no recipe, no production state machine at all (AC-8
     // by data - the Tick is a no-op for Goldmine).
     if (!this.recipe) {
       return;

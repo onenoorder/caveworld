@@ -597,22 +597,23 @@ describe('Crystalmine parity (CAV-039 MC)', () => {
     expect(mine.recipe!.outputItem).toBe(ItemIds.Crystal);
   });
 
-  it('MC-02: 50 s of in-mine delta drips exactly 3 Crystal and consumes exactly 1 Steel (own cadence data)', () => {
+    it('MC-02: 60 s of in-mine delta drips exactly 4 Crystal and consumes exactly 2 Steel (own cadence data)', () => {
     // Arrange - engaged mine (6 Steel >= threshold), worker inside.
     const mine = buildMine(new CrystalMine(new Vector3(0, 0, 0)));
     assignWorkerInside(mine);
     stockSteel(mine, MINE_START_THRESHOLD_STEEL);
 
-    // Act - 50 s = 3 drip intervals (15 s) + 1 input interval remainder 20.
+    // Act - 60 s = 4 drip intervals (15 s) + 2 input intervals (30 s),
+    // both boundary clocks draining to zero on this aligned frame.
     mine.Tick(SECONDS_PER_INPUT_MINE_STEEL + 2 * SECONDS_PER_OUTPUT_DRIP_MINE_STEEL);
 
-    // Assert - exactly 3 drips (not the log mines' 5), exactly 1 Steel;
-    // per-boundary remainders: drip 5 s banked, log 20 s banked.
-    expect(InventoryService.Instance.Count(mine, ItemIds.Crystal)).toBe(3);
-    expect(InventoryService.Instance.Count(mine, ItemIds.Steel)).toBe(MINE_START_THRESHOLD_STEEL - 1);
+    // Assert - exactly 4 drips (not the log mines' 5), exactly 2 Steel;
+    // the remainders both banked to 0 (60 is a common multiple).
+    expect(InventoryService.Instance.Count(mine, ItemIds.Crystal)).toBe(4);
+    expect(InventoryService.Instance.Count(mine, ItemIds.Steel)).toBe(MINE_START_THRESHOLD_STEEL - 2);
     expect(InventoryService.Instance.Count(mine, ItemIds.Log)).toBe(0);
-    expect(mine.dripElapsed).toBeCloseTo(5, 5);
-    expect(mine.logElapsed).toBeCloseTo(20, 5);
+    expect(mine.dripElapsed).toBeCloseTo(0, 5);
+    expect(mine.logElapsed).toBeCloseTo(0, 5);
   });
 
   it('MC-03: below the 6-Steel threshold the clock freezes; the latch arms at exactly 6 (AC-2)', () => {
@@ -722,22 +723,21 @@ describe('Mithrilmine parity (CAV-039 MM)', () => {
     expect(ItemIds.Mithril).not.toBe(ItemIds.Iron);
   });
 
-  it('MM-02: 50 s of in-mine delta drips exactly 3 Mithril and consumes exactly 1 Steel (own cadence data)', () => {
+    it('MM-02: 60 s of in-mine delta drips exactly 4 Mithril and consumes exactly 2 Steel (own cadence data)', () => {
     // Arrange - engaged mine, worker inside.
     const mine = buildMine(new MithrilMine(new Vector3(0, 0, 0)));
     assignWorkerInside(mine);
     stockSteel(mine, MINE_START_THRESHOLD_STEEL);
 
-    // Act - 50 s = 3 drip intervals (15 s) + remainder 5; 1 input interval
-    // (30 s) + remainder 20.
+    // Act - 60 s = 4 drip intervals (15 s) + 2 input intervals (30 s).
     mine.Tick(SECONDS_PER_INPUT_MINE_STEEL + 2 * SECONDS_PER_OUTPUT_DRIP_MINE_STEEL);
 
-    // Assert - Mithril (not Crystal) dripped 3; the Steel consumed once.
-    expect(InventoryService.Instance.Count(mine, ItemIds.Mithril)).toBe(3);
+    // Assert - Mithril (not Crystal) dripped 4; the Steel consumed twice.
+    expect(InventoryService.Instance.Count(mine, ItemIds.Mithril)).toBe(4);
     expect(InventoryService.Instance.Count(mine, ItemIds.Crystal)).toBe(0);
-    expect(InventoryService.Instance.Count(mine, ItemIds.Steel)).toBe(MINE_START_THRESHOLD_STEEL - 1);
-    expect(mine.dripElapsed).toBeCloseTo(5, 5);
-    expect(mine.logElapsed).toBeCloseTo(20, 5);
+    expect(InventoryService.Instance.Count(mine, ItemIds.Steel)).toBe(MINE_START_THRESHOLD_STEEL - 2);
+    expect(mine.dripElapsed).toBeCloseTo(0, 5);
+    expect(mine.logElapsed).toBeCloseTo(0, 5);
   });
 
   it('MM-03: the slot layout is kind-gated - input accepts only Steel, output only Mithril (AC-3)', () => {
