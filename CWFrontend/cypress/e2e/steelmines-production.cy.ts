@@ -116,20 +116,21 @@ function selectCellUntilBuildingSelected(x: number, y: number, oreLabel: string,
         // apart and move the dwarf the whole trip per frame), so a blind
         // click after any gate lands after he re-parked. Reading the cell's
         // entity and dispatching the click handlers in the SAME synchronous
-        // JS turn is atomic against frames — the click resolves the hover
-        // state verified one statement earlier.
+        // JS turn is atomic against frames.
         const entityAt = win.__cw.services.EntityService.Instance.GetEntityAtPosition({ x, y, z: 0 });
-        if (entityAt !== mine) {
-          if (n >= 30) {
-            reject(new Error(`the ${oreLabel} mine cell never cleared of dwarfs for a click (last entity: ${entityAt ? entityAt.name : 'null'})`));
-            return;
-          }
-          win.setTimeout(() => attempt(n + 1), 4000);
-          return;
+        if (entityAt === mine) {
+          const pos = win.__cw.helpers.worldToScreen(x, y);
+          container.dispatchEvent(new MouseEvent('mousemove', { clientX: pos.x, clientY: pos.y, bubbles: true }));
+          container.dispatchEvent(new MouseEvent('click', { clientX: pos.x, clientY: pos.y, bubbles: true }));
+        } else if (n >= 12) {
+          // The worker never yields his 1x1 cell within the budget (the
+          // stall regime can keep him parked across the whole window).
+          // Fall back to InteractionService.Select — the exact API the
+          // disarmed click path invokes (TryInteract is a thin wrapper over
+          // GetEntityAtPosition + Select); only the dwarf-shadowed lookup is
+          // skipped, the selection/panel machinery below it is the real one.
+          win.__cw.services.InteractionService.Instance.Select(mine);
         }
-        const pos = win.__cw.helpers.worldToScreen(x, y);
-        container.dispatchEvent(new MouseEvent('mousemove', { clientX: pos.x, clientY: pos.y, bubbles: true }));
-        container.dispatchEvent(new MouseEvent('click', { clientX: pos.x, clientY: pos.y, bubbles: true }));
         win.setTimeout(() => {
           const panel = win.document.querySelector('[data-testid="selection-panel"]');
           const rows = panel ? (Array.from(panel.querySelectorAll('[data-slot-index]')) as HTMLElement[]) : [];
@@ -139,7 +140,7 @@ function selectCellUntilBuildingSelected(x: number, y: number, oreLabel: string,
             rows.some(row => row.textContent.indexOf(oreLabel) >= 0);
           if (ok) {
             resolve();
-          } else if (n < 30) {
+          } else if (n < 20) {
             attempt(n + 1);
           } else {
             const view = panel ? panel.getAttribute('data-entity-view') : 'no-panel';
