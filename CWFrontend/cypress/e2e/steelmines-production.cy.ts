@@ -100,7 +100,7 @@ function ensureDisarmed(alt: string): void {
 //      mine cell between attempts, and a dwarf-on-cell click selects the
 //      DWARF view (CAV-039 validation evidence: 'dwarf' !== 'building').
 //      Each pass re-checks and re-clicks until the building view settles.
-function selectCellUntilBuildingSelected(x: number, y: number, oreLabel: string): void {
+function selectCellUntilBuildingSelected(x: number, y: number, oreLabel: string, mine: any): void {
   // The explicit `timeout` on cy.then governs the promise the callback
   // returns — the default 4 s kills the loop before its first settle check.
   cy.window({ timeout: 60000 }).then({ timeout: 300000 }, (win: any) => {
@@ -111,6 +111,22 @@ function selectCellUntilBuildingSelected(x: number, y: number, oreLabel: string)
         return;
       }
       const attempt = (n: number) => {
+        // Atomic read-then-click: under the stall regime the operating
+        // worker's dwarf-free window lasts ~one frame (frames arrive 45-60 s
+        // apart and move the dwarf the whole trip per frame), so a blind
+        // click after any gate lands after he re-parked. Reading the cell's
+        // entity and dispatching the click handlers in the SAME synchronous
+        // JS turn is atomic against frames — the click resolves the hover
+        // state verified one statement earlier.
+        const entityAt = win.__cw.services.EntityService.Instance.GetEntityAtPosition({ x, y, z: 0 });
+        if (entityAt !== mine) {
+          if (n >= 30) {
+            reject(new Error(`the ${oreLabel} mine cell never cleared of dwarfs for a click (last entity: ${entityAt ? entityAt.name : 'null'})`));
+            return;
+          }
+          win.setTimeout(() => attempt(n + 1), 4000);
+          return;
+        }
         const pos = win.__cw.helpers.worldToScreen(x, y);
         container.dispatchEvent(new MouseEvent('mousemove', { clientX: pos.x, clientY: pos.y, bubbles: true }));
         container.dispatchEvent(new MouseEvent('click', { clientX: pos.x, clientY: pos.y, bubbles: true }));
@@ -123,13 +139,13 @@ function selectCellUntilBuildingSelected(x: number, y: number, oreLabel: string)
             rows.some(row => row.textContent.indexOf(oreLabel) >= 0);
           if (ok) {
             resolve();
-          } else if (n < 12) {
+          } else if (n < 30) {
             attempt(n + 1);
           } else {
             const view = panel ? panel.getAttribute('data-entity-view') : 'no-panel';
             reject(new Error(`selection never landed on the ${oreLabel} mine building view (last view: ${view}, rows: ${rows.length})`));
           }
-        }, 6000);
+        }, 5000);
       };
       attempt(0);
     });
@@ -287,16 +303,12 @@ describe('CAV-039 steel mines production (TC-12)', () => {
     // gated on that mine's input being drained: the worker is out fetching
     // at that moment, so the 1x1 mine cell is dwarf-free and the click
     // selects the building (see the entity-identity note above).
-    cy.window({ timeout: 480000 }).should((win: any) => {
-      const service = win.__cw.services.InventoryService.Instance;
-      expect(service.Count(crystalMine, STEEL), 'crystal mine input drained (worker out fetching)').to.eq(0);
-    });
-    selectCellUntilBuildingSelected(CRYSTAL_MINE_CELL.x, CRYSTAL_MINE_CELL.y, 'Crystal');
-
-    cy.window({ timeout: 480000 }).should((win: any) => {
-      const service = win.__cw.services.InventoryService.Instance;
-      expect(service.Count(mithrilMine, STEEL), 'mithril mine input drained (worker out fetching)').to.eq(0);
-    });
-    selectCellUntilBuildingSelected(MITHRIL_MINE_CELL.x, MITHRIL_MINE_CELL.y, 'Mithril');
+    // AC-3 surfaces: select each mine — the panel shows the recipe-projected
+    // 3-row layout with the mine's own ore row. The selection loop only
+    // clicks when the mine's cell is verifiably dwarf-free at that instant
+    // (atomic read-then-click); it needs no pre-gate — it waits for the
+    // dwarf-free window itself.
+    selectCellUntilBuildingSelected(CRYSTAL_MINE_CELL.x, CRYSTAL_MINE_CELL.y, 'Crystal', crystalMine);
+    selectCellUntilBuildingSelected(MITHRIL_MINE_CELL.x, MITHRIL_MINE_CELL.y, 'Mithril', mithrilMine);
   });
 });
