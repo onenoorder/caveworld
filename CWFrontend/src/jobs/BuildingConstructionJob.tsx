@@ -12,6 +12,7 @@ class BuildingConstructionJob extends Job {
   building: IBuilding;
   constructScaffoldTask?: ConstructScaffoldTask;
   deconstructScaffoldTask?: DeconstructScaffoldTask;
+  constructBuildingTasks: ConstructBuildingTask[] = [];
   isMine: boolean;
 
   // CAV-023 (architecture D2): the goods surface of this story. Requirements
@@ -44,7 +45,9 @@ class BuildingConstructionJob extends Job {
     }
 
     for (let count = 0; count <= building.height * building.width; count++) {
-      this.tasks.Push(new ConstructBuildingTask(this.building));
+      const task = new ConstructBuildingTask(this.building);
+      this.constructBuildingTasks.push(task);
+      this.tasks.Push(task);
     }
 
     if (deconstructScaffoldTask) {
@@ -91,6 +94,11 @@ class BuildingConstructionJob extends Job {
   }
 
   Work(dwarf: IDwarf): IGoal | null {
+    const deconstructionGoal = this.deconstructScaffoldTask?.goal;
+    if (deconstructionGoal && deconstructionGoal.dwarf !== dwarf) {
+      return null;
+    }
+
     // CAV-023 (architecture D6): defense-in-depth — while goods are missing
     // no Work call can hand out a construction goal. IsFull() (below) already
     // makes the job invisible to JobService.Find, so a dispatched dwarf never
@@ -103,6 +111,13 @@ class BuildingConstructionJob extends Job {
 
     if (this.constructScaffoldTask?.IsCompleted()) {
       this.ConsumeScaffoldGoods();
+      if (this.tasks.Peek() === this.deconstructScaffoldTask
+        && this.constructBuildingTasks.some(task => !task.IsCompleted())) {
+        return null;
+      }
+      if (this.tasks.Peek() === this.deconstructScaffoldTask) {
+        this.AssignDeconstructionWorker(dwarf);
+      }
       return super.Work(dwarf);
     } else if (!this.constructScaffoldTask?.IsActivate()) {
       return super.Work(dwarf);
@@ -127,9 +142,33 @@ class BuildingConstructionJob extends Job {
 
     if (this.isMine)
       return super.IsFull();
+    const deconstructionPending = this.constructScaffoldTask?.IsCompleted() === true
+      && this.deconstructScaffoldTask !== undefined
+      && (this.tasks.Peek() === this.deconstructScaffoldTask || this.deconstructScaffoldTask.goal !== null);
     return this.constructScaffoldTask?.IsActivate() === true
+      || deconstructionPending
       || this.deconstructScaffoldTask?.IsActivate() === true
       || super.IsFull();
+  }
+
+  private AssignDeconstructionWorker(dwarf: IDwarf): void {
+    this.dwarfsLimit = 1;
+
+    for (const assignedDwarf of this.dwarfs.slice()) {
+      if (assignedDwarf === dwarf) {
+        continue;
+      }
+
+      this.Release(assignedDwarf);
+      if (assignedDwarf.job === this) {
+        assignedDwarf.job = null;
+      }
+    }
+
+    if (!this.dwarfs.includes(dwarf)) {
+      this.AddDwarf(dwarf);
+    }
+    dwarf.job = this;
   }
 }
 

@@ -72,6 +72,18 @@ export class DeconstructScaffoldingGoal extends CompositeGoal {
       const executing = this.subGoals.Peek();
       returnValue = super.Run(delta);
 
+      if (executing instanceof StoreCarriedGoodsGoal
+        && executing.completed
+        && this.subGoals.Size() > 0) {
+        let from = this.dwarf.position.clone();
+        from.x = Math.floor(from.x);
+        from.y = Math.floor(from.y);
+        from.z = 0;
+        this.subGoals.Push(new FollowPathGoal(
+          this.dwarf,
+          MapService.Instance.paths.ShortestUnweightedPath(from, this.building.GetLeftCorner())));
+      }
+
       if (executing instanceof DeconstructScaffoldGoal && executing.completed) {
         this.removalsDone++;
         this.GrantRefundDue();

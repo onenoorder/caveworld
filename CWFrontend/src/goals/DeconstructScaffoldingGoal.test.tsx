@@ -172,6 +172,32 @@ describe('DeconstructScaffoldingGoal (CAV-035 T)', () => {
     expect(goal.completed).toBe(true);
   });
 
+  it('T-02b: SmallHouse completes the first and both subsequent bamboo hauls', () => {
+    const house = makeBuilt(new SmallHouse(new Vector3(8, 8, 0)));
+    const storage = makeStorage();
+    EntityService.Instance.buildings.push(storage);
+    const dwarf = makeDwarf();
+    const goal = new DeconstructScaffoldingGoal(dwarf, house, makeScaffoldQueue(11));
+    goal.Activate();
+
+    let trips = 0;
+    let haulOnTop = false;
+    for (let frames = 0; frames < 120 && !goal.completed; frames++) {
+      goal.Run(TICK);
+      const onTop = goal.subGoals.Peek() instanceof StoreCarriedGoodsGoal;
+      if (onTop && !haulOnTop) {
+        trips++;
+      }
+      haulOnTop = onTop;
+    }
+
+    expect(goal.completed).toBe(true);
+    expect(goal.granted).toBe(18);
+    expect(trips).toBe(3);
+    expect(InventoryService.Instance.Count(storage, ItemIds.Bamboo)).toBe(18);
+    expect(dwarf.carriedCount).toBe(0);
+  });
+
   it('T-03: no stock teleport — accrual never writes storage stock, trips go through Deposit', () => {
     // Arrange — the only storage is already full: nothing can be deposited,
     // so ANY change in its stock would be a teleport through Add.
@@ -236,7 +262,8 @@ describe('DeconstructScaffoldingGoal (CAV-035 T)', () => {
     dwarf.carriedCount = 6;
     const goal = new DeconstructScaffoldingGoal(dwarf, house, makeScaffoldQueue(5));
     goal.Activate();
-        for (let frames = 0; frames < 20 && goal.removalsDone < 1; frames++) {
+    const shortestPath = MapService.Instance.paths.ShortestUnweightedPath as jest.Mock;
+    for (let frames = 0; frames < 20 && goal.removalsDone < 1; frames++) {
       goal.Run(TICK);
     }
     expect(goal.removalsDone).toBe(1);
@@ -254,9 +281,14 @@ describe('DeconstructScaffoldingGoal (CAV-035 T)', () => {
     expect(InventoryService.Instance.Count(storage, ItemIds.Bamboo)).toBe(6);
     expect(dwarf.carriedCount).toBe(0);
     expect(goal.removalsDone).toBe(1); // removal paused during the trip
+    expect(goal.subGoals.Peek()).toBeInstanceOf(FollowPathGoal);
+    expect(shortestPath).toHaveBeenLastCalledWith(expect.any(Vector3), house.GetLeftCorner());
 
-    // Act — the trip pops and removal resumes automatically (leaves 2-3).
-        for (let frames = 0; frames < 6 && goal.removalsDone < 3; frames++) {
+    // Act — the dwarf returns to the building side before removal resumes.
+    goal.Run(TICK);
+    expect(goal.removalsDone).toBe(1);
+    expect(goal.subGoals.Peek()).toBeInstanceOf(DeconstructScaffoldGoal);
+    for (let frames = 0; frames < 6 && goal.removalsDone < 3; frames++) {
       goal.Run(TICK);
     }
     expect(goal.removalsDone).toBe(3);
@@ -598,7 +630,7 @@ describe('DeconstructScaffoldingGoal (CAV-035 T)', () => {
     expect(goal.completed).toBe(true);
   });
 
-  it('T-16: trip bound — HugeHouse (R=40) needs at most ⌈40/6⌉+1 = 8 haul trips', () => {
+  it('T-16: HugeHouse repeatedly hauls all 40 Bamboo across seven trips', () => {
     // Arrange
     const house = makeBuilt(new HugeHouse(new Vector3(8, 8, 0)));
     const storage = makeStorage();
@@ -620,11 +652,12 @@ describe('DeconstructScaffoldingGoal (CAV-035 T)', () => {
       haulOnTop = onTop;
     }
 
-        // Assert
+    // Assert — six full carry loads and one final load of four Bamboo.
     expect(goal.completed).toBe(true);
     expect(goal.granted).toBe(40);
-    expect(trips).toBeLessThanOrEqual(8);
+    expect(trips).toBe(7);
     expect(InventoryService.Instance.Count(storage, ItemIds.Bamboo)).toBe(40);
+    expect(dwarf.carriedCount).toBe(0);
   });
 
   it('T-17: kept regression — Activate drains the scaffold queue into subgoals (RFD-06 verbatim)', () => {

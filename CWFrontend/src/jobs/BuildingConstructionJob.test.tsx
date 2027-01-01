@@ -92,12 +92,19 @@ describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
       expect(job.tasks.Pop()).toBeInstanceOf(ConstructBuildingTask);
     });
 
-    it('BCJ-03: dwarfsLimit follows the (h*w)/2 precedent', () => {
+    it('BCJ-03: allows multiple builders up to the configured worker limit', () => {
       // Arrange + Act
       const job = new BuildingConstructionJob(new TinyHouse(new Vector3(8, 8, 0)));
+      job.staging.Add(ItemIds.Bamboo, 20);
+      job.staging.Add(ItemIds.Stone, 4);
 
       // Assert
       expect(job.dwarfsLimit).toBe(2);
+      expect(job.IsFull()).toBe(false);
+      job.AddDwarf(makeDwarf());
+      expect(job.IsFull()).toBe(false);
+      job.AddDwarf(makeDwarf());
+      expect(job.IsFull()).toBe(true);
     });
   });
 
@@ -255,6 +262,58 @@ describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
       expect(job.AreGoodsStaged()).toBe(true);
       expect(job.IsFull()).toBe(false);
       expect(job.Work(dwarf)).toBeInstanceOf(ConstructBuildingGoal);
+    });
+
+    it('BCJ-10e: waits for builders to finish, then issues deconstruction to one dwarf', () => {
+      const job = new BuildingConstructionJob(new TinyHouse(new Vector3(8, 8, 0)));
+      job.staging.Add(ItemIds.Bamboo, 20);
+      job.staging.Add(ItemIds.Stone, 4);
+      const builderOne = makeDwarf();
+      const builderTwo = makeDwarf();
+      builderOne.job = job;
+      builderTwo.job = job;
+      job.AddDwarf(builderOne);
+      job.AddDwarf(builderTwo);
+
+      const scaffoldGoal = job.Work(builderOne) as any;
+      scaffoldGoal.completed = true;
+
+      const buildingGoals = new Map<IDwarf, any>();
+      const dispatchedGoals: any[] = [];
+      for (let index = 0; index < 5; index++) {
+        const builder = index % 2 === 0 ? builderOne : builderTwo;
+        const previousGoal = buildingGoals.get(builder);
+        if (previousGoal) {
+          previousGoal.completed = true;
+        }
+
+        const goal = job.Work(builder);
+        dispatchedGoals.push(goal);
+        buildingGoals.set(builder, goal);
+      }
+
+      expect(dispatchedGoals).toHaveLength(5);
+      expect(dispatchedGoals.every(goal => goal instanceof ConstructBuildingGoal)).toBe(true);
+      expect(job.tasks.Peek()).toBe(job.deconstructScaffoldTask);
+      expect(job.IsFull()).toBe(true);
+      expect(job.Work(makeDwarf())).toBeNull();
+
+      buildingGoals.forEach(goal => {
+        goal.completed = true;
+      });
+
+      const deconstructor = builderOne;
+      const deconstructionGoal = job.Work(deconstructor);
+
+      expect(job.dwarfsLimit).toBe(1);
+      expect(job.dwarfs).toEqual([deconstructor]);
+      expect(builderOne.job).toBe(job);
+      expect(builderTwo.job).toBeNull();
+      expect(deconstructionGoal).toBeInstanceOf(DeconstructScaffoldingGoal);
+      expect(job.deconstructScaffoldTask!.goal!.dwarf).toBe(deconstructor);
+      expect(job.IsFull()).toBe(true);
+      expect(job.Work(builderTwo)).toBeNull();
+      expect(job.deconstructScaffoldTask!.goal).toBe(deconstructionGoal);
     });
   });
 
