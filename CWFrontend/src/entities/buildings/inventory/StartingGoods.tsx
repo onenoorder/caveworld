@@ -18,12 +18,15 @@ export interface StartingGoodsEntry {
 }
 
 // CAV-027: the game starts with 128 Bamboo, 32 Stone, 64 Logs, and 40 Planks.
+// CAV-040 (owner tuning): + 32 Brick — the MainHouse boot stock also includes
+// bricks (one extra slot; 32 fits a single 64-stack).
 export const STARTING_GOODS: Record<StartingGoodsBuildingName, StartingGoodsEntry[]> = {
   MainHouse: [
     { itemType: ItemIds.Bamboo, count: 128 },
     { itemType: ItemIds.Stone, count: 32 },
     { itemType: ItemIds.Log, count: 64 },
     { itemType: ItemIds.Planks, count: 40 },
+    { itemType: ItemIds.Brick, count: 32 },
   ],
 };
 

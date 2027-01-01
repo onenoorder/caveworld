@@ -66,6 +66,10 @@ export class OperateProductionGoal extends CompositeGoal {
   // latch means "parking here produces nothing" (the below-threshold
   // stuck-worker bug this amendment removes).
   private IsProductionEngaged(): boolean {
+    if ((this.building as Mine).depleted === true) {
+      return false;
+    }
+
     const threshold = GetStartThreshold(this.recipe);
     if (threshold <= 1) {
       return true;
@@ -120,10 +124,12 @@ export class OperateProductionGoal extends CompositeGoal {
     const inputStock = service.Count(this.building, inputItem);
     const inputRoom = service.CanAccept(this.building, inputItem, DWARF_CARRY_LIMIT);
     const outputStock = service.Count(this.building, outputItem);
+    const depleted = (this.building as Mine).depleted === true;
 
     // Phase 1 — haul: the output cannot fit the next log's planks, or it
     // still holds planks that must move while nothing can be processed.
-    const mustHaul = outputRoomForNextYield < this.recipe.outputPerInput ||
+    const mustHaul = depleted ||
+      outputRoomForNextYield < this.recipe.outputPerInput ||
       (outputStock > 0 && inputStock === 0 && inputRoom === 0);
 
     if (mustHaul && outputStock > 0) {
@@ -135,8 +141,16 @@ export class OperateProductionGoal extends CompositeGoal {
       return;
     }
 
+    if (depleted && inputStock > 0) {
+      this.subGoals.Push(new StoreCarriedGoodsGoal(this.dwarf));
+      this.subGoals.Push(new WithdrawGoodsGoal(this.dwarf, this.building, inputItem, DWARF_CARRY_LIMIT, doorCell));
+      this.subGoals.Push(new FollowPathGoal(this.dwarf, MapService.Instance.paths.ShortestUnweightedPath(from, doorCell)));
+      this.completed = false;
+      return;
+    }
+
     // Phase 2 — fetch: input has room and some building holds stock.
-    if (inputRoom > 0 && FindNearestStorageWithStock(inputItem, this.dwarf.position)) {
+    if (!depleted && inputRoom > 0 && FindNearestStorageWithStock(inputItem, this.dwarf.position)) {
       const tripQty = Math.min(DWARF_CARRY_LIMIT, inputRoom);
       // LIFO: the deposit-at-door leg runs last, the collect trip first.
       this.subGoals.Push(new DepositGoodsGoal(this.dwarf, this.building, inputItem, doorCell));

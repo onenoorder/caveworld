@@ -28,6 +28,7 @@ export const SECONDS_PER_INPUT_MINE = 30;
 export const OUTPUT_PER_INPUT_MINE = 3;
 export const SECONDS_PER_OUTPUT_DRIP_MINE = 10;
 export const MINE_START_THRESHOLD_LOGS = 21;
+export const MINE_LIFETIME_OUTPUT = 1024;
 
 // One recipe: what a production building consumes and produces, how long one
 // input takes, and how its slots are laid out (input slots first, then output

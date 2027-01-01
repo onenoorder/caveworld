@@ -18,7 +18,11 @@ import { IInventory, STACK_SIZE_LIMIT } from './IInventory';
 //     = + Steel. (CAV-027 D1: the former Wood line is now Planks — same
 //     numeric id 0; construction consumes the processed good.)
 //   - mines (CAV-029): six Logs per mine — MINE_GOODS, no scaffolding
-//     Bamboo line (mines build without scaffolding).
+//     Bamboo line (mines build without scaffolding);
+//   - exact overrides (CAV-040): EXACT_GOODS_REQUIREMENTS names the buildings
+//     whose cost is a flat fixed list - Woodworks, Stoneworks, Steelworks at
+//     16 Planks + 12 Bricks each - checked before the tier lookup, no
+//     scaffolding merge.
 
 export interface GoodsRequirement {
   itemType: ItemIds;
@@ -97,6 +101,25 @@ export const TIER_GOODS_QUANTITIES: Record<SizeTier, GoodsRequirement[]> = {
   ],
 };
 
+// CAV-040 (owner tuning): per-building exact requirements. An entry here
+// resolves that building's cost to exactly this list - checked in
+// GetBuildingGoodsRequirements before the tier lookup, no scaffolding Bamboo
+// merge. Re-pointing a name or its numbers is a data edit, no logic change.
+export const EXACT_GOODS_REQUIREMENTS: Partial<Record<ConstructionGoodsName, GoodsRequirement[]>> = {
+  Woodworks: [
+    { itemType: ItemIds.Planks, count: 16 },
+    { itemType: ItemIds.Brick, count: 12 },
+  ],
+  Stoneworks: [
+    { itemType: ItemIds.Planks, count: 16 },
+    { itemType: ItemIds.Brick, count: 12 },
+  ],
+  Steelworks: [
+    { itemType: ItemIds.Planks, count: 16 },
+    { itemType: ItemIds.Brick, count: 12 },
+  ],
+};
+
 // The single source of the stair material identity (architecture D7): one
 // Bamboo per stair tile. A data edit here re-points the stair supply chain.
 export const STAIR_TILE_GOODS: GoodsRequirement = { itemType: ItemIds.Bamboo, count: 1 };
@@ -121,6 +144,13 @@ export function GetBuildingGoodsRequirements(name: string, width: number, height
   // Bamboo line, no tier merge.
   if (MINE_GOODS_NAMES[name]) {
     return [{ itemType: MINE_GOODS.itemType, count: MINE_GOODS.count }];
+  }
+  // CAV-040: exact overrides short-circuit here - flat fixed list, no
+  // scaffolding Bamboo line, no tier merge. Copies are returned so callers
+  // cannot mutate the config data.
+  const exact = (EXACT_GOODS_REQUIREMENTS as Record<string, GoodsRequirement[] | undefined>)[name];
+  if (exact) {
+    return exact.map(goods => ({ itemType: goods.itemType, count: goods.count }));
   }
   const tier = (BUILDING_SIZE_TIERS as Record<string, SizeTier | undefined>)[name];
   if (!tier) {
