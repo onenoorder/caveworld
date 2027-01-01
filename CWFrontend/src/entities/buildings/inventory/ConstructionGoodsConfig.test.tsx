@@ -79,22 +79,35 @@ describe('ConstructionGoodsConfig (CAV-023 CFG)', () => {
         { itemType: ItemIds.Bamboo, count: 8 },
         { itemType: ItemIds.Stone, count: 4 },
       ]);
-      expect(GetBuildingGoodsRequirements('BigStorageHouse', 2, 2)).toEqual([
+            expect(GetBuildingGoodsRequirements('BigStorageHouse', 2, 2)).toEqual([
         { itemType: ItemIds.Bamboo, count: 14 },
         { itemType: ItemIds.Stone, count: 10 },
         { itemType: ItemIds.Planks, count: 10 },
         { itemType: ItemIds.Steel, count: 10 },
       ]);
+      // CAV-040: Woodworks/Stoneworks/Steelworks no longer resolve through the
+      // tier table; their pins moved to CFG-11 (EXACT_GOODS_REQUIREMENTS).
+    });
+
+    it('CFG-11: exact overrides - Woodworks, Stoneworks, Steelworks each cost exactly 16 Planks + 12 Bricks (CAV-040)', () => {
+      // Arrange + Act + Assert - the flat fixed list, identical for all three
+      // names and independent of the footprint (no scaffolding Bamboo merge,
+      // no tier lookup).
       expect(GetBuildingGoodsRequirements('Woodworks', 2, 2)).toEqual([
-        { itemType: ItemIds.Bamboo, count: 10 },
-        { itemType: ItemIds.Stone, count: 6 },
-        { itemType: ItemIds.Planks, count: 6 },
+        { itemType: ItemIds.Planks, count: 16 },
+        { itemType: ItemIds.Brick, count: 12 },
+      ]);
+      expect(GetBuildingGoodsRequirements('Stoneworks', 2, 2)).toEqual([
+        { itemType: ItemIds.Planks, count: 16 },
+        { itemType: ItemIds.Brick, count: 12 },
+      ]);
+      expect(GetBuildingGoodsRequirements('Stoneworks', 5, 3)).toEqual([
+        { itemType: ItemIds.Planks, count: 16 },
+        { itemType: ItemIds.Brick, count: 12 },
       ]);
       expect(GetBuildingGoodsRequirements('Steelworks', 2, 2)).toEqual([
-        { itemType: ItemIds.Bamboo, count: 14 },
-        { itemType: ItemIds.Stone, count: 10 },
-        { itemType: ItemIds.Planks, count: 10 },
-        { itemType: ItemIds.Steel, count: 10 },
+        { itemType: ItemIds.Planks, count: 16 },
+        { itemType: ItemIds.Brick, count: 12 },
       ]);
     });
   });

@@ -116,7 +116,7 @@ describe('usePrerequisiteGate (CAV-017 UG)', () => {
     view.unmount();
   });
 
-  it('T-UG-05: the per-poll stock memo — CountWorldStock once per DISTINCT item per poll (4: Bamboo/Stone/Wood/Steel)', () => {
+  it('T-UG-05: the per-poll stock memo — CountWorldStock once per DISTINCT item per poll (5: Bamboo/Stone/Wood/Steel/Brick)', () => {
     // Arrange
     const spy = stockDouble(() => 999);
     const { view } = mountHarness();
@@ -125,10 +125,11 @@ describe('usePrerequisiteGate (CAV-017 UG)', () => {
     (spy as jest.Mock).mockClear();
     act(() => { jest.advanceTimersByTime(BUILDING_GATE_POLL_MS); });
 
-    // Assert — 18 gated types resolve their rows against 4 distinct items
-    // total (small tier: Bamboo+Stone; bigger adds Wood; biggest adds Steel);
+    // Assert — 18 gated types resolve their rows against 5 distinct items
+    // total (small tier: Bamboo+Stone; bigger adds Wood; biggest adds Steel;
+    // CAV-040's exact overrides add Brick);
     // the memo caps the aggregate scans at one per item per poll.
-    expect(spy).toHaveBeenCalledTimes(4);
+    expect(spy).toHaveBeenCalledTimes(5);
     view.unmount();
   });
 
