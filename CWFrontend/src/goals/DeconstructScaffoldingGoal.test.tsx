@@ -1,23 +1,78 @@
 import { Vector3 } from 'three';
-import { InventoryService, EntityService, MapService } from '_services/index';
+import { InventoryService, EntityService, MapService, ScaffoldService } from '_services/index';
 import { ItemIds } from '_utilities/Enums';
 import { DeconstructScaffoldingGoal } from './DeconstructScaffoldingGoal';
-import { DeconstructScaffoldGoal, FollowPathGoal } from '_goals/index';
+import { DeconstructScaffoldGoal, FollowPathGoal, StoreCarriedGoodsGoal } from '_goals/index';
 import { TinyHouse, SmallHouse, HugeHouse } from '_houses/index';
 import { SmallStorageHouse } from '_buildings/index';
 import { CoalMine } from '_buildings/mines/index';
 import { Scaffold } from '_entities/index';
 import { Queue } from '_utilities/Queue';
 import { RedDwarf } from '_dwarfs/index';
+import { DeconstructScaffoldTask } from '_tasks/index';
 
-// CAV-023 test design suite RFD: the scaffold refund in Terminate
-// (architecture D8) — full-file suite (first-time coverage for this file).
-// floor(w×h / 2) Bamboo returns to the nearest storages with odd totals
-// rounding down; the Run gate on IsBuild() is preserved; the scaffold
-// draining in Activate is preserved.
+// CAV-035 test design suite T: the scaffold refund is carried goods, not a
+// stock teleport. floor(w×h / 2) Bamboo accrues onto the dwarf per removed
+// scaffold (cumulative-floor quota, architecture D1); a rejected grant pushes
+// one StoreCarriedGoodsGoal whose LIFO pop resumes removal (D2/D3); the goal
+// completes only when the quota is granted AND the hands are empty (D4); the
+// CAV-023 Terminate stock-write is deleted (D4). Leaf/task/job/carry surfaces
+// are reused unchanged (D5/D6).
+//
+// T-17 regression map (no old case silently dropped):
+//   RFD-06 (queue drain incl. empty-queue guard)  → kept verbatim below
+//   RFD-05/08 (Run gate on IsBuild)               → T-11
+//   RFD-01/02 (exact total, odd rounds down)      → T-01, T-02, T-13
+//   RFD-03 (nearest-first storage spread)         → replaced: storage choice
+//                                                    is StoreCarriedGoodsGoal's
+//                                                    own contract (its suite
+//                                                    covers it); here goods go
+//                                                    through Deposit (T-04)
+//   RFD-04 (full-storage remainder dropped)       → T-08 (park, never drop)
+//   RFD-07 (1×1 refunds 0)                        → T-15
+//   RFD-09 (non-storage mid-scan skip)            → replaced: the scan lives
+//                                                    in the reused haul leg
+//                                                    (GoodsSourceFinder suite)
+//
+// Harness notes (StoreCarriedGoodsGoal suite conventions): the dwarf is
+// parked exactly on the door cell (1,0) of the storage at (0,0) and the
+// mocked path is empty, so every FollowPathGoal is an instant no-op walk and
+// a trip deposits on its second frame (activate → run). Leaves complete one
+// per TICK frame (leaf gate 0.2s); the composite pops at most one goal per
+// frame, so a trip occupies [activate, deposit, pop] frames. Leaf k below is
+// the k-th COMPLETED removal (removalsDone) — the counter the D1 formula
+// uses; leaves execute LIFO but the schedule is order-agnostic.
 
-function makeDwarf(): RedDwarf {
-  return new RedDwarf(new Vector3(0, 0, 0), null);
+const TICK = 0.9;
+
+function useTextureDouble(): void {
+  const fakeTexture = { dispose: jest.fn() } as any;
+  (global as any).TextureServiceInstance = {
+    GetBuildingTextureWithState: jest.fn(() => fakeTexture),
+    GetBuildingTexture: jest.fn(() => fakeTexture),
+    GetTexture: jest.fn(() => fakeTexture),
+    GetMineConstructionTexture: jest.fn(() => fakeTexture),
+    GetMineTexture: jest.fn(() => fakeTexture),
+  };
+  const { TextureService } = require('_services/index');
+  (TextureService as any).Instance = (global as any).TextureServiceInstance;
+}
+
+function makeBuilt(building: any): any {
+  useTextureDouble();
+  building.BuildObject();
+  // Drive past every shape's buildTotal (h·w·10) so IsBuild() opens the
+  // composite's Run gate — Build(10) per step until the progress exceeds it.
+  for (let progress = 0; progress <= building.buildTotal; progress += 10) {
+    building.Build(10);
+  }
+  return building;
+}
+
+function makeDwarf(x: number = 1, y: number = 0): RedDwarf {
+  // Default position is the door cell (door offset 1) of a storage at (0,0) —
+  // a pushed haul trip deposits on its second frame without any walking.
+  return new RedDwarf(new Vector3(x, y, 0), null);
 }
 
 function makeScaffoldQueue(count: number): Queue<Scaffold> {
@@ -28,109 +83,521 @@ function makeScaffoldQueue(count: number): Queue<Scaffold> {
   return queue;
 }
 
-describe('DeconstructScaffoldingGoal (CAV-023 RFD)', () => {
+function makeStorage(x: number = 0, y: number = 0): SmallStorageHouse {
+  const storage = new SmallStorageHouse(new Vector3(x, y, 0));
+  storage.state = 4;
+  return storage;
+}
+
+function expectedDueAt(removals: number, refundTotal: number, scaffoldCount: number): number {
+  return Math.floor((removals * refundTotal) / scaffoldCount);
+}
+
+describe('DeconstructScaffoldingGoal (CAV-035 T)', () => {
   beforeEach(() => {
     InventoryService.Setup();
     EntityService.Setup({ add: jest.fn(), remove: jest.fn(), clear: jest.fn() } as any);
+    // The leaves call ScaffoldService.RemoveScaffold at completion — doubled
+    // at the service boundary like the S suite (the real service is renderer
+    // orchestration and needs a THREE.Scene).
+    (ScaffoldService as any).Instance = { RemoveScaffold: jest.fn() };
     const paths = {
-      ShortestUnweightedPath: jest.fn(() => [
-        { position: new Vector3(0, 0, 0), EqualsPosition: () => true },
-        { position: new Vector3(1, 1, 0), EqualsPosition: () => true },
-      ]),
+      ShortestUnweightedPath: jest.fn(() => []),
     };
     (MapService as any).Instance = { paths };
   });
 
-  it('RFD-01: Terminate refunds floor(w×h/2) — TinyHouse 2×2 scaffolds 4, half = 2 back', () => {
-    // Arrange
-    const house = new TinyHouse(new Vector3(8, 8, 0));
-    const storage = new SmallStorageHouse(new Vector3(0, 0, 0));
-    storage.state = 4;
+  it('T-01: the refund accrues onto the dwarf — exact total, first grant at k=3 of 5', () => {
+    // Arrange — TinyHouse 2×2: N=5 scaffolds, R=floor(4/2)=2. One empty
+    // storage absorbs the terminal trip so the lifecycle runs to completion.
+    const house = makeBuilt(new TinyHouse(new Vector3(8, 8, 0)));
+    const storage = makeStorage();
     EntityService.Instance.buildings.push(storage);
-    const goal = new DeconstructScaffoldingGoal(makeDwarf(), house, makeScaffoldQueue(1));
+    const dwarf = makeDwarf();
+    const goal = new DeconstructScaffoldingGoal(dwarf, house, makeScaffoldQueue(5));
+    goal.Activate();
+
+    // Act — drive all 5 removals, one frame per leaf/trip leg.
+    const grants: Array<{ k: number; amount: number }> = [];
+    let previousGranted = 0;
+    for (let frames = 0; frames < 40 && !goal.completed; frames++) {
+      goal.Run(TICK);
+      if (goal.granted > previousGranted) {
+        grants.push({ k: goal.removalsDone, amount: goal.granted - previousGranted });
+        previousGranted = goal.granted;
+      }
+    }
+
+    // Assert — exactly 2 Bamboo ever granted, first at the 3rd completed
+    // removal (floor(3·2/5)=1): the D1 cumulative-floor schedule. The goods
+    // landed in storage via Deposit; hands empty at completion.
+    expect(goal.refundTotal).toBe(2);
+    expect(goal.scaffoldCount).toBe(5);
+    expect(goal.granted).toBe(2);
+    expect(grants).toEqual([{ k: 3, amount: 1 }, { k: 5, amount: 1 }]);
+    expect(InventoryService.Instance.Count(storage, ItemIds.Bamboo)).toBe(2);
+    expect(dwarf.carriedCount).toBe(0);
+    expect(goal.completed).toBe(true);
+  });
+
+  it('T-02: odd totals round down — a 3×3 building refunds 4, not 5', () => {
+    // Arrange — SmallHouse 3×3 = 9 → floor(9/2) = 4 across N=11 scaffolds.
+    const house = makeBuilt(new SmallHouse(new Vector3(8, 8, 0)));
+    const storage = makeStorage();
+    EntityService.Instance.buildings.push(storage);
+    const dwarf = makeDwarf();
+    const goal = new DeconstructScaffoldingGoal(dwarf, house, makeScaffoldQueue(11));
+    goal.Activate();
 
     // Act
-    goal.Terminate();
+    for (let frames = 0; frames < 60 && !goal.completed; frames++) {
+      goal.Run(TICK);
+    }
 
-    // Assert — w×h = 4 scaffolding Bamboo were consumed at placement; the
-    // refund is half: floor(4/2) = 2.
+    // Assert — exactly 4 Bamboo granted and deposited, never 5.
+    expect(goal.refundTotal).toBe(4);
+    expect(goal.granted).toBe(4);
+    expect(InventoryService.Instance.Count(storage, ItemIds.Bamboo)).toBe(4);
+    expect(dwarf.carriedCount).toBe(0);
+    expect(goal.completed).toBe(true);
+  });
+
+  it('T-03: no stock teleport — accrual never writes storage stock, trips go through Deposit', () => {
+    // Arrange — the only storage is already full: nothing can be deposited,
+    // so ANY change in its stock would be a teleport through Add.
+    const house = makeBuilt(new TinyHouse(new Vector3(8, 8, 0)));
+    const storage = makeStorage();
+    InventoryService.Instance.Add(storage, ItemIds.Bamboo, 768); // 12 slots × 64 — full
+    EntityService.Instance.buildings.push(storage);
+    const addSpy = jest.spyOn(InventoryService.Instance, 'Add');
+    const dwarf = makeDwarf();
+    const goal = new DeconstructScaffoldingGoal(dwarf, house, makeScaffoldQueue(5));
+    goal.Activate();
+
+    // Act — drive well past the whole removal (the terminal trip polls).
+    for (let frames = 0; frames < 40; frames++) {
+      goal.Run(TICK);
+    }
+
+    // Assert — stock untouched (every service Add accepted 0 — only the
+    // polling Deposit's Add); the refund rides the dwarf; nothing dropped.
+    expect(InventoryService.Instance.Count(storage, ItemIds.Bamboo)).toBe(768);
+    const acceptedByAnyAdd = addSpy.mock.results.every(result => result.value.accepted === 0);
+    expect(acceptedByAnyAdd).toBe(true);
+    expect(dwarf.carriedItem).toBe(ItemIds.Bamboo);
+    expect(dwarf.carriedCount).toBe(2);
+    expect(goal.completed).toBe(false);
+  });
+
+  it('T-04: full hands mid-removal push a trip; removal resumes; goods conserved', () => {
+    // Arrange — dwarf pre-loaded to the carry limit (6 Bamboo); an empty
+    // storage stands by at the door he is parked on.
+    const house = makeBuilt(new TinyHouse(new Vector3(8, 8, 0)));
+    const storage = makeStorage();
+    EntityService.Instance.buildings.push(storage);
+    const dwarf = makeDwarf();
+    dwarf.carriedItem = ItemIds.Bamboo;
+    dwarf.carriedCount = 6;
+    const goal = new DeconstructScaffoldingGoal(dwarf, house, makeScaffoldQueue(5));
+    goal.Activate();
+
+    // Act — frame-by-frame until completion.
+    for (let frames = 0; frames < 40 && !goal.completed; frames++) {
+      goal.Run(TICK);
+    }
+
+    // Assert — 6 carried + 2 refund = 8 in storage; hands empty; removal
+    // ran to all 5 removals across the interleaved trips.
+    expect(goal.removalsDone).toBe(5);
+    expect(goal.granted).toBe(2);
+    expect(InventoryService.Instance.Count(storage, ItemIds.Bamboo)).toBe(8);
+    expect(dwarf.carriedCount).toBe(0);
+    expect(goal.completed).toBe(true);
+  });
+
+  it('T-05: interleave cadence — the trip deposits BETWEEN two removals, stack [leaves…, haul]', () => {
+    // Arrange — full hands force the trip at the 3rd removal (k=3 → due 1,
+    // rejected whole: the hands hold 6/6).
+    const house = makeBuilt(new TinyHouse(new Vector3(8, 8, 0)));
+    const storage = makeStorage();
+    EntityService.Instance.buildings.push(storage);
+    const dwarf = makeDwarf();
+    dwarf.carriedItem = ItemIds.Bamboo;
+    dwarf.carriedCount = 6;
+    const goal = new DeconstructScaffoldingGoal(dwarf, house, makeScaffoldQueue(5));
+    goal.Activate();
+    for (let frames = 0; frames < 20 && goal.removalsDone < 3; frames++) {
+      goal.Run(TICK);
+    }
+    expect(goal.removalsDone).toBe(3);
+
+    // Assert — the trip sits ON TOP (LIFO: [remaining leaves…, haul]); no
+    // removal advanced while it is pushed.
+    expect(goal.subGoals.Peek()).toBeInstanceOf(StoreCarriedGoodsGoal);
+
+    // Act — run the trip to its deposit. The dwarf is parked on the door
+    // cell (the mocked path is an instant no-op walk), so the trip lands
+    // its 6 Bamboo within a few frames — with no removal advancing.
+    for (let frames = 0; frames < 6 && InventoryService.Instance.Count(storage, ItemIds.Bamboo) === 0; frames++) {
+      goal.Run(TICK);
+    }
+    expect(InventoryService.Instance.Count(storage, ItemIds.Bamboo)).toBe(6);
+    expect(dwarf.carriedCount).toBe(0);
+    expect(goal.removalsDone).toBe(3); // removal paused during the trip
+
+    // Act — the trip pops and removal resumes automatically (leaf 4).
+    for (let frames = 0; frames < 6 && goal.removalsDone < 4; frames++) {
+      goal.Run(TICK);
+    }
+    expect(goal.removalsDone).toBe(4);
+    expect(goal.granted).toBe(1); // the self-healed k=4 due
+    expect(dwarf.carriedCount).toBe(1);
+    expect(goal.subGoals.Peek()).toBeInstanceOf(DeconstructScaffoldGoal);
+  });
+
+  it('T-06: completion defers while hands hold goods; flips only when hands empty', () => {
+    // Arrange — no storage exists yet: the terminal haul can only poll.
+    const house = makeBuilt(new TinyHouse(new Vector3(8, 8, 0)));
+    const dwarf = makeDwarf();
+    const goal = new DeconstructScaffoldingGoal(dwarf, house, makeScaffoldQueue(5));
+    goal.Activate();
+    for (let frames = 0; frames < 20 && goal.removalsDone < 5; frames++) {
+      goal.Run(TICK);
+    }
+
+    // Assert — quota fully granted, hands non-empty: completion MUST defer.
+    expect(goal.removalsDone).toBe(5);
+    expect(goal.granted).toBe(2);
+    expect(dwarf.carriedCount).toBe(2);
+    expect(goal.completed).toBe(false);
+
+    // Act — a storage appears; the parked trip deposits and the goal flips.
+    EntityService.Instance.buildings.push(makeStorage());
+    for (let frames = 0; frames < 20 && !goal.completed; frames++) {
+      goal.Run(TICK);
+    }
+
+    // Assert
+    expect(goal.completed).toBe(true);
+    expect(dwarf.carriedCount).toBe(0);
+    expect(goal.granted).toBe(2);
+  });
+
+  it('T-07: terminal drain — a last-leaf rejection tops up via the terminal Give before the final haul', () => {
+    // Arrange — hands pre-loaded with 5 of 6 (room for exactly one Bamboo):
+    // the k=3 due ACCEPTS and fills the hands, the k=5 due at the LAST leaf
+    // REJECTS — granted stays 1 of R=2 with every leaf removed, an owed
+    // delta no leaf can re-accrue. An empty storage lets the pushed trip
+    // free the hands so the terminal drain can act.
+    const house = makeBuilt(new TinyHouse(new Vector3(8, 8, 0)));
+    const storage = makeStorage();
+    EntityService.Instance.buildings.push(storage);
+    const dwarf = makeDwarf();
+    dwarf.carriedItem = ItemIds.Bamboo;
+    dwarf.carriedCount = 5;
+    const goal = new DeconstructScaffoldingGoal(dwarf, house, makeScaffoldQueue(5));
+    goal.Activate();
+
+    // Act — drive to completion.
+    for (let frames = 0; frames < 40 && !goal.completed; frames++) {
+      goal.Run(TICK);
+    }
+
+    // Assert — the terminal Give topped the grant up to exactly R (the owed
+    // delta the last leaf could not deliver), then the final trip hauled it:
+    // the 5 pre-loaded + the 2 refund all sit in storage; hands empty.
+    expect(goal.completed).toBe(true);
+    expect(goal.removalsDone).toBe(5);
+    expect(goal.granted).toBe(2);
+    expect(dwarf.carriedCount).toBe(0);
+    expect(InventoryService.Instance.Count(storage, ItemIds.Bamboo)).toBe(7);
+  });
+
+  it('T-08: all storages full — the dwarf parks holding goods, nothing dropped, task stays open', () => {
+    // Arrange — the only storage is full for the whole first phase.
+    const house = makeBuilt(new TinyHouse(new Vector3(8, 8, 0)));
+    const storage = makeStorage();
+    InventoryService.Instance.Add(storage, ItemIds.Bamboo, 768);
+    EntityService.Instance.buildings.push(storage);
+    const dwarf = makeDwarf();
+    const goal = new DeconstructScaffoldingGoal(dwarf, house, makeScaffoldQueue(5));
+    goal.Activate();
+    const task = new DeconstructScaffoldTask(house);
+    task.goal = goal;
+
+    // Act — drive past removal completion into the park.
+    for (let frames = 0; frames < 60 && !(goal.removalsDone === 5 && dwarf.carriedCount === 2); frames++) {
+      goal.Run(TICK);
+    }
+
+    // Assert — no throw, goods held, job slot still reserved via the task.
+    expect(dwarf.carriedCount).toBe(2);
+    expect(InventoryService.Instance.Count(storage, ItemIds.Bamboo)).toBe(768);
+    expect(goal.completed).toBe(false);
+    expect(task.IsCompleted()).toBe(false);
+
+    // Act — capacity appears; the poll lands the goods and the task closes.
+    InventoryService.Instance.Remove(storage, ItemIds.Bamboo, 768);
+    for (let frames = 0; frames < 20 && !task.IsCompleted(); frames++) {
+      goal.Run(TICK);
+    }
+
+    // Assert
+    expect(task.IsCompleted()).toBe(true);
+    expect(dwarf.carriedCount).toBe(0);
     expect(InventoryService.Instance.Count(storage, ItemIds.Bamboo)).toBe(2);
   });
 
-  it('RFD-02: odd totals round down — a 3×3 building refunds 4, not 5', () => {
-    // Arrange — SmallHouse is 3×3 = 9 → floor(9/2) = 4.
-    const house = new SmallHouse(new Vector3(8, 8, 0));    const storage = new SmallStorageHouse(new Vector3(0, 0, 0));
-    storage.state = 4;
+  it('T-09: foreign kind in hands — whole grant rejected, Stone hauled first, Bamboo accrues after', () => {
+    // Arrange — hands hold 6 Stone (invariant I3: the kind cannot change).
+    const house = makeBuilt(new TinyHouse(new Vector3(8, 8, 0)));
+    const storage = makeStorage();
     EntityService.Instance.buildings.push(storage);
-    const goal = new DeconstructScaffoldingGoal(makeDwarf(), house, makeScaffoldQueue(1));
-
-    // Act
-    goal.Terminate();
-
-    // Assert
-    expect(InventoryService.Instance.Count(storage, ItemIds.Bamboo)).toBe(4);
-  });
-
-  it('RFD-03: refund spreads across storages nearest-first when the first fills up', () => {
-    // Arrange — HugeHouse 4×5 = 20 → 10 back; the first storage is nearly
-    // full (takes 2), the second takes the rest.
-    const house = new HugeHouse(new Vector3(8, 8, 0));
-    const near = new SmallStorageHouse(new Vector3(0, 0, 0));
-    near.state = 4;
-    InventoryService.Instance.Add(near, ItemIds.Stone, 6); // fills slot 0; Bamboo 62 fits
-    near.inventory.Add(ItemIds.Bamboo, 62); // direct: only 2 Bamboo capacity left
-    const far = new SmallStorageHouse(new Vector3(50, 50, 0));
-    far.state = 4;
-    EntityService.Instance.buildings.push(near, far);
-    const goal = new DeconstructScaffoldingGoal(makeDwarf(), house, makeScaffoldQueue(1));
-
-    // Act
-    goal.Terminate();
-
-    // Assert — 2 into the near storage, 8 into the far one: 10 conserved.
-    // (The near storage's second slot also takes 2 of the overflow —
-    // 62 + 2 = 64 in slot 0, 8 in slot 1 — the far storage stays empty.)
-    expect(InventoryService.Instance.Count(near, ItemIds.Bamboo)).toBe(72);
-    expect(InventoryService.Instance.Count(far, ItemIds.Bamboo)).toBe(0);
-  });
-
-  it('RFD-04: a full-storage remainder is dropped without throwing (overflow edge)', () => {
-    // Arrange — the only storage is already full of Bamboo.
-    const house = new TinyHouse(new Vector3(8, 8, 0));
-    const storage = new SmallStorageHouse(new Vector3(0, 0, 0));
-    storage.state = 4;
-    storage.inventory.Add(ItemIds.Bamboo, 768); // 12 slots × 64 — full
-    EntityService.Instance.buildings.push(storage);
-    const goal = new DeconstructScaffoldingGoal(makeDwarf(), house, makeScaffoldQueue(1));
-
-    // Act + Assert — no throw; nothing moved.
-    expect(() => goal.Terminate()).not.toThrow();
-    expect(InventoryService.Instance.Count(storage, ItemIds.Bamboo)).toBe(768);
-  });
-
-  it('RFD-05: Run stays gated on IsBuild — the refund waits for the finished building', () => {
-    // Arrange
-    const house = new TinyHouse(new Vector3(8, 8, 0));
-    const storage = new SmallStorageHouse(new Vector3(0, 0, 0));
-    storage.state = 4;
-    EntityService.Instance.buildings.push(storage);
-    const goal = new DeconstructScaffoldingGoal(makeDwarf(), house, makeScaffoldQueue(1));
+    const dwarf = makeDwarf();
+    dwarf.carriedItem = ItemIds.Stone;
+    dwarf.carriedCount = 6;
+    const goal = new DeconstructScaffoldingGoal(dwarf, house, makeScaffoldQueue(5));
     goal.Activate();
 
-    // Act — the building is not built: Run returns zero and does not advance.
-    const before = InventoryService.Instance.Count(storage, ItemIds.Bamboo);
-    const returnValue = goal.Run(0.1);
+    // Act
+    for (let frames = 0; frames < 40 && !goal.completed; frames++) {
+      goal.Run(TICK);
+    }
 
-    // Assert
-    expect(returnValue.x).toBe(0);
-    expect(returnValue.y).toBe(0);
-    expect(goal.completed).toBe(false);
-    expect(InventoryService.Instance.Count(storage, ItemIds.Bamboo)).toBe(before);
+    // Assert — both kinds preserved through Deposit: the Stone goes first
+    // (the k=3 rejection trip hauls it), the 2 Bamboo follow.
+    expect(InventoryService.Instance.Count(storage, ItemIds.Stone)).toBe(6);
+    expect(InventoryService.Instance.Count(storage, ItemIds.Bamboo)).toBe(2);
+    expect(goal.granted).toBe(2);
+    expect(dwarf.carriedCount).toBe(0);
+    expect(goal.completed).toBe(true);
   });
 
-  it('RFD-06: Activate drains the scaffold queue into subgoals (pre-existing behavior)', () => {
+  it('T-10: degenerate N=0 — empty queue completes with quota 0', () => {
+    // Arrange
+    const house = makeBuilt(new TinyHouse(new Vector3(8, 8, 0)));
+    const dwarf = makeDwarf();
+    const goal = new DeconstructScaffoldingGoal(dwarf, house, new Queue<Scaffold>());
+    goal.Activate();
+
+    // Act
+    for (let frames = 0; frames < 5 && !goal.completed; frames++) {
+      goal.Run(TICK);
+    }
+
+    // Assert — no accrual events, completion, nothing carried.
+    expect(goal.scaffoldCount).toBe(0);
+    expect(goal.granted).toBe(0);
+    expect(dwarf.carriedCount).toBe(0);
+    expect(goal.completed).toBe(true);
+    // The N=0 completion path is the one place this composite's own
+    // GetGoalPath is observable with an empty stack (CAV-035: the pooled
+    // base-class line is exercised through this suite's lifecycle).
+    expect(goal.GetGoalPath()).toBe('Build');
+  });
+
+  it('T-11: the Run gate on IsBuild is preserved — haul legs never stall behind it', () => {
+    // Arrange — unbuilt building: the composite must not advance at all.
+    const unbuilt = new TinyHouse(new Vector3(8, 8, 0));
+    const storage = makeStorage();
+    EntityService.Instance.buildings.push(storage);
+    const dwarf = makeDwarf();
+    const unbuiltGoal = new DeconstructScaffoldingGoal(dwarf, unbuilt, makeScaffoldQueue(5));
+    unbuiltGoal.Activate();
+
+    // Act + Assert — zero movement, no advancement, no accrual.
+    const returnValue = unbuiltGoal.Run(TICK);
+    expect(returnValue.x).toBe(0);
+    expect(returnValue.y).toBe(0);
+    expect(unbuiltGoal.removalsDone).toBe(0);
+    expect(unbuiltGoal.granted).toBe(0);
+    expect(unbuiltGoal.completed).toBe(false);
+
+    // Arrange — the same setup against a BUILT building opens the gate.
+    const built = makeBuilt(new TinyHouse(new Vector3(8, 8, 0)));
+    const builtGoal = new DeconstructScaffoldingGoal(dwarf, built, makeScaffoldQueue(5));
+    builtGoal.Activate();
+
+    // Act + Assert — legs execute post-build (the RFD-05/08 counterparts).
+    for (let frames = 0; frames < 40 && !builtGoal.completed; frames++) {
+      builtGoal.Run(TICK);
+    }
+    expect(builtGoal.completed).toBe(true);
+    expect(builtGoal.removalsDone).toBe(5);
+  });
+
+  it('T-12: Terminate grants nothing to stock — partial removal leaves goods embodied', () => {
+    // Arrange — two of five scaffolds removed (no dues at k=1/2), known
+    // storage stock, then Terminate mid-removal.
+    const house = makeBuilt(new TinyHouse(new Vector3(8, 8, 0)));
+    const storage = makeStorage();
+    InventoryService.Instance.Add(storage, ItemIds.Bamboo, 10);
+    EntityService.Instance.buildings.push(storage);
+    const dwarf = makeDwarf();
+    const goal = new DeconstructScaffoldingGoal(dwarf, house, makeScaffoldQueue(5));
+    goal.Activate();
+    for (let frames = 0; frames < 20 && goal.removalsDone < 2; frames++) {
+      goal.Run(TICK);
+    }
+    expect(goal.removalsDone).toBe(2);
+    expect(goal.granted).toBe(0);
+
+    // Act + Assert — Terminate neither throws nor moves stock nor grants.
+    expect(() => goal.Terminate()).not.toThrow();
+    expect(InventoryService.Instance.Count(storage, ItemIds.Bamboo)).toBe(10);
+    expect(goal.granted).toBe(0);
+    expect(dwarf.carriedCount).toBe(0);
+
+    // Arrange — interrupt AFTER an accrual: the carried Bamboo is an honest
+    // residual on the dwarf (no teleport back into stock on Terminate).
+    for (let frames = 0; frames < 20 && goal.removalsDone < 3; frames++) {
+      goal.Run(TICK);
+    }
+    expect(dwarf.carriedCount).toBe(1);
+
+    // Act + Assert
+    goal.Terminate();
+    expect(InventoryService.Instance.Count(storage, ItemIds.Bamboo)).toBe(10);
+    expect(dwarf.carriedCount).toBe(1);
+    expect(goal.removalsDone).toBe(3); // the un-granted quota stays in the standing scaffolds
+  });
+
+  it('T-13: cumulative-floor exactness across shapes — the granted curve tracks floor(k·R/N)', () => {
+    // Arrange — TinyHouse (N=5, R=2), SmallHouse (N=11, R=4), HugeHouse 4×5
+    // (N=24, R=10; the odd-h shape). An empty storage absorbs every trip.
+    const shapes: Array<{ building: any; scaffolds: number; refund: number }> = [
+      { building: makeBuilt(new TinyHouse(new Vector3(8, 8, 0))), scaffolds: 5, refund: 2 },
+      { building: makeBuilt(new SmallHouse(new Vector3(8, 8, 0))), scaffolds: 11, refund: 4 },
+      { building: makeBuilt(new HugeHouse(new Vector3(8, 8, 0))), scaffolds: 24, refund: 10 },
+    ];
+
+    for (const shape of shapes) {
+      EntityService.Instance.buildings.length = 0;
+      const storage = makeStorage();
+      EntityService.Instance.buildings.push(storage);
+      const dwarf = makeDwarf();
+      const goal = new DeconstructScaffoldingGoal(dwarf, shape.building, makeScaffoldQueue(shape.scaffolds));
+      goal.Activate();
+
+      // Act — record the granted delta after every frame that grants.
+      const advances: Array<{ k: number; amount: number }> = [];
+      let previousGranted = 0;
+      for (let frames = 0; frames < 200 && !goal.completed; frames++) {
+        goal.Run(TICK);
+        if (goal.granted > previousGranted) {
+          advances.push({ k: goal.removalsDone, amount: goal.granted - previousGranted });
+          previousGranted = goal.granted;
+        }
+      }
+
+      // Assert — at every granting point the granted total equals the
+      // cumulative floor exactly (rejections only shift step boundaries to
+      // the next leaf, never the curve); the steps sum exactly to the
+      // refund; no double grants.
+      expect(goal.scaffoldCount).toBe(shape.scaffolds);
+      expect(goal.removalsDone).toBe(shape.scaffolds);
+      const grantedCurve = advances.reduce((acc, advance) => {
+        acc.push({ k: advance.k, granted: acc.length === 0 ? advance.amount : acc[acc.length - 1].granted + advance.amount });
+        return acc;
+      }, [] as Array<{ k: number; granted: number }>);
+      for (const point of grantedCurve) {
+        expect(point.granted).toBe(expectedDueAt(point.k, shape.refund, shape.scaffolds));
+      }
+      expect(advances.reduce((sum, advance) => sum + advance.amount, 0)).toBe(shape.refund);
+      expect(goal.granted).toBe(shape.refund);
+      expect(InventoryService.Instance.Count(storage, ItemIds.Bamboo)).toBe(shape.refund);
+      expect(dwarf.carriedCount).toBe(0);
+      expect(goal.completed).toBe(true);
+    }
+  });
+
+  it('T-14: a rejected grant self-heals — the owed delta rides the next leaf or the terminal drain', () => {
+    // Arrange — hands pre-full: the k=3 due (1) is rejected; capacity is
+    // unlimited afterwards, so the owed 1 must come back at k=4.
+    const house = makeBuilt(new TinyHouse(new Vector3(8, 8, 0)));
+    const storage = makeStorage();
+    EntityService.Instance.buildings.push(storage);
+    const dwarf = makeDwarf();
+    dwarf.carriedItem = ItemIds.Bamboo;
+    dwarf.carriedCount = 6;
+    const goal = new DeconstructScaffoldingGoal(dwarf, house, makeScaffoldQueue(5));
+    goal.Activate();
+    for (let frames = 0; frames < 20 && goal.removalsDone < 3; frames++) {
+      goal.Run(TICK);
+    }
+    expect(goal.granted).toBe(0); // rejected whole
+
+    // Act — the trip empties the hands; removal resumes.
+    for (let frames = 0; frames < 10 && dwarf.carriedCount > 0; frames++) {
+      goal.Run(TICK);
+    }
+    expect(dwarf.carriedCount).toBe(0);
+
+    // Act — drive to completion.
+    for (let frames = 0; frames < 40 && !goal.completed; frames++) {
+      goal.Run(TICK);
+    }
+
+    // Assert — the total is still exactly R; nothing permanently lost.
+    expect(goal.granted).toBe(2);
+    expect(InventoryService.Instance.Count(storage, ItemIds.Bamboo)).toBe(8); // 6 carried + 2 refund
+    expect(goal.completed).toBe(true);
+  });
+
+  it('T-15: a 1×1 building refunds 0 — nothing accrued, clean completion', () => {
+    // Arrange — CoalMine 1×1: R = floor(1/2) = 0, N = 1.
+    const mine = makeBuilt(new CoalMine(new Vector3(8, 8, 0)));
+    const storage = makeStorage();
+    EntityService.Instance.buildings.push(storage);
+    const dwarf = makeDwarf();
+    const goal = new DeconstructScaffoldingGoal(dwarf, mine, makeScaffoldQueue(1));
+    goal.Activate();
+
+    // Act
+    for (let frames = 0; frames < 20 && !goal.completed; frames++) {
+      goal.Run(TICK);
+    }
+
+    // Assert — nothing created from nothing.
+    expect(goal.refundTotal).toBe(0);
+    expect(goal.granted).toBe(0);
+    expect(dwarf.carriedCount).toBe(0);
+    expect(InventoryService.Instance.Count(storage, ItemIds.Bamboo)).toBe(0);
+    expect(goal.completed).toBe(true);
+  });
+
+  it('T-16: trip bound — HugeHouse (R=10) needs at most ⌈10/6⌉+1 = 3 haul trips', () => {
+    // Arrange
+    const house = makeBuilt(new HugeHouse(new Vector3(8, 8, 0)));
+    const storage = makeStorage();
+    EntityService.Instance.buildings.push(storage);
+    const dwarf = makeDwarf();
+    const goal = new DeconstructScaffoldingGoal(dwarf, house, makeScaffoldQueue(24));
+    goal.Activate();
+
+    // Act — count the frames on which a haul goal became the top of the
+    // stack (trips are always pushed on top, at most one per frame).
+    let trips = 0;
+    let haulOnTop = false;
+    for (let frames = 0; frames < 400 && !goal.completed; frames++) {
+      goal.Run(TICK);
+      const onTop = goal.subGoals.Peek() instanceof StoreCarriedGoodsGoal;
+      if (onTop && !haulOnTop) {
+        trips++;
+      }
+      haulOnTop = onTop;
+    }
+
+    // Assert
+    expect(goal.completed).toBe(true);
+    expect(goal.granted).toBe(10);
+    expect(trips).toBeLessThanOrEqual(3);
+    expect(InventoryService.Instance.Count(storage, ItemIds.Bamboo)).toBe(10);
+  });
+
+  it('T-17: kept regression — Activate drains the scaffold queue into subgoals (RFD-06 verbatim)', () => {
     // Arrange — an EMPTY queue exercises the dequeue-guard branch too.
-    const house = new TinyHouse(new Vector3(8, 8, 0));
+    const house = makeBuilt(new TinyHouse(new Vector3(8, 8, 0)));
     const emptyQueueGoal = new DeconstructScaffoldingGoal(makeDwarf(), house, new Queue<Scaffold>());
     emptyQueueGoal.Activate();
     expect(emptyQueueGoal.subGoals.Size()).toBe(1); // walk only
@@ -139,7 +606,7 @@ describe('DeconstructScaffoldingGoal (CAV-023 RFD)', () => {
     const goal = new DeconstructScaffoldingGoal(makeDwarf(), house, makeScaffoldQueue(3));
     goal.Activate();
 
-    // Assert — 3 scaffold goals + 1 walk goal.
+    // Assert — 3 scaffold goals + 1 walk goal, walk on top (LIFO).
     expect(goal.subGoals.Size()).toBe(4);
     const popped: any[] = [];
     while (goal.subGoals.Size() > 0) {
@@ -148,67 +615,5 @@ describe('DeconstructScaffoldingGoal (CAV-023 RFD)', () => {
     expect(popped[0]).toBeInstanceOf(FollowPathGoal);
     expect(popped[1]).toBeInstanceOf(DeconstructScaffoldGoal);
     expect(popped[3]).toBeInstanceOf(DeconstructScaffoldGoal);
-  });
-
-  it('RFD-07: a 1×1 building refunds 0 — Terminate is safe regardless', () => {
-    // Arrange
-    const mine = new CoalMine(new Vector3(8, 8, 0));
-    const storage = new SmallStorageHouse(new Vector3(0, 0, 0));
-    storage.state = 4;
-    EntityService.Instance.buildings.push(storage);
-    const goal = new DeconstructScaffoldingGoal(makeDwarf(), mine, makeScaffoldQueue(1));
-
-    // Act
-    goal.Terminate();
-
-    // Assert — nothing created from nothing.
-    expect(InventoryService.Instance.Count(storage, ItemIds.Bamboo)).toBe(0);
-  });
-
-  it('RFD-08: Run advances the composite once the building IS built (the gate opens)', () => {
-    // Arrange — a built TinyHouse (BuildObject with a TextureService double;
-    // Build drives state 4 through the real path). The sub-goal stack drains
-    // over ticks.
-    const fakeTexture = { dispose: jest.fn() } as any;
-    (global as any).TextureServiceInstance = {
-      GetBuildingTextureWithState: jest.fn(() => fakeTexture),
-      GetBuildingTexture: jest.fn(() => fakeTexture),
-      GetTexture: jest.fn(() => fakeTexture),
-    };
-    const { TextureService } = require('_services/index');
-    (TextureService as any).Instance = (global as any).TextureServiceInstance;
-    const house = new TinyHouse(new Vector3(8, 8, 0));
-    house.BuildObject();
-    for (let i = 0; i < 4; i++) {
-      house.Build(10);
-    }
-    expect(house.IsBuild()).toBe(true);
-    const storage = new SmallStorageHouse(new Vector3(0, 0, 0));
-    storage.state = 4;
-    EntityService.Instance.buildings.push(storage);
-    const goal = new DeconstructScaffoldingGoal(makeDwarf(), house, makeScaffoldQueue(1));
-    goal.Activate();
-
-    // Act — Run while IsBuild(): the composite runs its walk sub-goal.
-    const returnValue = goal.Run(0.6);
-
-    // Assert — the composite ran and is not completed yet.
-    expect(goal.completed).toBe(false);
-    expect(returnValue).toBeDefined();
-  });
-
-  it('RFD-09: the refund skips non-storage entries mid-scan (duck-type branch)', () => {
-    // Arrange — a Destroy-less house sits BEFORE the storage in the registry;
-    // the spread loop must skip it without throwing.
-    const house = new TinyHouse(new Vector3(8, 8, 0));
-    const nonStorage = { position: new Vector3(1, 1, 0), name: 'TinyHouse', Destroy: jest.fn() } as any;
-    const storage = new SmallStorageHouse(new Vector3(2, 2, 0));
-    storage.state = 4;
-    EntityService.Instance.buildings.push(nonStorage, storage);
-    const goal = new DeconstructScaffoldingGoal(makeDwarf(), house, makeScaffoldQueue(1));
-
-    // Act + Assert — the refund lands in the real storage, scan survives.
-    expect(() => goal.Terminate()).not.toThrow();
-    expect(InventoryService.Instance.Count(storage, ItemIds.Bamboo)).toBe(2);
   });
 });
