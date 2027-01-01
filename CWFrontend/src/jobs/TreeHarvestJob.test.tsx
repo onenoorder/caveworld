@@ -118,10 +118,13 @@ describe('Tree forest harvesting', () => {
     forest.Tick(900);
     const job = JobService.Instance.jobs[0] as TreeHarvestJob;
     const dwarf = makeDwarf();
-    const storage = new SmallStorageHouse(new Vector3(10, 10, 0));
-    storage.state = 4;
-    EntityService.Instance.buildings.push(storage);
     const goal = job.Work(dwarf) as TreeHarvestGoal;
+    const storage = new SmallStorageHouse(goal.target.clone());
+    storage.state = 4;
+    // Keep the storage door on the harvest target so this test isolates
+    // harvesting and depositing from travel-path behavior.
+    storage.door = 0;
+    EntityService.Instance.buildings.push(storage);
     const sectionId = goal.sectionId;
     const visualStateCount = textureStates.length;
 
