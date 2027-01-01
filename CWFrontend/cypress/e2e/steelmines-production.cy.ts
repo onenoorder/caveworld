@@ -155,6 +155,20 @@ describe('CAV-039 steel mines production (TC-12)', () => {
       expect(mithrilMine.state, 'Mithrilmine completed').to.eq(6);
     });
 
+    // Liveness probe: THREE.Clock.elapsedTime accumulates ONLY through the
+    // RAF tick loop (World.tick -> clock.getDelta). A frozen loop means no
+    // registration/production tick can run (the CAV-038/039 VM's WebGL
+    // stalls have been observed to halt the boot; this pins the running
+    // case explicitly).
+    let elapsedAtProbe = 0;
+    cy.window().then((win: any) => {
+      elapsedAtProbe = win.__cw.world.clock.elapsedTime;
+    });
+    cy.wait(5000);
+    cy.window().should((win: any) => {
+      expect(win.__cw.world.clock.elapsedTime, 'the game loop is advancing (RAF ticks)').to.be.greaterThan(elapsedAtProbe + 2);
+    });
+
     cy.window({ timeout: 480000 }).should((win: any) => {
       const jobs = win.__cw.services.JobService.Instance.jobs as any[];
       const productionJobs = jobs.filter((job: any) => job.constructor.name === 'ProductionJob');
