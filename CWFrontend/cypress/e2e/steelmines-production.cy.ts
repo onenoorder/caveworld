@@ -101,7 +101,9 @@ function ensureDisarmed(alt: string): void {
 //      DWARF view (CAV-039 validation evidence: 'dwarf' !== 'building').
 //      Each pass re-checks and re-clicks until the building view settles.
 function selectCellUntilBuildingSelected(x: number, y: number, oreLabel: string): void {
-  cy.window({ timeout: 240000 }).then((win: any) => {
+  // The explicit `timeout` on cy.then governs the promise the callback
+  // returns — the default 4 s kills the loop before its first settle check.
+  cy.window({ timeout: 60000 }).then({ timeout: 300000 }, (win: any) => {
     return new Cypress.Promise((resolve, reject) => {
       const container = win.document.querySelector('div[style*="width: 80%"]');
       if (!container) {
@@ -121,13 +123,13 @@ function selectCellUntilBuildingSelected(x: number, y: number, oreLabel: string)
             rows.some(row => row.textContent.indexOf(oreLabel) >= 0);
           if (ok) {
             resolve();
-          } else if (n < 10) {
+          } else if (n < 12) {
             attempt(n + 1);
           } else {
             const view = panel ? panel.getAttribute('data-entity-view') : 'no-panel';
             reject(new Error(`selection never landed on the ${oreLabel} mine building view (last view: ${view}, rows: ${rows.length})`));
           }
-        }, 8000);
+        }, 6000);
       };
       attempt(0);
     });
