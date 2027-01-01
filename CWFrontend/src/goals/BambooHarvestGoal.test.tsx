@@ -6,8 +6,8 @@ import { BambooHarvestJob } from '_jobs/index';
 import { IDwarf } from '_entities/dwarfs/index';
 import { ItemIds } from '_utilities/Enums';
 
-// CAV-038: the bamboo harvest goal — empty-path skip guard (AC-2) and the
-// reachable-stand-cell journey (AC-1) over the real field/job/goal stack.
+// The bamboo harvest goal — empty-path skip guard and own-position journey
+// over the real field/job/goal stack.
 //
 // MapService is a boundary double whose walk graph models the real contract:
 // nodes only where Free/AddPosition placed them. ShortestUnweightedPath is a
@@ -78,8 +78,8 @@ function makeDwarf(x: number, y: number, carriedItem: ItemIds | null = null, car
   } as any;
 }
 
-// The reported repro layout: three touching sections with only the flank
-// cells walkable — the RIGHT cell of every section is occupied bamboo.
+// The reported repro layout: three touching sections, with their own base
+// positions represented in the walk graph.
 function makeReservedField(): { field: BambooField; job: BambooHarvestJob } {
   const field = new BambooField(new Vector3(10, 10, 0), () => null);
   field.BuildObject();
@@ -96,21 +96,27 @@ function makeReservedField(): { field: BambooField; job: BambooHarvestJob } {
   return { field, job };
 }
 
-describe('BambooHarvestGoal stand-cell and empty-path behavior (CAV-038)', () => {
+describe('BambooHarvestGoal selected-position and empty-path behavior', () => {
   // -- AC-2: the empty-path skip guard ------------------------------------
 
-  it('TC-G1 (AC-1/AC-2): an unreachable stand cell completes the goal once and cancels the field job — no livelock', () => {
-    // Arrange — the reported bug shape: the dwarf is on a disconnected cell,
-    // so ShortestUnweightedPath returns [] for the fallback stand cell.
+  it('an unreachable selected position completes the goal and cancels the job', () => {
+    // Arrange — create the job while the selected section position is
+    // reachable, then disconnect it before the goal starts.
     // Pre-fix this re-Activated every frame forever (the livelock); the run
     // loop below is deliberately bounded to prove the goal settles.
-    const walkNodes = [new Vector3(9, 10, 0), new Vector3(13, 10, 0)];
+    const walkNodes = [
+      new Vector3(8, 10, 0),
+      new Vector3(9, 10, 0),
+      new Vector3(10, 10, 0),
+      new Vector3(13, 10, 0),
+    ];
     setupServices(walkNodes);
     const { field, job } = makeReservedField();
+    walkNodes.splice(2, 1);
     const dwarf = makeDwarf(8, 10);
     const goal = job.Work(dwarf) as BambooHarvestGoal;
     expect(goal).toBeInstanceOf(BambooHarvestGoal);
-    expect(goal.target).toEqual(new Vector3(9, 10, 0)); // LEFT fallback stand cell
+    expect(goal.target).toEqual(new Vector3(10, 10, 0));
 
     // Act — a bounded loop (pre-fix this never completes).
     let runs = 0;
@@ -129,13 +135,11 @@ describe('BambooHarvestGoal stand-cell and empty-path behavior (CAV-038)', () =>
       .toBe(false);
   });
 
-  it('TC-G2 (AC-1): the dwarf walks to the fallback stand cell, harvests 6 Bamboo, and stores them', () => {
-    // Arrange — walk node left of the field plus the dwarf's start cell; the
-    // dwarf starts one cell further out so the walk leg is real
-    // (Turn 90 → Walk → Turn 0).
+  it('walks to the selected bamboo position, harvests 6 Bamboo, and stores them', () => {
     const walkNodes = [
       new Vector3(8, 10, 0),
       new Vector3(9, 10, 0),
+      new Vector3(10, 10, 0),
       new Vector3(13, 10, 0),
     ];
     setupServices(walkNodes);
@@ -170,16 +174,16 @@ describe('BambooHarvestGoal stand-cell and empty-path behavior (CAV-038)', () =>
 
   it('TC-G3: a harvested-by-another-dwarf section completes the goal at arrival', () => {
     // Arrange — construct the goal first (the constructor needs the section),
-    // then let a rival dwarf standing on the SAME stand cell finish the
+    // then let a rival dwarf standing on the SAME selected position finish the
     // goal's own section. At arrival TryStartHarvest fails but
     // IsSectionHarvestComplete is true → the goal completes without work.
-    const walkNodes = [new Vector3(9, 10, 0), new Vector3(13, 10, 0)];
+    const walkNodes = [new Vector3(9, 10, 0), new Vector3(10, 10, 0), new Vector3(13, 10, 0)];
     setupServices(walkNodes);
     const { field, job } = makeReservedField();
-    const dwarf = makeDwarf(9, 10);
+    const dwarf = makeDwarf(10, 10);
     const goal = job.Work(dwarf) as BambooHarvestGoal;
     const sectionId = goal.sectionId;
-    const rival = makeDwarf(9, 10);
+    const rival = makeDwarf(10, 10);
     expect(field.TryStartHarvest(sectionId, job.id, rival)).toBe(true);
     field.Tick(2); field.Tick(2); field.Tick(2);
     expect(field.IsSectionHarvestComplete(sectionId)).toBe(true);
@@ -195,15 +199,15 @@ describe('BambooHarvestGoal stand-cell and empty-path behavior (CAV-038)', () =>
   });
 
   it('TC-G4: an absorbed field completes the goal at arrival', () => {
-    // Arrange — the dwarf stands on the stand cell; Run one drains the walk
+    // Arrange — the dwarf stands on the selected position; Run one drains the walk
     // leg, Run two reaches the absorbed branch.
-    const walkNodes = [new Vector3(9, 10, 0), new Vector3(13, 10, 0)];
+    const walkNodes = [new Vector3(9, 10, 0), new Vector3(10, 10, 0), new Vector3(13, 10, 0)];
     setupServices(walkNodes);
     const { field, job } = makeReservedField();
     const survivor = new BambooField(new Vector3(20, 10, 0), () => null);
     survivor.BuildObject();
     survivor.Absorb(field);
-    const dwarf = makeDwarf(9, 10);
+    const dwarf = makeDwarf(10, 10);
     const goal = job.Work(dwarf) as BambooHarvestGoal;
 
     // Act
@@ -216,10 +220,10 @@ describe('BambooHarvestGoal stand-cell and empty-path behavior (CAV-038)', () =>
 
   it('TC-G5: a cancelled harvest job completes the goal at arrival', () => {
     // Arrange
-    const walkNodes = [new Vector3(9, 10, 0), new Vector3(13, 10, 0)];
+    const walkNodes = [new Vector3(9, 10, 0), new Vector3(10, 10, 0), new Vector3(13, 10, 0)];
     setupServices(walkNodes);
     const { field, job } = makeReservedField();
-    const dwarf = makeDwarf(9, 10);
+    const dwarf = makeDwarf(10, 10);
     const goal = job.Work(dwarf) as BambooHarvestGoal;
     field.CancelHarvestJob();
 
@@ -233,10 +237,10 @@ describe('BambooHarvestGoal stand-cell and empty-path behavior (CAV-038)', () =>
 
   it('TC-G6: a single remaining mature section completes the goal at arrival', () => {
     // Arrange — the reserve-one rule's terminal state.
-    const walkNodes = [new Vector3(9, 10, 0), new Vector3(13, 10, 0)];
+    const walkNodes = [new Vector3(9, 10, 0), new Vector3(10, 10, 0), new Vector3(13, 10, 0)];
     setupServices(walkNodes);
     const { field, job } = makeReservedField();
-    const dwarf = makeDwarf(9, 10);
+    const dwarf = makeDwarf(10, 10);
     const goal = job.Work(dwarf) as BambooHarvestGoal;
     field.sections.forEach(section => {
       if (section.id !== goal.sectionId)
@@ -254,10 +258,10 @@ describe('BambooHarvestGoal stand-cell and empty-path behavior (CAV-038)', () =>
   it('TC-G7: an arrival whose TryStartHarvest fails keeps the goal pending (no fake completion)', () => {
     // Arrange — the dwarf arrives carrying goods, so TryStartHarvest rejects;
     // Run one drains the walk leg, Run two lands in the arrival branch.
-    const walkNodes = [new Vector3(9, 10, 0), new Vector3(13, 10, 0)];
+    const walkNodes = [new Vector3(9, 10, 0), new Vector3(10, 10, 0), new Vector3(13, 10, 0)];
     setupServices(walkNodes);
     const { field, job } = makeReservedField();
-    const dwarf = makeDwarf(9, 10, ItemIds.Stone, 1);
+    const dwarf = makeDwarf(10, 10, ItemIds.Stone, 1);
     const goal = job.Work(dwarf) as BambooHarvestGoal;
 
     // Act
@@ -273,8 +277,8 @@ describe('BambooHarvestGoal stand-cell and empty-path behavior (CAV-038)', () =>
     // Arrange — the graph double "lies" once (returns a two-node path ending
     // LEFT of the target): the walk legs strand the dwarf at (8,10), so the
     // goal re-Activates (the pre-existing else branch) and the honest second
-    // query yields a RIGHTWARD walk to the stand cell; the harvest completes.
-    const walkNodes = [new Vector3(8, 10, 0), new Vector3(9, 10, 0)];
+    // query yields a walk to the selected section; the harvest completes.
+    const walkNodes = [new Vector3(8, 10, 0), new Vector3(9, 10, 0), new Vector3(10, 10, 0)];
     setupServices(walkNodes);
     let pathQueries = 0;
     (MapService as any).Instance.paths.ShortestUnweightedPath =

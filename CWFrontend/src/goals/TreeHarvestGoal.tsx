@@ -31,7 +31,7 @@ export class TreeHarvestGoal extends CompositeGoal {
     from.z = 0;
     const path = MapService.Instance.paths.ShortestUnweightedPath(from, this.target);
 
-    // CAV-038: an empty path means the stand cell (or the dwarf's own cell)
+    // CAV-038: an empty path means the target (or the dwarf's own cell)
     // is disconnected from the walk graph. Pushing no sub-goal completed the
     // FollowPathGoal instantly and the else-branch of Run re-Activated this
     // goal every frame — the livelock. Skip the task instead and release the

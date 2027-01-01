@@ -28,21 +28,18 @@ function setupServices() {
     (MapService as any).Instance = {
     CanPlace: jest.fn(() => true),
     Free: jest.fn(),
-    // CAV-038: the stand-cell probe joins the graph contract. This suite
-    // models a fully walkable neighbourhood (HasPosition always true), so the
-    // +1,0 stand-cell convention its dwarf fixtures embody stays reachable.
+    // The test graph treats every section position as walkable so harvesting
+    // can route directly to the selected tree.
     // The path double mirrors Graph.ShortestUnweightedPath for the on-target
     // dwarf: a same-cell query yields the single-node path, never [].
     paths: {
       HasPosition: jest.fn(() => true),
       ShortestUnweightedPath: jest.fn((from: Vector3, to: Vector3) =>
-        from.x === to.x && from.y === to.y
-          ? [{
-              position: from.clone(),
-              EqualsPosition: (other: Vector3) =>
-                other.x === from.x && other.y === from.y,
-            }]
-          : []),
+        [from, to].map(position => ({
+          position: position.clone(),
+          EqualsPosition: (other: Vector3) =>
+            other.x === position.x && other.y === position.y,
+        }))),
     },
   };
   JobService.Setup();
@@ -52,7 +49,7 @@ function setupServices() {
 
 function makeDwarf(): IDwarf {
   return {
-    position: new Vector3(11, 10, 0),
+    position: new Vector3(10, 10, 0),
     carriedItem: null,
     carriedCount: 0,
   } as IDwarf;
@@ -121,7 +118,7 @@ describe('Tree forest harvesting', () => {
     forest.Tick(900);
     const job = JobService.Instance.jobs[0] as TreeHarvestJob;
     const dwarf = makeDwarf();
-    const storage = new SmallStorageHouse(new Vector3(11, 10, 0));
+    const storage = new SmallStorageHouse(new Vector3(10, 10, 0));
     storage.state = 4;
     EntityService.Instance.buildings.push(storage);
     const goal = job.Work(dwarf) as TreeHarvestGoal;

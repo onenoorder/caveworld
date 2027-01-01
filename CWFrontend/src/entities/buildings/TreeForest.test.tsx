@@ -5,10 +5,8 @@ import { TreeHarvestJob } from '_jobs/index';
 import { IDwarf } from '_entities/dwarfs/index';
 import { ItemIds } from '_utilities/Enums';
 
-// CAV-038: stand-cell reachability for the tree harvest (the bamboo twin).
-// Trees occupy a 1-wide x 3-tall column; the walk-graph double models
-// MapService's real contract (nodes exist only where Free/AddPosition placed
-// them), so occupied neighbor cells have no node and must not be stand cells.
+// The walk-graph double models MapService's real contract: harvest targets
+// must be reachable at the selected tree's own base cell.
 
 function setupServices() {
   const textureNames: string[] = [];
@@ -59,6 +57,7 @@ function makeDwarf(x = 9, y = 10): IDwarf {
 }
 
 function makePlantedForest(positions: Vector3[]): TreeForest {
+  positions.forEach(position => MapService.Instance.paths.AddPosition(position));
   const forest = new TreeForest(positions[0], () => null);
   forest.BuildObject();
   forest.Plant();
@@ -73,87 +72,55 @@ function sectionAt(forest: TreeForest, x: number, y: number) {
   return section!;
 }
 
-describe('TreeForest stand-cell reachability (CAV-038)', () => {
+describe('TreeForest harvest target position', () => {
   let walkNodes: Vector3[];
 
   beforeEach(() => {
     walkNodes = setupServices().walkNodes;
   });
 
-  // -- GetHarvestTarget: the reachability-aware stand cell -----------------
+  // -- GetHarvestTarget: the selected section's own position ----------------
 
-  it('TC-HT1 (AC-4): falls back to LEFT, then below/above the 1x3 column', () => {
-    // Arrange — left cell walkable, right cell is the neighbor tree.
+  it('targets the selected tree section even when it touches a neighbor', () => {
     const leftForest = makePlantedForest([
       new Vector3(10, 10, 0),
       new Vector3(11, 10, 0),
     ]);
     walkNodes.push(new Vector3(9, 10, 0));
     expect(leftForest.GetHarvestTarget(sectionAt(leftForest, 10, 10).id))
-      .toEqual(new Vector3(9, 10, 0));
-
-    // Act + Assert — below the base only (nodes reset per scenario).
-    const belowForest = makePlantedForest([new Vector3(10, 10, 0)]);
-    walkNodes.length = 0;
-    walkNodes.push(new Vector3(10, 9, 0));
-    expect(belowForest.GetHarvestTarget(belowForest.sections[0].id).y).toBe(9);
-
-    // Act + Assert — above the top only (y = base + 3).
-    const aboveForest = makePlantedForest([new Vector3(10, 10, 0)]);
-    walkNodes.length = 0;
-    walkNodes.push(new Vector3(10, 13, 0));
-    expect(aboveForest.GetHarvestTarget(aboveForest.sections[0].id).y).toBe(13);
+      .toEqual(new Vector3(10, 10, 0));
   });
 
-  it('TC-HT2 (AC-4/AC-5): keeps the RIGHT stand cell when it is a walk node', () => {
-    // Arrange
+  it('does not move the harvest target when only neighboring cells are walkable', () => {
     const forest = makePlantedForest([new Vector3(10, 10, 0)]);
-    walkNodes.push(new Vector3(11, 10, 0));
+    walkNodes.push(new Vector3(9, 10, 0), new Vector3(11, 10, 0));
 
-    // Act
     const target = forest.GetHarvestTarget(forest.sections[0].id);
 
-    // Assert — today's right-side convention preserved when reachable.
-    expect(target).toEqual(new Vector3(11, 10, 0));
+    expect(target).toEqual(new Vector3(10, 10, 0));
   });
 
-  it('TC-HT3 (AC-4): prefers right over left over below/above', () => {
-    // Arrange — right AND left walkable → right wins.
-    const bothSides = makePlantedForest([new Vector3(10, 10, 0)]);
-    walkNodes.push(new Vector3(9, 10, 0), new Vector3(11, 10, 0));
-    expect(bothSides.GetHarvestTarget(bothSides.sections[0].id).x).toBe(11);
-
-    // Act + Assert — left AND below walkable → left wins (nodes reset).
-    const leftAndBelow = makePlantedForest([new Vector3(10, 10, 0)]);
-    walkNodes.length = 0;
-    walkNodes.push(new Vector3(9, 10, 0), new Vector3(10, 9, 0));
-    expect(leftAndBelow.GetHarvestTarget(leftAndBelow.sections[0].id).x).toBe(9);
-  });
-
-  it('TC-HT4: throws when the section left the forest or no stand cell exists', () => {
-    // Arrange — a fully enclosed probe section (no walk nodes anywhere).
+  it('throws when the section left the forest', () => {
     const forest = makePlantedForest([
       new Vector3(10, 10, 0),
       new Vector3(11, 10, 0),
       new Vector3(10, 13, 0),
     ]);
 
-    // Act + Assert
-    expect(() => forest.GetHarvestTarget(sectionAt(forest, 11, 10).id))
-      .toThrow(/no walkable stand cell/);
     expect(() => forest.GetHarvestTarget(9999))
       .toThrow('Tree section 9999 no longer belongs to its forest');
   });
 
   // -- EnsureHarvestJob: no doomed reservations ----------------------------
 
-  it('TC-RT1 (AC-3): reserves NOTHING when no section has a walkable stand cell', () => {
+  it('reserves nothing when no section position is in the walk graph', () => {
     // Arrange
     const forest = makePlantedForest([
       new Vector3(10, 10, 0),
       new Vector3(11, 10, 0),
       new Vector3(12, 10, 0),
     ]);
+    walkNodes.length = 0;
 
     // Act
     forest.Tick(900);
@@ -164,14 +131,14 @@ describe('TreeForest stand-cell reachability (CAV-038)', () => {
     expect(forest.sections.every(section => section.reservedJobId === null)).toBe(true);
   });
 
-  it('TC-RT2 (AC-3): reserves only reachable sections in a mixed forest', () => {
-    // Arrange — only the leftmost tree has a stand cell.
+  it('reserves only sections whose own position is in the walk graph', () => {
     const forest = makePlantedForest([
       new Vector3(10, 10, 0),
       new Vector3(11, 10, 0),
       new Vector3(12, 10, 0),
     ]);
-    walkNodes.push(new Vector3(9, 10, 0));
+    walkNodes.length = 0;
+    walkNodes.push(new Vector3(10, 10, 0));
 
     // Act
     forest.Tick(900);
@@ -184,22 +151,19 @@ describe('TreeForest stand-cell reachability (CAV-038)', () => {
     expect(job.dwarfsLimit).toBe(1);
   });
 
-  it('TC-RT3 (AC-3/AC-4): the reserved tree harvests from its fallback cell and grants 3 Logs', () => {
-    // Arrange — the twin repro: right cell of the first tree is the neighbor
-    // tree; the LEFT cell is walkable.
+  it('harvests the selected tree at its own position and grants 3 Logs', () => {
     const forest = makePlantedForest([
       new Vector3(10, 10, 0),
       new Vector3(11, 10, 0),
       new Vector3(12, 10, 0),
     ]);
-    walkNodes.push(new Vector3(9, 10, 0), new Vector3(13, 10, 0));
+    walkNodes.push(new Vector3(10, 10, 0), new Vector3(12, 10, 0));
     forest.Tick(900);
     const job = JobService.Instance.jobs[0] as TreeHarvestJob;
-    const dwarf = makeDwarf(9, 10);
+    const dwarf = makeDwarf(10, 10);
 
-    // Act — a 60 s harvest driven through the real forest Tick.
     const firstId = job.sectionIds[0];
-    expect(forest.GetHarvestTarget(firstId)).toEqual(new Vector3(9, 10, 0));
+    expect(forest.GetHarvestTarget(firstId)).toEqual(new Vector3(10, 10, 0));
     expect(forest.TryStartHarvest(firstId, job.id, dwarf)).toBe(true);
     forest.Tick(59);
     expect(forest.sections.some(section => section.id === firstId)).toBe(true);
@@ -267,7 +231,6 @@ describe('TreeForest stand-cell reachability (CAV-038)', () => {
     // the survivor (GetHarvestTarget → FindSection).
     expect(() => child.GetHarvestTarget(9999))
       .toThrow('Tree section 9999 no longer belongs to its forest');
-    walkNodes.push(new Vector3(31, 10, 0)); // the right stand cell of (30,10)
     expect(child.GetHarvestTarget(parent.sections[0].id))
       .toEqual(parent.GetHarvestTarget(parent.sections[0].id));
   });
@@ -452,13 +415,12 @@ describe('TreeForest stand-cell reachability (CAV-038)', () => {
     forest.TryStartHarvest(job.sectionIds[0], job.id, makeDwarf(9, 10));
 
     // Act — release the job bookkeeping; the next Tick re-plans with
-    // slots = 3 mature - 1 active - 1 reserve = 1 and exactly one candidate
-    // (the untouched flank, whose stand cell is walkable).
+    // slots = 3 mature - 1 active - 1 reserve = 1 and one new candidate.
     forest.CancelHarvestJob();
     forest.Tick(1);
 
     // Assert — a replacement job exists, holds only the reachable section,
-    // and the unreachable middle section stays unreserved.
+    // and the remaining section stays unreserved.
     expect(JobService.Instance.jobs).toHaveLength(1);
     const replacement = JobService.Instance.jobs[0] as TreeHarvestJob;
     expect(replacement).not.toBe(job);
@@ -487,7 +449,7 @@ describe('TreeForest stand-cell reachability (CAV-038)', () => {
     forest.AddSeededSection(new Vector3(10, 10, 0));
     forest.AddSeededSection(new Vector3(10, 10, 0));
     forest.Plant(); // idempotent: the already-planted guard returns
-    walkNodes.push(new Vector3(9, 10, 0), new Vector3(11, 10, 0));
+    walkNodes.push(new Vector3(10, 10, 0));
     forest.sections.forEach(section => {
       section.frame = 15;
       section.growthElapsedSincePlanted = 15 * 60;

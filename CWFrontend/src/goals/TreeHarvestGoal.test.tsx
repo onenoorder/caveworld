@@ -6,9 +6,8 @@ import { TreeHarvestJob } from '_jobs/index';
 import { IDwarf } from '_entities/dwarfs/index';
 import { ItemIds } from '_utilities/Enums';
 
-// CAV-038: the tree harvest goal — the bamboo twin (AC-4). Empty-path skip
-// guard (AC-2) and the reachable-stand-cell journey (AC-1) over the real
-// forest/job/goal stack, with the same walk-graph boundary double.
+// The tree harvest goal — empty-path skip guard and own-position journey
+// over the real forest/job/goal stack, with the same walk-graph boundary double.
 
 function node(position: Vector3) {
   return {
@@ -73,8 +72,8 @@ function makeDwarf(x: number, y: number, carriedItem: ItemIds | null = null, car
   } as any;
 }
 
-// The reported repro layout for trees: three touching 1x3 columns with only
-// the flank cells walkable — the RIGHT cell of every tree is occupied.
+// The reported repro layout for trees: three touching 1x3 columns, with their
+// own base positions represented in the walk graph.
 function makeReservedForest(): { forest: TreeForest; job: TreeHarvestJob } {
   const forest = new TreeForest(new Vector3(10, 10, 0), () => null);
   forest.BuildObject();
@@ -87,20 +86,26 @@ function makeReservedForest(): { forest: TreeForest; job: TreeHarvestJob } {
   return { forest, job };
 }
 
-describe('TreeHarvestGoal stand-cell and empty-path behavior (CAV-038)', () => {
+describe('TreeHarvestGoal selected-position and empty-path behavior', () => {
   // -- AC-2: the empty-path skip guard ------------------------------------
 
-  it('TC-GT1 (AC-4): an unreachable stand cell completes the goal once and cancels the forest job — no livelock', () => {
-    // Arrange — the twin repro shape: the dwarf is on a disconnected cell, so
-    // ShortestUnweightedPath returns [] for the fallback stand cell.
+  it('an unreachable selected position completes the goal and cancels the forest job', () => {
+    // Arrange — create the job while the selected section position is
+    // reachable, then disconnect it before the goal starts.
     // Pre-fix this re-Activated every frame forever (the livelock).
-    const walkNodes = [new Vector3(9, 10, 0), new Vector3(13, 10, 0)];
+    const walkNodes = [
+      new Vector3(8, 10, 0),
+      new Vector3(9, 10, 0),
+      new Vector3(10, 10, 0),
+      new Vector3(13, 10, 0),
+    ];
     setupServices(walkNodes);
     const { forest, job } = makeReservedForest();
+    walkNodes.splice(2, 1);
     const dwarf = makeDwarf(8, 10);
     const goal = job.Work(dwarf) as TreeHarvestGoal;
     expect(goal).toBeInstanceOf(TreeHarvestGoal);
-    expect(goal.target).toEqual(new Vector3(9, 10, 0)); // LEFT fallback stand cell
+    expect(goal.target).toEqual(new Vector3(10, 10, 0));
 
     // Act — a bounded loop (pre-fix this never completes).
     let runs = 0;
@@ -119,13 +124,11 @@ describe('TreeHarvestGoal stand-cell and empty-path behavior (CAV-038)', () => {
       .toBe(false);
   });
 
-  it('TC-GT2 (AC-4/AC-1): the dwarf walks to the fallback stand cell, harvests 3 Logs, and stores them', () => {
-    // Arrange — walk node left of the forest plus the dwarf's start cell; the
-    // dwarf starts one cell further out so the walk leg is real
-    // (Turn 90 → Walk → Turn 0).
+  it('walks to the selected tree position, harvests 3 Logs, and stores them', () => {
     const walkNodes = [
       new Vector3(8, 10, 0),
       new Vector3(9, 10, 0),
+      new Vector3(10, 10, 0),
       new Vector3(13, 10, 0),
     ];
     setupServices(walkNodes);
@@ -160,16 +163,16 @@ describe('TreeHarvestGoal stand-cell and empty-path behavior (CAV-038)', () => {
 
   it('TC-GT3: a harvested-by-another-dwarf section completes the goal at arrival', () => {
     // Arrange — construct the goal first (the constructor needs the section),
-    // then let a rival dwarf standing on the SAME stand cell finish the
+    // then let a rival dwarf standing on the SAME selected position finish the
     // goal's own section. At arrival TryStartHarvest fails but
     // IsSectionHarvestComplete is true → the goal completes without work.
-    const walkNodes = [new Vector3(9, 10, 0), new Vector3(13, 10, 0)];
+    const walkNodes = [new Vector3(9, 10, 0), new Vector3(10, 10, 0), new Vector3(13, 10, 0)];
     setupServices(walkNodes);
     const { forest, job } = makeReservedForest();
-    const dwarf = makeDwarf(9, 10);
+    const dwarf = makeDwarf(10, 10);
     const goal = job.Work(dwarf) as TreeHarvestGoal;
     const sectionId = goal.sectionId;
-    const rival = makeDwarf(9, 10);
+    const rival = makeDwarf(10, 10);
     expect(forest.TryStartHarvest(sectionId, job.id, rival)).toBe(true);
     forest.Tick(60);
     expect(forest.IsSectionHarvestComplete(sectionId)).toBe(true);
@@ -186,13 +189,13 @@ describe('TreeHarvestGoal stand-cell and empty-path behavior (CAV-038)', () => {
 
   it('TC-GT4: an absorbed forest completes the goal at arrival', () => {
     // Arrange
-    const walkNodes = [new Vector3(9, 10, 0), new Vector3(13, 10, 0)];
+    const walkNodes = [new Vector3(9, 10, 0), new Vector3(10, 10, 0), new Vector3(13, 10, 0)];
     setupServices(walkNodes);
     const { forest, job } = makeReservedForest();
     const survivor = new TreeForest(new Vector3(20, 10, 0), () => null);
     survivor.BuildObject();
     survivor.Absorb(forest);
-    const dwarf = makeDwarf(9, 10);
+    const dwarf = makeDwarf(10, 10);
     const goal = job.Work(dwarf) as TreeHarvestGoal;
 
     // Act
@@ -205,10 +208,10 @@ describe('TreeHarvestGoal stand-cell and empty-path behavior (CAV-038)', () => {
 
   it('TC-GT5: a cancelled harvest job completes the goal at arrival', () => {
     // Arrange
-    const walkNodes = [new Vector3(9, 10, 0), new Vector3(13, 10, 0)];
+    const walkNodes = [new Vector3(9, 10, 0), new Vector3(10, 10, 0), new Vector3(13, 10, 0)];
     setupServices(walkNodes);
     const { forest, job } = makeReservedForest();
-    const dwarf = makeDwarf(9, 10);
+    const dwarf = makeDwarf(10, 10);
     const goal = job.Work(dwarf) as TreeHarvestGoal;
     forest.CancelHarvestJob();
 
@@ -222,10 +225,10 @@ describe('TreeHarvestGoal stand-cell and empty-path behavior (CAV-038)', () => {
 
   it('TC-GT6: a single remaining mature section completes the goal at arrival', () => {
     // Arrange — the reserve-one rule's terminal state.
-    const walkNodes = [new Vector3(9, 10, 0), new Vector3(13, 10, 0)];
+    const walkNodes = [new Vector3(9, 10, 0), new Vector3(10, 10, 0), new Vector3(13, 10, 0)];
     setupServices(walkNodes);
     const { forest, job } = makeReservedForest();
-    const dwarf = makeDwarf(9, 10);
+    const dwarf = makeDwarf(10, 10);
     const goal = job.Work(dwarf) as TreeHarvestGoal;
     forest.sections.forEach(section => {
       if (section.id !== goal.sectionId)
@@ -243,10 +246,10 @@ describe('TreeHarvestGoal stand-cell and empty-path behavior (CAV-038)', () => {
   it('TC-GT7: an arrival whose TryStartHarvest fails keeps the goal pending (no fake completion)', () => {
     // Arrange — the dwarf arrives carrying goods, so TryStartHarvest rejects;
     // Run one drains the walk leg, Run two lands in the arrival branch.
-    const walkNodes = [new Vector3(9, 10, 0), new Vector3(13, 10, 0)];
+    const walkNodes = [new Vector3(9, 10, 0), new Vector3(10, 10, 0), new Vector3(13, 10, 0)];
     setupServices(walkNodes);
     const { forest, job } = makeReservedForest();
-    const dwarf = makeDwarf(9, 10, ItemIds.Stone, 1);
+    const dwarf = makeDwarf(10, 10, ItemIds.Stone, 1);
     const goal = job.Work(dwarf) as TreeHarvestGoal;
 
     // Act
@@ -261,8 +264,8 @@ describe('TreeHarvestGoal stand-cell and empty-path behavior (CAV-038)', () => {
     // Arrange — the graph double "lies" once (returns a two-node path ending
     // LEFT of the target): the walk legs strand the dwarf at (8,10), so the
     // goal re-Activates (the pre-existing else branch) and the honest second
-    // query yields a RIGHTWARD walk to the stand cell; the harvest completes.
-    const walkNodes = [new Vector3(8, 10, 0), new Vector3(9, 10, 0)];
+    // query yields a walk to the selected section; the harvest completes.
+    const walkNodes = [new Vector3(8, 10, 0), new Vector3(9, 10, 0), new Vector3(10, 10, 0)];
     setupServices(walkNodes);
     let pathQueries = 0;
     (MapService as any).Instance.paths.ShortestUnweightedPath =

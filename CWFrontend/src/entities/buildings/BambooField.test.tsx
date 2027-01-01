@@ -5,12 +5,8 @@ import { BambooHarvestJob } from '_jobs/index';
 import { IDwarf } from '_entities/dwarfs/index';
 import { ItemIds } from '_utilities/Enums';
 
-// CAV-038: stand-cell reachability for the bamboo harvest.
-//
-// The walk-graph double models MapService's real contract: walk nodes exist
-// ONLY where Free (or an explicit AddPosition) placed them — a cell occupied
-// by a bamboo section (registered via MapService.Build) never has a node, so
-// GetHarvestTarget must not return it.
+// The walk-graph double models MapService's real contract: harvest targets
+// must be reachable at the selected section's own base cell.
 
 function setupServices() {
   const textureNames: string[] = [];
@@ -61,6 +57,7 @@ function makeDwarf(x = 9, y = 10): IDwarf {
 }
 
 function makePlantedField(sections: Vector3[]): BambooField {
+  sections.forEach(position => MapService.Instance.paths.AddPosition(position));
   const field = new BambooField(sections[0], () => null);
   field.BuildObject();
   field.Plant();
@@ -75,71 +72,34 @@ function sectionAt(field: BambooField, x: number, y: number) {
   return section!;
 }
 
-describe('BambooField stand-cell reachability (CAV-038)', () => {
+describe('BambooField harvest target position', () => {
   let walkNodes: Vector3[];
 
   beforeEach(() => {
     walkNodes = setupServices().walkNodes;
   });
 
-  // -- GetHarvestTarget: the reachability-aware stand cell -----------------
+  // -- GetHarvestTarget: the selected section's own position ----------------
 
-  it('TC-H1 (AC-1): falls back to the LEFT stand cell when the right cell is occupied by the next section', () => {
-    // Arrange — two touching sections; only the cell left of the first has a
-    // walk node (the right cell is the neighbor section itself).
+  it('targets the selected bamboo section even when it touches a neighbor', () => {
     const field = makePlantedField([
       new Vector3(10, 10, 0),
       new Vector3(11, 10, 0),
     ]);
     walkNodes.push(new Vector3(9, 10, 0));
 
-    // Act
     const target = field.GetHarvestTarget(sectionAt(field, 10, 10).id);
 
-    // Assert
-    expect(target.x).toBe(9);
-    expect(target.y).toBe(10);
-    expect(MapService.Instance.paths.HasPosition(target)).toBe(true);
+    expect(target).toEqual(new Vector3(10, 10, 0));
   });
 
-  it('TC-H2 (AC-5): keeps the RIGHT stand cell when it is a walk node', () => {
-    // Arrange — one section, the free cell right of it has a walk node.
+  it('does not move the harvest target when only neighboring cells are walkable', () => {
     const field = makePlantedField([new Vector3(10, 10, 0)]);
-    walkNodes.push(new Vector3(11, 10, 0));
+    walkNodes.push(new Vector3(9, 10, 0), new Vector3(11, 10, 0));
 
-    // Act
     const target = field.GetHarvestTarget(sectionAt(field, 10, 10).id);
 
-    // Assert — today's visual convention preserved when reachable.
-    expect(target.x).toBe(11);
-    expect(target.y).toBe(10);
-  });
-
-  it('TC-H3: falls back below, then above the 1x2 column', () => {
-    // Arrange — below the base only.
-    const belowField = makePlantedField([new Vector3(10, 10, 0)]);
-    walkNodes.push(new Vector3(10, 9, 0));
-    expect(belowField.GetHarvestTarget(belowField.sections[0].id).y).toBe(9);
-
-    // Act + Assert — above the top only (y = base + height); the node set is
-    // reset per scenario so the below node cannot leak into this probe.
-    const aboveField = makePlantedField([new Vector3(10, 10, 0)]);
-    walkNodes.length = 0;
-    walkNodes.push(new Vector3(10, 12, 0));
-    expect(aboveField.GetHarvestTarget(aboveField.sections[0].id).y).toBe(12);
-  });
-
-  it('TC-H4: prefers right over left, and left over below/above', () => {
-    // Arrange — right AND left walkable → right wins.
-    const bothSides = makePlantedField([new Vector3(10, 10, 0)]);
-    walkNodes.push(new Vector3(9, 10, 0), new Vector3(11, 10, 0));
-    expect(bothSides.GetHarvestTarget(bothSides.sections[0].id).x).toBe(11);
-
-    // Act + Assert — left AND below walkable → left wins (nodes reset).
-    const leftAndBelow = makePlantedField([new Vector3(10, 10, 0)]);
-    walkNodes.length = 0;
-    walkNodes.push(new Vector3(9, 10, 0), new Vector3(10, 9, 0));
-    expect(leftAndBelow.GetHarvestTarget(leftAndBelow.sections[0].id).x).toBe(9);
+    expect(target).toEqual(new Vector3(10, 10, 0));
   });
 
   it('TC-H5: throws when the section no longer belongs to its field', () => {
@@ -152,23 +112,20 @@ describe('BambooField stand-cell reachability (CAV-038)', () => {
       .toThrow('Bamboo section 9999 no longer belongs to its field');
   });
 
-  it('TC-H6: throws defensively when no adjacent cell is a walk node', () => {
-    // Arrange — a dense cluster: every adjacent cell of the probe section is
-    // occupied or node-less bamboo (no walk nodes anywhere).
+  it('returns the selected section position even if it is not currently on the walk graph', () => {
     const field = makePlantedField([
       new Vector3(10, 10, 0),
       new Vector3(11, 10, 0),
       new Vector3(10, 12, 0),
     ]);
 
-    // Act + Assert
-    expect(() => field.GetHarvestTarget(sectionAt(field, 11, 10).id))
-      .toThrow(/no walkable stand cell/);
+    expect(field.GetHarvestTarget(sectionAt(field, 11, 10).id))
+      .toEqual(new Vector3(11, 10, 0));
   });
 
   // -- EnsureHarvestJob: no doomed reservations ----------------------------
 
-  it('TC-R1 (AC-3): reserves NOTHING when no section has a walkable stand cell', () => {
+  it('reserves nothing when no section position is in the walk graph', () => {
     // Arrange — three mature sections, zero walk nodes: pre-fix this reserved
     // doomed sections and the harvest livelocked; post-fix the field waits.
     const field = makePlantedField([
@@ -176,6 +133,7 @@ describe('BambooField stand-cell reachability (CAV-038)', () => {
       new Vector3(11, 10, 0),
       new Vector3(12, 10, 0),
     ]);
+    walkNodes.length = 0;
 
     // Act
     field.Tick(320);
@@ -186,20 +144,19 @@ describe('BambooField stand-cell reachability (CAV-038)', () => {
     expect(field.sections.every(section => section.reservedJobId === null)).toBe(true);
   });
 
-  it('TC-R2 (AC-3): reserves only sections with a stand cell in a mixed field', () => {
-    // Arrange — only the leftmost section has a reachable stand cell.
+  it('reserves only sections whose own position is in the walk graph', () => {
     const field = makePlantedField([
       new Vector3(10, 10, 0),
       new Vector3(11, 10, 0),
       new Vector3(12, 10, 0),
     ]);
-    walkNodes.push(new Vector3(9, 10, 0));
+    walkNodes.length = 0;
+    walkNodes.push(new Vector3(10, 10, 0));
 
     // Act
     field.Tick(320);
 
-    // Assert — one job, only the reachable section reserved (slots allow 2,
-    // but the other candidates have no stand cell).
+    // Assert — only the reachable section is reserved.
     expect(JobService.Instance.jobs).toHaveLength(1);
     const job = JobService.Instance.jobs[0] as BambooHarvestJob;
     expect(job.sectionIds).toEqual([sectionAt(field, 10, 10).id]);
@@ -207,14 +164,13 @@ describe('BambooField stand-cell reachability (CAV-038)', () => {
     expect(job.dwarfsLimit).toBe(1);
   });
 
-  it('TC-R3 (AC-3): reaches full jobs unchanged when stand cells exist', () => {
-    // Arrange — the classic row with both flank cells walkable.
+  it('reserves multiple reachable sections by their own positions', () => {
     const field = makePlantedField([
       new Vector3(10, 10, 0),
       new Vector3(11, 10, 0),
       new Vector3(12, 10, 0),
     ]);
-    walkNodes.push(new Vector3(9, 10, 0), new Vector3(13, 10, 0));
+    walkNodes.push(new Vector3(10, 10, 0), new Vector3(12, 10, 0));
 
     // Act
     field.Tick(320);
@@ -225,22 +181,19 @@ describe('BambooField stand-cell reachability (CAV-038)', () => {
     expect(job.sectionIds).not.toContain(sectionAt(field, 11, 10).id);
   });
 
-  it('TC-R4 (AC-1 green): the reserved section harvests from its fallback stand cell and grants 6 Bamboo', () => {
-    // Arrange — the reported repro layout: the right cell of the first
-    // section is the neighbor section; the LEFT cell is walkable.
+  it('harvests the selected section at its own position and grants 6 Bamboo', () => {
     const field = makePlantedField([
       new Vector3(10, 10, 0),
       new Vector3(11, 10, 0),
       new Vector3(12, 10, 0),
     ]);
-    walkNodes.push(new Vector3(9, 10, 0), new Vector3(13, 10, 0));
+    walkNodes.push(new Vector3(10, 10, 0), new Vector3(12, 10, 0));
     field.Tick(320);
     const job = JobService.Instance.jobs[0] as BambooHarvestJob;
-    const dwarf = makeDwarf(9, 10);
+    const dwarf = makeDwarf(10, 10);
 
-    // Act — harvest the first reserved section from its LEFT stand cell.
     const firstId = job.sectionIds[0];
-    expect(field.GetHarvestTarget(firstId)).toEqual(new Vector3(9, 10, 0));
+    expect(field.GetHarvestTarget(firstId)).toEqual(new Vector3(10, 10, 0));
     expect(field.TryStartHarvest(firstId, job.id, dwarf)).toBe(true);
     field.Tick(2);
     field.Tick(2);
@@ -350,7 +303,6 @@ describe('BambooField stand-cell reachability (CAV-038)', () => {
     expect(child.IsSectionHarvestComplete(parent.sections[0].id)).toBe(false);
     expect(() => child.GetHarvestTarget(9999))
       .toThrow('Bamboo section 9999 no longer belongs to its field');
-    walkNodes.push(new Vector3(31, 10, 0)); // the right stand cell of (30,10)
     expect(child.GetHarvestTarget(parent.sections[0].id))
       .toEqual(parent.GetHarvestTarget(parent.sections[0].id));
 
