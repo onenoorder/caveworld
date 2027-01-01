@@ -173,8 +173,8 @@ describe('CAV-039 steel mines production (TC-12)', () => {
       const jobs = win.__cw.services.JobService.Instance.jobs as any[];
       const productionJobs = jobs.filter((job: any) => job.constructor.name === 'ProductionJob');
       // Layered diagnosis on timeout: is the recipe present in the served
-      // bundle (the productivity gate), and are the jobs in the queue at
-      // all (by building identity, shape-independent)?
+      // bundle (the productivity gate), has the mine's own registration
+      // bookkeeping fired, and are the jobs in the queue at all?
       expect(crystalMine.recipe, 'Crystalmine carries a recipe in the served bundle').to.not.be.null;
       expect(crystalMine.recipe.inputItem, 'Crystalmine input is Steel').to.eq(2);
       expect(mithrilMine.recipe, 'Mithrilmine carries a recipe in the served bundle').to.not.be.null;
@@ -187,6 +187,33 @@ describe('CAV-039 steel mines production (TC-12)', () => {
         expect(job.dwarfsLimit).to.eq(1);
         expect(job.dwarfs, 'a worker dispatched to each mine').to.have.length(1);
       }
+    });
+
+    // Registration deep-diagnosis (CAV-039 validation): the poll above kept
+    // failing with jobs=[] while recipes were present, state 6 was reached
+    // through the real build path, and the loop provably advanced. This
+    // one-shot dump reads the mine's PRIVATE registration bookkeeping and
+    // the live entity composition so the next failure message carries the
+    // discriminating evidence instead of a bare length mismatch.
+    cy.wait(30000);
+    cy.window().then((win: any) => {
+      const service = win.__cw.services.EntityService.Instance;
+      const jobs = win.__cw.services.JobService.Instance.jobs as any[];
+      const crystalAny = crystalMine as any;
+      const diag = [
+        `jobs=${jobs.length}`,
+        `prodJobs=${jobs.filter((j: any) => j.constructor.name === 'ProductionJob').length}`,
+        `crystal.recipe=${crystalAny.recipe ? 'present' : 'null'}`,
+        `crystal.productionJob=${crystalAny.productionJob === undefined ? 'undefined' : (crystalAny.productionJob === null ? 'null' : 'set')}`,
+        `crystal.state=${crystalAny.state}`,
+        `mithril.productionJob=${(mithrilMine as any).productionJob === undefined ? 'undefined' : 'set'}`,
+        `buildings=${service.buildings.length}`,
+        `constructions=${service.constructions ? service.constructions.length : 'n/a'}`,
+        `dwarfs=${service.dwarfs.length}`,
+        `clockElapsed=${Math.round(win.__cw.world.clock.elapsedTime)}s`,
+        `mineTickFields=drip:${crystalAny.dripElapsed}/log:${crystalAny.logElapsed}`,
+      ].join(' | ');
+      expect(jobs.length, `REGISTRATION DIAG: ${diag}`).to.be.greaterThan(0);
     });
 
     // AC-1/AC-2: the workers ferry Steel (six per trip = exactly the start
