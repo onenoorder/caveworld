@@ -75,6 +75,22 @@ function mineAt(win: any, cell: { x: number; y: number }) {
   return win.__cw.services.EntityService.Instance.GetEntityAtPosition({ x: cell.x, y: cell.y, z: 0 });
 }
 
+// A placement commit auto-disarms its tool (TryPlaceJob's toggle-off, the
+// Dig template note), so a defensive trailing toolbar click RE-ARMS the
+// tool — and an armed tool would turn the later panel cell-clicks into
+// (rejected) placement attempts instead of selections. Toggle it back off
+// through the same icon when needed.
+function ensureDisarmed(alt: string): void {
+  cy.window().then((win: any) => {
+    if (win.__cw.services.PlacementService.Instance.IsArmed()) {
+      cy.get(`img[alt="${alt}"]`).click({ force: true });
+    }
+  });
+  cy.window().should((win: any) => {
+    expect(win.__cw.services.PlacementService.Instance.IsArmed(), `${alt} tool disarmed`).to.eq(false);
+  });
+}
+
 describe('CAV-039 steel mines production (TC-12)', () => {
   it('E2E-01: both mines stage six Steel each, complete, register one worker job each, and drip their ore', () => {
     // Retained building references (see the entity-identity note above) —
@@ -100,10 +116,10 @@ describe('CAV-039 steel mines production (TC-12)', () => {
     expectMinesPlaceable();
     cy.get('img[alt="Crystal Mine"]').click({ force: true });
     clickCell(CRYSTAL_MINE_CELL.x, CRYSTAL_MINE_CELL.y);
-    cy.get('img[alt="Crystal Mine"]').click({ force: true }); // defensive disarm
+    ensureDisarmed('Crystal Mine');
     cy.get('img[alt="Mithril Mine"]').click({ force: true });
     clickCell(MITHRIL_MINE_CELL.x, MITHRIL_MINE_CELL.y);
-    cy.get('img[alt="Mithril Mine"]').click({ force: true }); // defensive disarm
+    ensureDisarmed('Mithril Mine');
 
     // Capture the two building references now — no dwarf can stand on the
     // sites this early (they spawn far right, idle). The lookup resolving a
@@ -142,7 +158,17 @@ describe('CAV-039 steel mines production (TC-12)', () => {
     cy.window({ timeout: 480000 }).should((win: any) => {
       const jobs = win.__cw.services.JobService.Instance.jobs as any[];
       const productionJobs = jobs.filter((job: any) => job.constructor.name === 'ProductionJob');
-      expect(productionJobs, 'exactly one ProductionJob per mine').to.have.length(2);
+      // Layered diagnosis on timeout: is the recipe present in the served
+      // bundle (the productivity gate), and are the jobs in the queue at
+      // all (by building identity, shape-independent)?
+      expect(crystalMine.recipe, 'Crystalmine carries a recipe in the served bundle').to.not.be.null;
+      expect(crystalMine.recipe.inputItem, 'Crystalmine input is Steel').to.eq(2);
+      expect(mithrilMine.recipe, 'Mithrilmine carries a recipe in the served bundle').to.not.be.null;
+      const anyJobForMines = jobs.filter(
+        (job: any) => job.building === crystalMine || job.building === mithrilMine
+      );
+      expect(productionJobs, 'one ProductionJob per mine').to.have.length(2);
+      expect(anyJobForMines, 'the mine jobs are the production jobs').to.have.length(2);
       for (const job of productionJobs) {
         expect(job.dwarfsLimit).to.eq(1);
         expect(job.dwarfs, 'a worker dispatched to each mine').to.have.length(1);
