@@ -91,24 +91,45 @@ function ensureDisarmed(alt: string): void {
   });
 }
 
-// Selection click for the DISARMED state: mousemove + container click
-// WITHOUT the support helper's tick-consumed-hover gate. That gate polls
-// placementPreview.position to mirror the hovered cell, but a disarmed
-// preview is FROZEN forever at its last armed cell (PlacementService.
-// SetPosition early-returns while buildingId/jobId are 0 — CAV-039
-// validation evidence: the gate timed out with the preview parked on the
-// last placement cell). A disarmed click reads the hover, not canPlace,
-// so the gate is unnecessary here; force:true mirrors the helper's
-// RAF-starvation reasoning.
-function selectCell(x: number, y: number): void {
-  cy.window().then((win: any) => {
-    const pos = win.__cw.helpers.worldToScreen(x, y);
-    cy.get('div[style*="width: 80%"]').then(($container: any) => {
-      cy.window().then((inner: any) => inner.scrollTo(0, 0));
-      const rect = $container[0].getBoundingClientRect();
-      cy.wrap($container)
-        .trigger('mousemove', pos.x - rect.left, pos.y - rect.top, { eventConstructor: 'MouseEvent' })
-        .trigger('click', pos.x - rect.left, pos.y - rect.top, { eventConstructor: 'MouseEvent', force: true });
+// Selection click for the DISARMED state, retried until the selection panel
+// shows the BUILDING view. Two regime facts force the loop:
+//   1. A disarmed preview is frozen (PlacementService.SetPosition
+//      early-returns), so the support helper's tick-consumed-hover gate is
+//      unpassable — dispatch the click directly instead.
+//   2. Under the stall regime the operating worker can re-park on the 1x1
+//      mine cell between attempts, and a dwarf-on-cell click selects the
+//      DWARF view (CAV-039 validation evidence: 'dwarf' !== 'building').
+//      Each pass re-checks and re-clicks until the building view settles.
+function selectCellUntilBuildingSelected(x: number, y: number, oreLabel: string): void {
+  cy.window({ timeout: 240000 }).then((win: any) => {
+    return new Cypress.Promise((resolve, reject) => {
+      const container = win.document.querySelector('div[style*="width: 80%"]');
+      if (!container) {
+        reject(new Error('game container not found'));
+        return;
+      }
+      const attempt = (n: number) => {
+        const pos = win.__cw.helpers.worldToScreen(x, y);
+        container.dispatchEvent(new MouseEvent('mousemove', { clientX: pos.x, clientY: pos.y, bubbles: true }));
+        container.dispatchEvent(new MouseEvent('click', { clientX: pos.x, clientY: pos.y, bubbles: true }));
+        win.setTimeout(() => {
+          const panel = win.document.querySelector('[data-testid="selection-panel"]');
+          const rows = panel ? (Array.from(panel.querySelectorAll('[data-slot-index]')) as HTMLElement[]) : [];
+          const ok = panel !== null &&
+            panel.getAttribute('data-entity-view') === 'building' &&
+            rows.length === 3 &&
+            rows.some(row => row.textContent.indexOf(oreLabel) >= 0);
+          if (ok) {
+            resolve();
+          } else if (n < 10) {
+            attempt(n + 1);
+          } else {
+            const view = panel ? panel.getAttribute('data-entity-view') : 'no-panel';
+            reject(new Error(`selection never landed on the ${oreLabel} mine building view (last view: ${view}, rows: ${rows.length})`));
+          }
+        }, 8000);
+      };
+      attempt(0);
     });
   });
 }
@@ -268,28 +289,12 @@ describe('CAV-039 steel mines production (TC-12)', () => {
       const service = win.__cw.services.InventoryService.Instance;
       expect(service.Count(crystalMine, STEEL), 'crystal mine input drained (worker out fetching)').to.eq(0);
     });
-    selectCell(CRYSTAL_MINE_CELL.x, CRYSTAL_MINE_CELL.y);
-    cy.window().should((win: any) => {
-      const panel = win.document.querySelector('[data-testid="selection-panel"]');
-      expect(panel, 'crystal mine panel mounted').to.not.be.null;
-      expect(panel.getAttribute('data-entity-view'), 'the building is selected').to.eq('building');
-      const rows = Array.from(panel.querySelectorAll('[data-slot-index]')) as HTMLElement[];
-      expect(rows.length, 'the 3-row mine layout').to.eq(3);
-      expect(rows.find(row => row.textContent.indexOf('Crystal') >= 0), 'a Crystal row in the panel').to.exist;
-    });
+    selectCellUntilBuildingSelected(CRYSTAL_MINE_CELL.x, CRYSTAL_MINE_CELL.y, 'Crystal');
 
     cy.window({ timeout: 480000 }).should((win: any) => {
       const service = win.__cw.services.InventoryService.Instance;
       expect(service.Count(mithrilMine, STEEL), 'mithril mine input drained (worker out fetching)').to.eq(0);
     });
-    selectCell(MITHRIL_MINE_CELL.x, MITHRIL_MINE_CELL.y);
-    cy.window().should((win: any) => {
-      const panel = win.document.querySelector('[data-testid="selection-panel"]');
-      expect(panel, 'mithril mine panel mounted').to.not.be.null;
-      expect(panel.getAttribute('data-entity-view'), 'the building is selected').to.eq('building');
-      const rows = Array.from(panel.querySelectorAll('[data-slot-index]')) as HTMLElement[];
-      expect(rows.length, 'the 3-row mine layout').to.eq(3);
-      expect(rows.find(row => row.textContent.indexOf('Mithril') >= 0), 'a Mithril row in the panel').to.exist;
-    });
+    selectCellUntilBuildingSelected(MITHRIL_MINE_CELL.x, MITHRIL_MINE_CELL.y, 'Mithril');
   });
 });
