@@ -37,6 +37,12 @@ services:
       - ./CWFrontend:/e2e
     environment:
       CYPRESS_baseUrl: http://nginx:80
+      # CAV-038 validation root cause (2027-01-01): this VM's Dockerized
+      # Electron dies during GPU-process init — every spec (including
+      # previously green ones) fails at page load with win.__cw undefined.
+      # The validator-cured launch flags make the browser boot and render
+      # (slow WebGL stalls remain possible; spec windows are generous).
+      ELECTRON_EXTRA_LAUNCH_ARGS: "--disable-gpu --disable-dev-shm-usage --in-process-gpu"
     shm_size: '512m'
     command: cypress run
     deploy:

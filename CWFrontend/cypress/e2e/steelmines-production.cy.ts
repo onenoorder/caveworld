@@ -19,6 +19,17 @@ import { clickCell, seedStorage } from '../support/e2e';
 // __cw hook): Steel = 2, Crystal = 8, Mithril = 14 (CAV-039's appended tail
 // member).
 //
+// Entity-identity note (CAV-039 validation, 2027-01-01): a 1x1 mine's door
+// cell IS the mine cell, so its operating worker parks ON the mine's cell
+// while processing — and EntityService.GetEntityAtPosition resolves dwarfs
+// FIRST (renderOrder 999 rationale). Cell-based lookups therefore
+// intermittently return the dwarf, not the mine. Every state assertion in
+// this spec polls the RETAINED BUILDING REFERENCES captured immediately
+// after placement (pre-worker); cell clicks are used only for placement and
+// the panel legs, and each panel leg is gated on that mine's Steel count
+// being zero — the worker is out fetching at that moment, so the cell is
+// dwarf-free and the click selects the building.
+//
 // AC acceleration note (the Stoneworks precedent): the full haul-to-storage
 // leg is out of CI budget (a full output = 128 ore ≈ 64 min of real
 // processing), so the spec proves the user-visible production leg — ore
@@ -66,6 +77,11 @@ function mineAt(win: any, cell: { x: number; y: number }) {
 
 describe('CAV-039 steel mines production (TC-12)', () => {
   it('E2E-01: both mines stage six Steel each, complete, register one worker job each, and drip their ore', () => {
+    // Retained building references (see the entity-identity note above) —
+    // captured pre-worker and polled for every later state assertion.
+    let crystalMine: any = null;
+    let mithrilMine: any = null;
+
     prep();
 
     // Arrange — the map's ONLY Steel sits in one seeded storage; two free
@@ -89,16 +105,26 @@ describe('CAV-039 steel mines production (TC-12)', () => {
     clickCell(MITHRIL_MINE_CELL.x, MITHRIL_MINE_CELL.y);
     cy.get('img[alt="Mithril Mine"]').click({ force: true }); // defensive disarm
 
-    // The sites are registered, unbuilt, gated: the recipe-driven 3-slot
-    // layout exists from placement and no ProductionJob exists unbuilt
+    // Capture the two building references now — no dwarf can stand on the
+    // sites this early (they spawn far right, idle). The lookup resolving a
+    // dwarf here would be a real arrangement bug, so assert the names.
+    cy.window().should((win: any) => {
+      crystalMine = mineAt(win, CRYSTAL_MINE_CELL);
+      mithrilMine = mineAt(win, MITHRIL_MINE_CELL);
+      expect(crystalMine, 'Crystalmine placed').to.not.be.null;
+      expect(crystalMine.name, 'the crystal site is the Crystalmine').to.eq('Crystalmine');
+      expect(mithrilMine, 'Mithrilmine placed').to.not.be.null;
+      expect(mithrilMine.name, 'the mithril site is the Mithrilmine').to.eq('Mithrilmine');
+    });
+
+    // While unbuilt: registered, gated, honest zeros — the recipe-driven
+    // 3-slot layout exists from placement and no ProductionJob exists
     // (the mine gate is completion state 6, never the factory state 4).
     cy.window().should((win: any) => {
-      for (const cell of [CRYSTAL_MINE_CELL, MITHRIL_MINE_CELL]) {
-        const placed = mineAt(win, cell);
-        expect(placed, `mine placed at ${cell.x}`).to.not.be.null;
-        expect(placed.state).to.be.lessThan(6);
-        expect(placed.buildProgress).to.eq(0);
-        expect(placed.inventory.slotCount, 'the 3-slot mine layout exists from placement').to.eq(3);
+      for (const mine of [crystalMine, mithrilMine]) {
+        expect(mine.state, 'still under construction').to.be.lessThan(6);
+        expect(mine.buildProgress).to.eq(0);
+        expect(mine.inventory.slotCount, 'the 3-slot mine layout exists from placement').to.eq(3);
       }
       const jobs = win.__cw.services.JobService.Instance.jobs as any[];
       expect(jobs.find((job: any) => job.constructor.name === 'ProductionJob'), 'no ProductionJob while unbuilt').to.be.undefined;
@@ -108,11 +134,12 @@ describe('CAV-039 steel mines production (TC-12)', () => {
     // (six Steel staged per mine from the only Steel storage), then the
     // ProductionJob registers at state 6 and a worker is dispatched to
     // each mine.
+    cy.window({ timeout: 480000 }).should(() => {
+      expect(crystalMine.state, 'Crystalmine completed').to.eq(6);
+      expect(mithrilMine.state, 'Mithrilmine completed').to.eq(6);
+    });
+
     cy.window({ timeout: 480000 }).should((win: any) => {
-      for (const cell of [CRYSTAL_MINE_CELL, MITHRIL_MINE_CELL]) {
-        const placed = mineAt(win, cell);
-        expect(placed.state, `mine completed at ${cell.x}`).to.eq(6);
-      }
       const jobs = win.__cw.services.JobService.Instance.jobs as any[];
       const productionJobs = jobs.filter((job: any) => job.constructor.name === 'ProductionJob');
       expect(productionJobs, 'exactly one ProductionJob per mine').to.have.length(2);
@@ -128,27 +155,39 @@ describe('CAV-039 steel mines production (TC-12)', () => {
     // delta. Crystal and Mithril are distinct kinds on distinct mines.
     cy.window({ timeout: 480000 }).should((win: any) => {
       const service = win.__cw.services.InventoryService.Instance;
-      const crystalMine = mineAt(win, CRYSTAL_MINE_CELL);
-      const mithrilMine = mineAt(win, MITHRIL_MINE_CELL);
       expect(service.Count(crystalMine, CRYSTAL), 'Crystal dripped into the Crystalmine').to.be.greaterThan(0);
       expect(service.Count(mithrilMine, MITHRIL), 'Mithril dripped into the Mithrilmine').to.be.greaterThan(0);
       expect(service.Count(mithrilMine, CRYSTAL), 'no Crystal in the Mithrilmine').to.eq(0);
     });
 
     // AC-3 surfaces: select each mine — the panel shows the recipe-projected
-    // 3-row layout with the mine's own ore row.
+    // 3-row layout with the mine's own ore row. Each click is gated on that
+    // mine's input being empty: the worker is out fetching at that moment,
+    // so the 1x1 mine cell is dwarf-free and the click selects the building
+    // (see the entity-identity note above).
+    cy.window({ timeout: 480000 }).should((win: any) => {
+      const service = win.__cw.services.InventoryService.Instance;
+      expect(service.Count(crystalMine, STEEL), 'crystal mine input drained (worker out fetching)').to.eq(0);
+    });
     clickCell(CRYSTAL_MINE_CELL.x, CRYSTAL_MINE_CELL.y);
     cy.window().should((win: any) => {
       const panel = win.document.querySelector('[data-testid="selection-panel"]');
       expect(panel, 'crystal mine panel mounted').to.not.be.null;
+      expect(panel.getAttribute('data-entity-view'), 'the building is selected').to.eq('building');
       const rows = Array.from(panel.querySelectorAll('[data-slot-index]')) as HTMLElement[];
       expect(rows.length, 'the 3-row mine layout').to.eq(3);
       expect(rows.find(row => row.textContent.indexOf('Crystal') >= 0), 'a Crystal row in the panel').to.exist;
+    });
+
+    cy.window({ timeout: 480000 }).should((win: any) => {
+      const service = win.__cw.services.InventoryService.Instance;
+      expect(service.Count(mithrilMine, STEEL), 'mithril mine input drained (worker out fetching)').to.eq(0);
     });
     clickCell(MITHRIL_MINE_CELL.x, MITHRIL_MINE_CELL.y);
     cy.window().should((win: any) => {
       const panel = win.document.querySelector('[data-testid="selection-panel"]');
       expect(panel, 'mithril mine panel mounted').to.not.be.null;
+      expect(panel.getAttribute('data-entity-view'), 'the building is selected').to.eq('building');
       const rows = Array.from(panel.querySelectorAll('[data-slot-index]')) as HTMLElement[];
       expect(rows.length, 'the 3-row mine layout').to.eq(3);
       expect(rows.find(row => row.textContent.indexOf('Mithril') >= 0), 'a Mithril row in the panel').to.exist;
