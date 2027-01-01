@@ -148,26 +148,26 @@ describe('Mine recipe-driven slot layout (CAV-030 CFG-07)', () => {
     };
   });
 
-  it.each([
+    it.each([
     ['Coalmine', 3],
     ['Ironmine', 3],
+    ['Crystalmine', 3],
+    ['Mithrilmine', 3],
   ])('CFG-07a: GetSlotCount consults the recipe - %s resolves %s slots (1 input + 2 output)', (name, expected) => {
     // Arrange + Act + Assert - the recipe entries alone lay out the mines'
     // inventories; the plain-count table stays untouched (mine names were
-    // never in BUILDING_SLOT_COUNTS).
+    // never in BUILDING_SLOT_COUNTS). CAV-039: the steel mines join the
+    // recipe-driven layout like their log-mine siblings.
     expect(GetProductionRecipe(name)).not.toBeNull();
     expect(GetSlotCount(name)).toBe(expected);
   });
 
-  it('CFG-07b: the recipeless mine names keep the 0-slot fail-safe (inert mines)', () => {
-    // Arrange + Act + Assert - Goldmine/Crystalmine/Mithrilmine resolve 0
-    // slots exactly as before the story; unknown names unchanged.
+  it('CFG-07b: Goldmine keeps the 0-slot fail-safe (the inert mine)', () => {
+    // Arrange + Act + Assert - Goldmine stays inert (0 slots) exactly as
+    // before CAV-039; the steel mines moved to CFG-07a above; unknown names
+    // unchanged.
     expect(GetProductionRecipe('Goldmine')).toBeNull();
     expect(GetSlotCount('Goldmine')).toBe(0);
-    expect(GetProductionRecipe('Crystalmine')).toBeNull();
-    expect(GetSlotCount('Crystalmine')).toBe(0);
-    expect(GetProductionRecipe('Mithrilmine')).toBeNull();
-    expect(GetSlotCount('Mithrilmine')).toBe(0);
     expect(GetSlotCount('NotAMine')).toBe(0);
   });
 });

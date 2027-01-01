@@ -29,6 +29,17 @@ export const OUTPUT_PER_INPUT_MINE = 3;
 export const SECONDS_PER_OUTPUT_DRIP_MINE = 10;
 export const MINE_START_THRESHOLD_LOGS = 21;
 
+// CAV-039: the steel mines' product-fixed numbers (Q2 resolved) - one Steel
+// consumed every 30 s, one Crystal/Mithril dripped every 15 s (2 ore per
+// Steel overall: 30 s of drip time at 15 s/drip per consumed Steel),
+// production engaging only once the input holds 6+ Steel. Pinned as NEW
+// named constants beside the log-mine family above, which stay unchanged;
+// the shared mechanism is the pattern, per-family data is expected to differ.
+export const SECONDS_PER_INPUT_MINE_STEEL = 30;
+export const OUTPUT_PER_INPUT_MINE_STEEL = 2;
+export const SECONDS_PER_OUTPUT_DRIP_MINE_STEEL = 15;
+export const MINE_START_THRESHOLD_STEEL = 6;
+
 // One recipe: what a production building consumes and produces, how long one
 // input takes, and how its slots are laid out (input slots first, then output
 // slots — the panel's row order).
@@ -91,10 +102,10 @@ export const PRODUCTION_RECIPES: Record<string, ProductionRecipe> = {
     inputSlots: 2,
     outputSlots: 2,
   },
-  // CAV-030 (architecture D1): the mine family flips from inert to
+    // CAV-030 (architecture D1): the mine family flips from inert to
   // productive through these two data entries alone - recipe presence is
-  // the gate, so Goldmine/Crystalmine/Mithrilmine (no entry) stay inert
-  // with zero code paths, and a future productive mine is one entry more.
+  // the gate, so Goldmine (no entry) stays inert with zero code paths, and
+  // a future productive mine is one entry more.
   // Keys are the CONSTRUCTION names the mine constructors pass via super()
   // (lowercase second word - not the BuildingIds enum casing).
   // Product-fixed numbers (2026-12-29): 1 Log per 30 s, 1 ore per 10 s
@@ -118,6 +129,33 @@ export const PRODUCTION_RECIPES: Record<string, ProductionRecipe> = {
     outputSlots: 2,
     secondsPerDrip: SECONDS_PER_OUTPUT_DRIP_MINE,
     startThreshold: MINE_START_THRESHOLD_LOGS,
+  },
+  // CAV-039: the third and fourth productive mines, the same data-only flip
+  // as CAV-030 - recipe presence is the whole gate, the shared Mine
+  // machinery picks these up with zero code-path change. Keys are the
+  // construction names (lowercase second word); Steel in, Crystal /
+  // Mithril out at the steel-mine cadence (Q2 resolved: 1 input per 30 s,
+  // 1 ore per 15 s, 2 ore per Steel, 6-Steel start threshold),
+  // 1 input + 2 output slots mirroring the log mines.
+  Crystalmine: {
+    inputItem: ItemIds.Steel,
+    outputItem: ItemIds.Crystal,
+    outputPerInput: OUTPUT_PER_INPUT_MINE_STEEL,
+    secondsPerInput: SECONDS_PER_INPUT_MINE_STEEL,
+    inputSlots: 1,
+    outputSlots: 2,
+    secondsPerDrip: SECONDS_PER_OUTPUT_DRIP_MINE_STEEL,
+    startThreshold: MINE_START_THRESHOLD_STEEL,
+  },
+  Mithrilmine: {
+    inputItem: ItemIds.Steel,
+    outputItem: ItemIds.Mithril,
+    outputPerInput: OUTPUT_PER_INPUT_MINE_STEEL,
+    secondsPerInput: SECONDS_PER_INPUT_MINE_STEEL,
+    inputSlots: 1,
+    outputSlots: 2,
+    secondsPerDrip: SECONDS_PER_OUTPUT_DRIP_MINE_STEEL,
+    startThreshold: MINE_START_THRESHOLD_STEEL,
   },
 };
 

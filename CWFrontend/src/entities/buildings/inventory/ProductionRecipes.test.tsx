@@ -6,6 +6,8 @@ import {
   SECONDS_PER_STONE, BRICKS_PER_STONE,
   SECONDS_PER_INPUT_MINE, OUTPUT_PER_INPUT_MINE, SECONDS_PER_OUTPUT_DRIP_MINE,
   MINE_START_THRESHOLD_LOGS,
+  SECONDS_PER_INPUT_MINE_STEEL, OUTPUT_PER_INPUT_MINE_STEEL,
+  SECONDS_PER_OUTPUT_DRIP_MINE_STEEL, MINE_START_THRESHOLD_STEEL,
 } from './ProductionRecipes';
 
 // CAV-027 test design suite PRD: the pure-data production recipe — the
@@ -138,12 +140,12 @@ describe('Mine production recipes (CAV-030 PRD-M)', () => {
     expect(mine.startThreshold).toBe(MINE_START_THRESHOLD_LOGS);
   });
 
-  it('PRD-08: the inert mines keep no recipe entry - recipe presence is the productivity gate (AC-8)', () => {
-    // Arrange + Act + Assert - Goldmine/Crystalmine/Mithrilmine stay inert
-    // by data; the fail-safe null contract is unchanged for everything else.
+    it('PRD-08: Goldmine keeps no recipe entry - recipe presence is the productivity gate (AC-8)', () => {
+    // Arrange + Act + Assert - CAV-039 moved Crystalmine/Mithrilmine into
+    // the productive set (suite PRD-M-STEEL below); Goldmine alone stays
+    // inert by data, and the fail-safe null contract is unchanged for
+    // everything else.
     expect(GetProductionRecipe('Goldmine')).toBeNull();
-    expect(GetProductionRecipe('Crystalmine')).toBeNull();
-    expect(GetProductionRecipe('Mithrilmine')).toBeNull();
   });
 
   it('PRD-09: slot kinds project 1 Log row + 2 ore rows for each mine (AC-5 kind-gating)', () => {
@@ -158,7 +160,7 @@ describe('Mine production recipes (CAV-030 PRD-M)', () => {
     expect(SECONDS_PER_INPUT_MINE / SECONDS_PER_OUTPUT_DRIP_MINE).toBe(OUTPUT_PER_INPUT_MINE);
   });
 
-  it('PRD-11: the read seams default the optional fields - burst + threshold 1 (Woodworks regression guard)', () => {
+    it('PRD-11: the read seams default the optional fields - burst + threshold 1 (Woodworks regression guard)', () => {
     // Arrange - the landed Woodworks entry, untouched.
     const woodworks = GetProductionRecipe('Woodworks') as ProductionRecipe;
     const mine = GetProductionRecipe('Coalmine') as ProductionRecipe;
@@ -171,5 +173,102 @@ describe('Mine production recipes (CAV-030 PRD-M)', () => {
     expect(GetStartThreshold(woodworks)).toBe(1);
     expect(GetSecondsPerDrip(mine)).toBe(10);
     expect(GetStartThreshold(mine)).toBe(21);
+  });
+});
+
+// CAV-039 test design suite PRD-M-STEEL (TC-05/TC-06/TC-09): the two steel
+// mine entries, their construction-name keys (the casing trap), the slot-kind
+// projection, and the sibling-no-regression pin.
+describe('Mine steel recipes (CAV-039 PRD-M-STEEL)', () => {
+  it('PRD-12: exports the steel-mine constants as plain data (Q2 resolved)', () => {
+    // Arrange + Act + Assert - the CAV-039 numbers, pinned; the shared log
+    // family constants above stay untouched (asserted again in PRD-06).
+    expect(SECONDS_PER_INPUT_MINE_STEEL).toBe(30);
+    expect(OUTPUT_PER_INPUT_MINE_STEEL).toBe(2);
+    expect(SECONDS_PER_OUTPUT_DRIP_MINE_STEEL).toBe(15);
+    expect(MINE_START_THRESHOLD_STEEL).toBe(6);
+    expect(SECONDS_PER_INPUT_MINE).toBe(30);
+    expect(OUTPUT_PER_INPUT_MINE).toBe(3);
+    expect(SECONDS_PER_OUTPUT_DRIP_MINE).toBe(10);
+    expect(MINE_START_THRESHOLD_LOGS).toBe(21);
+  });
+
+  it.each([
+    ['Crystalmine', ItemIds.Crystal],
+    ['Mithrilmine', ItemIds.Mithril],
+  ])('PRD-13: %s is Steel -> 2 %s over 30 s via 15 s drips, 1+2 slots, threshold 6 (AC-1..AC-3)', (name, ore) => {
+    // Arrange + Act
+    const recipe = GetProductionRecipe(name);
+
+    // Assert - the full resolved entry: construction-name key, Steel input,
+    // the mine's ore, own cadence constants, mine slot layout.
+    expect(recipe).not.toBeNull();
+    const mine = recipe as ProductionRecipe;
+    expect(mine.inputItem).toBe(ItemIds.Steel);
+    expect(mine.outputItem).toBe(ore);
+    expect(mine.outputPerInput).toBe(OUTPUT_PER_INPUT_MINE_STEEL);
+    expect(mine.secondsPerInput).toBe(SECONDS_PER_INPUT_MINE_STEEL);
+    expect(mine.inputSlots).toBe(1);
+    expect(mine.outputSlots).toBe(2);
+    expect(mine.secondsPerDrip).toBe(SECONDS_PER_OUTPUT_DRIP_MINE_STEEL);
+    expect(mine.startThreshold).toBe(MINE_START_THRESHOLD_STEEL);
+  });
+
+  it('PRD-14: the recipe keys are the construction names - BuildingIds casing resolves null (the fail-safe trap)', () => {
+    // Arrange + Act + Assert - R1: a wrong-casing key yields null and a
+    // silently inert mine; the null contract is what the test documents.
+    expect(GetProductionRecipe('CrystalMine')).toBeNull();
+    expect(GetProductionRecipe('MithrilMine')).toBeNull();
+    expect(GetProductionRecipe('crystalmine')).toBeNull();
+    expect(GetProductionRecipe('mithrilmine')).toBeNull();
+  });
+
+  it('PRD-15: slot kinds project 1 Steel row + 2 ore rows for each steel mine (AC-3 kind-gating)', () => {
+    // Arrange + Act + Assert - [Steel, Crystal, Crystal] and
+    // [Steel, Mithril, Mithril]; the ore kinds differ per mine.
+    expect(GetSlotAllowedKinds('Crystalmine')).toEqual([ItemIds.Steel, ItemIds.Crystal, ItemIds.Crystal]);
+    expect(GetSlotAllowedKinds('Mithrilmine')).toEqual([ItemIds.Steel, ItemIds.Mithril, ItemIds.Mithril]);
+  });
+
+  it('PRD-16: the steel drip intervals derive from one accumulator - 30 / 15 === 2 (consistency invariant)', () => {
+    // Arrange + Act + Assert - net rate consistency by construction: two
+    // drips fire per input interval, so 2 ore per Steel can never drift.
+    expect(SECONDS_PER_INPUT_MINE_STEEL / SECONDS_PER_OUTPUT_DRIP_MINE_STEEL).toBe(OUTPUT_PER_INPUT_MINE_STEEL);
+  });
+
+  it('PRD-17: the read seams read the steel entries - drip 15, threshold 6', () => {
+    // Arrange - the two landed entries.
+    const crystal = GetProductionRecipe('Crystalmine') as ProductionRecipe;
+    const mithril = GetProductionRecipe('Mithrilmine') as ProductionRecipe;
+
+    // Act + Assert - the optional fields are present in the data and read
+    // through the same seams every consumer uses.
+    expect(GetSecondsPerDrip(crystal)).toBe(15);
+    expect(GetStartThreshold(crystal)).toBe(6);
+    expect(GetSecondsPerDrip(mithril)).toBe(15);
+    expect(GetStartThreshold(mithril)).toBe(6);
+  });
+
+  it('PRD-18: the sibling entries are unchanged - Coalmine/Ironmine data byte-identical in shape (TC-09, AC-5)', () => {
+    // Arrange + Act
+    const coal = GetProductionRecipe('Coalmine') as ProductionRecipe;
+    const iron = GetProductionRecipe('Ironmine') as ProductionRecipe;
+
+    // Assert - Log in, own ore out, the log-mine cadence (30/3/10/21),
+    // mine slot layout; the steel mines must not have perturbed them.
+    for (const mine of [coal, iron]) {
+      expect(mine.inputItem).toBe(ItemIds.Log);
+      expect(mine.outputPerInput).toBe(OUTPUT_PER_INPUT_MINE);
+      expect(mine.secondsPerInput).toBe(SECONDS_PER_INPUT_MINE);
+      expect(mine.secondsPerDrip).toBe(SECONDS_PER_OUTPUT_DRIP_MINE);
+      expect(mine.startThreshold).toBe(MINE_START_THRESHOLD_LOGS);
+      expect(mine.inputSlots).toBe(1);
+      expect(mine.outputSlots).toBe(2);
+    }
+    expect(coal.outputItem).toBe(ItemIds.Coal);
+    expect(iron.outputItem).toBe(ItemIds.Iron);
+    expect(GetProductionRecipe('Goldmine')).toBeNull();
+    expect(GetProductionRecipe('Woodworks')).not.toBeNull();
+    expect(GetProductionRecipe('Stoneworks')).not.toBeNull();
   });
 });

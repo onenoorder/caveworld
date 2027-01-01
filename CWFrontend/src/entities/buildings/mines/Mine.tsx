@@ -9,9 +9,10 @@ import {
 
 // CAV-030 (architecture D2/D3): the mine family's production machinery lives
 // on this shared base - recipe presence is the productivity gate, so the
-// productive mines (Coalmine/Ironmine) and the inert ones (Goldmine and
-// siblings, no recipe entry) share one code path and a future productive
-// mine is one data entry. The concrete subclasses stay name-only.
+// productive mines (CAV-030: Coalmine/Ironmine; CAV-039: the steel mines
+// Crystalmine/Mithrilmine) and the inert one (Goldmine, no recipe entry)
+// share one code path and a future productive mine is one data entry. The
+// concrete subclasses stay name-only.
 //
 // Registration: when the mine reaches ITS completion state - state 6, the
 // last of Build's six construction stages, NOT the factory state 4 - and no
@@ -21,18 +22,20 @@ import {
 // idempotent and inert mines never register (no recipe, no job).
 //
 // Processing: the drip model (user decision 2026-12-29) - one Log consumed
-// every 30 s, 1 Coal/Iron dripped into the output slots every 10 s, on ONE
-// shared clock: both accumulators advance from the same gate-checked delta
-// each Tick, so the 3-ore-per-Log rate cannot drift, while each boundary
-// keeps its own remainder (sub-tick overshoot carries; the two slice sizes
-// never cannibalize each other). The clock advances only while the assigned
-// worker stands inside the 1x1 footprint, the start-threshold latch is
-// engaged, the input holds a Log for the next consumption boundary, and the
-// output can accept the next drip - any miss freezes both accumulators with
-// progress kept (AC-1 pause/resume; elapsed lives on the building, so goal
-// churn and sleep preemption never lose progress). There is no frame
-// animation: mine texture sets have no numbered frames, the drip's in-slot
-// ore progression is the honest simulation.
+// every 30 s, 1 Coal/Iron dripped into the output slots every 10 s (CAV-039's
+// steel mines run the same model on their own data: 1 Steel per 30 s, one
+// Crystal/Mithril per 15 s), on ONE shared clock: both accumulators advance
+// from the same gate-checked delta each Tick, so the per-Log ore rate
+// cannot drift, while each boundary keeps its own remainder (sub-tick
+// overshoot carries; the two slice sizes never cannibalize each other). The
+// clock advances only while the assigned worker stands inside the 1x1
+// footprint, the start-threshold latch is engaged, the input holds an
+// input item for the next consumption boundary, and the output can accept
+// the next drip - any miss freezes both accumulators with progress kept
+// (AC-1 pause/resume; elapsed lives on the building, so goal churn and
+// sleep preemption never lose progress). There is no frame animation: mine
+// texture sets have no numbered frames, the drip's in-slot ore progression
+// is the honest simulation.
 //
 // The completion steps are two exported pure functions (the Woodworks
 // ProduceOneLog precedent, split into its drip and log halves), each
@@ -108,8 +111,8 @@ abstract class Mine extends Building {
   Tick(delta: number): void {
     this.EnsureProductionJob();
 
-    // The inert mines: no recipe, no production state machine at all (AC-8
-    // by data - the Tick is a no-op for Goldmine and siblings).
+        // The inert mines: no recipe, no production state machine at all (AC-8
+    // by data - the Tick is a no-op for Goldmine).
     if (!this.recipe) {
       return;
     }
@@ -204,13 +207,17 @@ export function DripOneOre(mine: Mine, service: InventoryService): void {
   }
 }
 
-// The log boundary step (architecture D3): remove exactly 1 Log from the
-// input slots. Any shortfall trips loudly (AC-3). Pure (no gates) - the
-// log half of the ProduceOneLog precedent.
+// The input boundary step (architecture D3): remove exactly 1 of the
+// recipe's input items from the input slots. CAV-039: the item identity is
+// the recipe's own (Log for the log mines, Steel for the steel mines) - the
+// Tick gate counts recipe.inputItem, so the step must consume the same kind.
+// Any shortfall trips loudly (AC-3). Pure (no gates) - the log half of the
+// ProduceOneLog precedent.
 export function ConsumeOneLog(mine: Mine, service: InventoryService): void {
-  const removed = service.Remove(mine, ItemIds.Log, 1);
+  const recipe = mine.recipe as ProductionRecipe;
+  const removed = service.Remove(mine, recipe.inputItem, 1);
   if (removed.removed !== 1) {
-    throw new Error(`${mine.name} consumed without a Log in its input slots (removed ${removed.removed})`);
+    throw new Error(`${mine.name} consumed without a ${ItemIds[recipe.inputItem]} in its input slots (removed ${removed.removed})`);
   }
 }
 

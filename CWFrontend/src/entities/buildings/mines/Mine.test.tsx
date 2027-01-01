@@ -6,26 +6,34 @@ import { Mine, DripOneOre, ConsumeOneLog } from './Mine';
 import { CoalMine } from './CoalMine';
 import { IronMine } from './IronMine';
 import { GoldMine } from './GoldMine';
+import { CrystalMine } from './CrystalMine';
+import { MithrilMine } from './MithrilMine';
 import { ItemIds } from '_utilities/Enums';
 import {
   SECONDS_PER_INPUT_MINE, SECONDS_PER_OUTPUT_DRIP_MINE, OUTPUT_PER_INPUT_MINE,
   MINE_START_THRESHOLD_LOGS,
+  SECONDS_PER_INPUT_MINE_STEEL, SECONDS_PER_OUTPUT_DRIP_MINE_STEEL,
+  MINE_START_THRESHOLD_STEEL,
 } from '_buildings/inventory/ProductionRecipes';
 import { ProductionJob } from '_jobs/index';
 import { IDwarf } from '_dwarfs/index';
 
 // CAV-030 test design suites MK/MN/ML/MW/MT/MP - the single shared test
-// surface for the mine production machinery (both mines differ only in
-// recipe data; the suite parameterizes over the concrete classes):
+// surface for the mine production machinery (mines differ only in recipe
+// data; the suite parameterizes over the concrete classes):
 //   MK: registration gate - state < 6 no-op (explicitly state 4, the
 //       factory-gate trap), exactly-one idempotent registration at 6.
-//   MN: inert mines - recipe null, Tick no-op, never registered.
+//   MN: inert mines - recipe null, Tick no-op, never registered
+//       (CAV-039 narrows the inert set to Goldmine alone).
 //   ML: threshold latch - engage at 21 / freeze below / run-below-21
 //       mid-run / disengage on empty / re-arm at 21.
 //   MW: Tick gates + boundaries - drip/log timing, pause/resume, freeze
 //       conditions, overshoot carry, one-boundary-at-a-time parity.
 //   MT: pure completion steps - success + loud-failure branches (AC-3).
 //   MP: Ironmine parity (AC-4) over the iron recipe data.
+//   MC/MM: CAV-039 steel-mine parity - Crystalmine/Mithrilmine run the same
+//       shared machinery on their own data (Steel -> Crystal/Mithril, 30 s
+//       input, 15 s drip, threshold 6).
 // Real services throughout; the worker is an IDwarf-shaped position stub
 // (the Woodworks.test precedent - the gate reads position only).
 
@@ -65,6 +73,13 @@ function buildMine<T extends Mine>(mine: T): T {
 // built-state gate passes at state 6; the slot accepts only Log).
 function stockLogs(mine: Mine, count: number): void {
   const result = InventoryService.Instance.Add(mine, ItemIds.Log, count);
+  expect(result).toEqual({ accepted: count, rejected: 0 });
+}
+
+// CAV-039: stock Steel through the real service - the steel mines' input
+// kind (the recipe-driven kind gate accepts only Steel in the input slot).
+function stockSteel(mine: Mine, count: number): void {
+  const result = InventoryService.Instance.Add(mine, ItemIds.Steel, count);
   expect(result).toEqual({ accepted: count, rejected: 0 });
 }
 
@@ -134,7 +149,7 @@ describe('Inert mines (CAV-030 MN)', () => {
     InventoryService.Setup();
   });
 
-  it('MN-01: a recipeless mine stays inert through completion - no job, no production state (AC-8)', () => {
+    it('MN-01: the recipeless mine stays inert through completion - no job, no production state (AC-8)', () => {
     // Arrange - a Goldmine (no recipe entry) driven fully built.
     const mine = buildMine(new GoldMine(new Vector3(0, 0, 0)));
 
@@ -148,6 +163,22 @@ describe('Inert mines (CAV-030 MN)', () => {
     expect(mine.productionEngaged).toBe(false);
     expect(mine.dripElapsed).toBe(0);
     expect(mine.logElapsed).toBe(0);
+  });
+
+  it('MN-02: the CAV-039 steel mines left the inert set - both carry recipes (AC-1)', () => {
+    // Arrange - the two mines MN used to cover as inert.
+    const crystal = buildMine(new CrystalMine(new Vector3(0, 0, 0)));
+    const mithril = buildMine(new MithrilMine(new Vector3(0, 0, 0)));
+
+    // Act - one tick each: registration fires (MK's gate, recipe present).
+    crystal.Tick(0.016);
+    mithril.Tick(0.016);
+
+    // Assert - recipes present, both registered (inert-set narrowing is
+    // complete: Goldmine alone is left in MN).
+    expect(crystal.recipe).not.toBeNull();
+    expect(mithril.recipe).not.toBeNull();
+    expect(JobService.Instance.jobs).toHaveLength(2);
   });
 });
 
@@ -527,12 +558,225 @@ describe('Ironmine parity (CAV-030 MP, AC-4)', () => {
     expect(InventoryService.Instance.Count(mine, ItemIds.Log)).toBe(MINE_START_THRESHOLD_LOGS - 1);
   });
 
-  it('MP-02: the iron output slots are kind-gated - Coal is rejected, Iron accepted (AC-5)', () => {
+    it('MP-02: the iron output slots are kind-gated - Coal is rejected, Iron accepted (AC-5)', () => {
     // Arrange - a built Ironmine.
     const mine = buildMine(new IronMine(new Vector3(0, 0, 0)));
 
     // Act + Assert - the output rows accept only the recipe's ore.
     expect(InventoryService.Instance.Add(mine, ItemIds.Coal, 1)).toEqual({ accepted: 0, rejected: 1 });
     expect(InventoryService.Instance.Add(mine, ItemIds.Iron, 1)).toEqual({ accepted: 1, rejected: 0 });
+  });
+});
+
+// CAV-039 steel-mine parity (TC-01..TC-04): the Crystalmine runs the SAME
+// shared machinery on its own recipe data - Steel in, Crystal out, 30 s per
+// input, 15 s per drip (2 per input), 6-Steel start threshold.
+describe('Crystalmine parity (CAV-039 MC)', () => {
+  beforeEach(() => {
+    setupTextureDouble();
+    JobService.Setup();
+    InventoryService.Setup();
+  });
+
+  it('MC-01: reaching state 6 registers exactly one ProductionJob - Steel in, Crystal out, idempotent (AC-1)', () => {
+    // Arrange - a Crystalmine driven through the real six-stage build.
+    const mine = buildMine(new CrystalMine(new Vector3(0, 0, 0)));
+
+    // Act - many ticks, one registration.
+    mine.Tick(0.016);
+    mine.Tick(0.016);
+    mine.Tick(0.016);
+
+    // Assert - the MK contract holds on the new recipe data.
+    expect(JobService.Instance.jobs).toHaveLength(1);
+    const job = JobService.Instance.jobs[0] as ProductionJob;
+    expect(job).toBeInstanceOf(ProductionJob);
+    expect(job.building).toBe(mine);
+    expect(job.recipe).toBe(mine.recipe);
+    expect(mine.recipe!.inputItem).toBe(ItemIds.Steel);
+    expect(mine.recipe!.outputItem).toBe(ItemIds.Crystal);
+  });
+
+  it('MC-02: 50 s of in-mine delta drips exactly 3 Crystal and consumes exactly 1 Steel (own cadence data)', () => {
+    // Arrange - engaged mine (6 Steel >= threshold), worker inside.
+    const mine = buildMine(new CrystalMine(new Vector3(0, 0, 0)));
+    assignWorkerInside(mine);
+    stockSteel(mine, MINE_START_THRESHOLD_STEEL);
+
+    // Act - 50 s = 3 drip intervals (15 s) + 1 input interval remainder 20.
+    mine.Tick(SECONDS_PER_INPUT_MINE_STEEL + 2 * SECONDS_PER_OUTPUT_DRIP_MINE_STEEL);
+
+    // Assert - exactly 3 drips (not the log mines' 5), exactly 1 Steel;
+    // per-boundary remainders: drip 5 s banked, log 20 s banked.
+    expect(InventoryService.Instance.Count(mine, ItemIds.Crystal)).toBe(3);
+    expect(InventoryService.Instance.Count(mine, ItemIds.Steel)).toBe(MINE_START_THRESHOLD_STEEL - 1);
+    expect(InventoryService.Instance.Count(mine, ItemIds.Log)).toBe(0);
+    expect(mine.dripElapsed).toBeCloseTo(5, 5);
+    expect(mine.logElapsed).toBeCloseTo(20, 5);
+  });
+
+  it('MC-03: below the 6-Steel threshold the clock freezes; the latch arms at exactly 6 (AC-2)', () => {
+    // Arrange - one Steel short of the threshold.
+    const mine = buildMine(new CrystalMine(new Vector3(0, 0, 0)));
+    assignWorkerInside(mine);
+    stockSteel(mine, MINE_START_THRESHOLD_STEEL - 1);
+
+    // Act - a full input interval of eligible time.
+    mine.Tick(SECONDS_PER_INPUT_MINE_STEEL);
+
+    // Assert - nothing produced, nothing consumed, latch still disengaged.
+    expect(mine.productionEngaged).toBe(false);
+    expect(InventoryService.Instance.Count(mine, ItemIds.Steel)).toBe(MINE_START_THRESHOLD_STEEL - 1);
+    expect(InventoryService.Instance.Count(mine, ItemIds.Crystal)).toBe(0);
+    expect(mine.dripElapsed).toBe(0);
+    expect(mine.logElapsed).toBe(0);
+
+    // Act - top up to the threshold.
+    stockSteel(mine, 1);
+    mine.Tick(0.016);
+
+    // Assert - armed exactly at 6.
+    expect(mine.productionEngaged).toBe(true);
+  });
+
+  it('MC-04: the slot layout is kind-gated - input accepts only Steel, output only Crystal (AC-3)', () => {
+    // Arrange - a built Crystalmine (1 input + 2 output slots from the recipe).
+    const mine = buildMine(new CrystalMine(new Vector3(0, 0, 0)));
+
+    // Act + Assert - non-recipe kinds are rejected on both rows.
+    expect(InventoryService.Instance.Add(mine, ItemIds.Log, 1)).toEqual({ accepted: 0, rejected: 1 });
+    expect(InventoryService.Instance.Add(mine, ItemIds.Coal, 1)).toEqual({ accepted: 0, rejected: 1 });
+    expect(InventoryService.Instance.Add(mine, ItemIds.Steel, 1)).toEqual({ accepted: 1, rejected: 0 });
+    expect(InventoryService.Instance.Add(mine, ItemIds.Crystal, 1)).toEqual({ accepted: 1, rejected: 0 });
+    expect(InventoryService.Instance.Count(mine, ItemIds.Steel)).toBe(1);
+    expect(InventoryService.Instance.Count(mine, ItemIds.Crystal)).toBe(1);
+  });
+
+  it('MC-05: processing pauses when the worker exits and resumes without loss (AC-1, steel cadence)', () => {
+    // Arrange
+    const mine = buildMine(new CrystalMine(new Vector3(0, 0, 0)));
+    const job = assignWorkerInside(mine);
+    stockSteel(mine, MINE_START_THRESHOLD_STEEL);
+
+    // Act - 15 s inside, 15 s outside (pause), 15 s inside.
+    const worker = job.dwarfs[0];
+    mine.Tick(SECONDS_PER_OUTPUT_DRIP_MINE_STEEL);
+    worker.position.set(20, 20, 0);
+    mine.Tick(SECONDS_PER_OUTPUT_DRIP_MINE_STEEL);
+    worker.position.set(0, 0, 0);
+    mine.Tick(SECONDS_PER_OUTPUT_DRIP_MINE_STEEL);
+
+    // Assert - only 30 s of eligible time: 2 drips, the 30 s input boundary
+    // crossed once (1 Steel), no remainders banked.
+    expect(InventoryService.Instance.Count(mine, ItemIds.Crystal)).toBe(2);
+    expect(InventoryService.Instance.Count(mine, ItemIds.Steel)).toBe(MINE_START_THRESHOLD_STEEL - 1);
+    expect(mine.dripElapsed).toBeCloseTo(0, 5);
+    expect(mine.logElapsed).toBeCloseTo(0, 5);
+  });
+
+  it('MC-06: the pure steps trip loudly on the crystal mine too (AC-3 invariant on the new data)', () => {
+    // Arrange - a built Crystalmine.
+    const mine = buildMine(new CrystalMine(new Vector3(0, 0, 0)));
+
+    // Act + Assert - a drip without capacity throws; a consumption without
+    // stock throws naming the recipe's input item.
+    InventoryService.Instance.Add(mine, ItemIds.Crystal, 128);
+    expect(() => DripOneOre(mine, InventoryService.Instance)).toThrow(/capacity drifted/);
+    expect(() => ConsumeOneLog(mine, InventoryService.Instance)).toThrow(/without a Steel/);
+
+    // Act - the success branches on the steel data.
+    stockSteel(mine, 1);
+    ConsumeOneLog(mine, InventoryService.Instance);
+    expect(InventoryService.Instance.Count(mine, ItemIds.Steel)).toBe(0);
+  });
+});
+
+// CAV-039 steel-mine parity (TC-02): the Mithrilmine - Steel in, the NEW
+// Mithril item out, the same shared machinery and steel cadence data.
+describe('Mithrilmine parity (CAV-039 MM)', () => {
+  beforeEach(() => {
+    setupTextureDouble();
+    JobService.Setup();
+    InventoryService.Setup();
+  });
+
+  it('MM-01: reaching state 6 registers exactly one ProductionJob - Steel in, the new Mithril out (AC-1)', () => {
+    // Arrange - a Mithrilmine driven through the real six-stage build.
+    const mine = buildMine(new MithrilMine(new Vector3(0, 0, 0)));
+
+    // Act - many ticks, one registration.
+    mine.Tick(0.016);
+    mine.Tick(0.016);
+    mine.Tick(0.016);
+
+    // Assert - one job over the new recipe data; the output kind is the
+    // appended Mithril member (distinct from every pre-existing item).
+    expect(JobService.Instance.jobs).toHaveLength(1);
+    const job = JobService.Instance.jobs[0] as ProductionJob;
+    expect(job.building).toBe(mine);
+    expect(job.recipe).toBe(mine.recipe);
+    expect(mine.recipe!.inputItem).toBe(ItemIds.Steel);
+    expect(mine.recipe!.outputItem).toBe(ItemIds.Mithril);
+    expect(ItemIds.Mithril).not.toBe(ItemIds.Crystal);
+    expect(ItemIds.Mithril).not.toBe(ItemIds.Coal);
+    expect(ItemIds.Mithril).not.toBe(ItemIds.Iron);
+  });
+
+  it('MM-02: 50 s of in-mine delta drips exactly 3 Mithril and consumes exactly 1 Steel (own cadence data)', () => {
+    // Arrange - engaged mine, worker inside.
+    const mine = buildMine(new MithrilMine(new Vector3(0, 0, 0)));
+    assignWorkerInside(mine);
+    stockSteel(mine, MINE_START_THRESHOLD_STEEL);
+
+    // Act - 50 s = 3 drip intervals (15 s) + remainder 5; 1 input interval
+    // (30 s) + remainder 20.
+    mine.Tick(SECONDS_PER_INPUT_MINE_STEEL + 2 * SECONDS_PER_OUTPUT_DRIP_MINE_STEEL);
+
+    // Assert - Mithril (not Crystal) dripped 3; the Steel consumed once.
+    expect(InventoryService.Instance.Count(mine, ItemIds.Mithril)).toBe(3);
+    expect(InventoryService.Instance.Count(mine, ItemIds.Crystal)).toBe(0);
+    expect(InventoryService.Instance.Count(mine, ItemIds.Steel)).toBe(MINE_START_THRESHOLD_STEEL - 1);
+    expect(mine.dripElapsed).toBeCloseTo(5, 5);
+    expect(mine.logElapsed).toBeCloseTo(20, 5);
+  });
+
+  it('MM-03: the slot layout is kind-gated - input accepts only Steel, output only Mithril (AC-3)', () => {
+    // Arrange - a built Mithrilmine.
+    const mine = buildMine(new MithrilMine(new Vector3(0, 0, 0)));
+
+    // Act + Assert - non-recipe kinds are rejected on both rows.
+    expect(InventoryService.Instance.Add(mine, ItemIds.Log, 1)).toEqual({ accepted: 0, rejected: 1 });
+    expect(InventoryService.Instance.Add(mine, ItemIds.Coal, 1)).toEqual({ accepted: 0, rejected: 1 });
+    expect(InventoryService.Instance.Add(mine, ItemIds.Steel, 1)).toEqual({ accepted: 1, rejected: 0 });
+    expect(InventoryService.Instance.Add(mine, ItemIds.Mithril, 1)).toEqual({ accepted: 1, rejected: 0 });
+  });
+
+  it('MM-04: the latch engages at exactly 6 Steel; 5 Steel freeze the clock (AC-2)', () => {
+    // Arrange - one Steel short of the threshold.
+    const mine = buildMine(new MithrilMine(new Vector3(0, 0, 0)));
+    assignWorkerInside(mine);
+    stockSteel(mine, MINE_START_THRESHOLD_STEEL - 1);
+
+    // Act - a full drip interval of eligible time below the threshold.
+    mine.Tick(SECONDS_PER_OUTPUT_DRIP_MINE_STEEL);
+
+    // Assert - frozen below the threshold.
+    expect(mine.productionEngaged).toBe(false);
+    expect(InventoryService.Instance.Count(mine, ItemIds.Mithril)).toBe(0);
+
+    // Act + Assert - top up to the threshold: armed exactly at 6.
+    stockSteel(mine, 1);
+    mine.Tick(0.016);
+    expect(mine.productionEngaged).toBe(true);
+  });
+
+  it('MM-05: a saturated output trips DripOneOre loudly on the mithril mine (AC-3 invariant)', () => {
+    // Arrange - a built Mithrilmine with both output slots full.
+    const mine = buildMine(new MithrilMine(new Vector3(0, 0, 0)));
+    InventoryService.Instance.Add(mine, ItemIds.Mithril, 128);
+
+    // Act + Assert - the step throws instead of duplicating.
+    expect(() => DripOneOre(mine, InventoryService.Instance)).toThrow(/capacity drifted/);
+    expect(InventoryService.Instance.Count(mine, ItemIds.Mithril)).toBe(128);
   });
 });

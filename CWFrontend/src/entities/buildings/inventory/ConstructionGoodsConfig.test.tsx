@@ -1,6 +1,6 @@
 import { Vector3 } from 'three';
 import { ItemIds } from '_utilities/Enums';
-import { CountItem, GetBuildingGoodsRequirements, StagingSlotCount, STAIR_TILE_GOODS } from './ConstructionGoodsConfig';
+import { CountItem, GetBuildingGoodsRequirements, StagingSlotCount, STAIR_TILE_GOODS, MINE_GOODS, STEEL_MINE_GOODS } from './ConstructionGoodsConfig';
 import { Inventory } from './Inventory';
 
 // CAV-023 test design suite CFG: the pure goods-requirements config — the
@@ -10,26 +10,28 @@ import { Inventory } from './Inventory';
 
 describe('ConstructionGoodsConfig (CAV-023 CFG)', () => {
   describe('GetBuildingGoodsRequirements', () => {
-    it('CFG-01: every mine needs six logs; other unconfigured names stay fail-safe', () => {
+    it('CFG-01: every mine resolves one line item; other unconfigured names stay fail-safe', () => {
       // Arrange + Act — MainHouse and the plants are deliberately absent;
-      // the 5 mines resolve through MINE_GOODS (CAV-029).
+      // the 5 mines resolve through the mine short-circuit (CAV-029); the
+      // steel mines resolve six Steel since CAV-039.
       const mainHouse = GetBuildingGoodsRequirements('MainHouse', 4, 3);
       const plant = GetBuildingGoodsRequirements('Bamboo', 1, 2);
       const nonsense = GetBuildingGoodsRequirements('NotABuilding', 2, 2);
 
       // Assert — no prep job, no gate for the unconfigured names (pre-story
-      // fail-safe); the mines short-circuit to six Logs each (CAV-029). The
-      // keys are the instance names — the BuildingIds casing stays [] (the
+      // fail-safe); the log-mine trio keeps six Logs (CAV-029), the steel
+            // mines resolve six Steel (CAV-039). The keys are the instance names — the BuildingIds casing stays [] (the
       // casing trap pinned so a copy-paste key can never silently gate).
       expect(mainHouse).toEqual([]);
       expect(plant).toEqual([]);
-      expect(nonsense).toEqual([]);
+            expect(nonsense).toEqual([]);
       expect(GetBuildingGoodsRequirements('Coalmine', 1, 1)).toEqual([{ itemType: ItemIds.Log, count: 6 }]);
-      expect(GetBuildingGoodsRequirements('Crystalmine', 1, 1)).toEqual([{ itemType: ItemIds.Log, count: 6 }]);
+      expect(GetBuildingGoodsRequirements('Crystalmine', 1, 1)).toEqual([{ itemType: ItemIds.Steel, count: 6 }]);
       expect(GetBuildingGoodsRequirements('Goldmine', 1, 1)).toEqual([{ itemType: ItemIds.Log, count: 6 }]);
       expect(GetBuildingGoodsRequirements('Ironmine', 1, 1)).toEqual([{ itemType: ItemIds.Log, count: 6 }]);
-      expect(GetBuildingGoodsRequirements('Mithrilmine', 1, 1)).toEqual([{ itemType: ItemIds.Log, count: 6 }]);
+      expect(GetBuildingGoodsRequirements('Mithrilmine', 1, 1)).toEqual([{ itemType: ItemIds.Steel, count: 6 }]);
       expect(GetBuildingGoodsRequirements('CoalMine', 1, 1)).toEqual([]);
+      expect(GetBuildingGoodsRequirements('CrystalMine', 1, 1)).toEqual([]);
     });
 
     it('CFG-02: a small house needs scaffolding Bamboo (w×h) plus its tier goods', () => {
@@ -90,12 +92,47 @@ describe('ConstructionGoodsConfig (CAV-023 CFG)', () => {
         { itemType: ItemIds.Stone, count: 6 },
         { itemType: ItemIds.Planks, count: 6 },
       ]);
-      expect(GetBuildingGoodsRequirements('Steelworks', 2, 2)).toEqual([
+            expect(GetBuildingGoodsRequirements('Steelworks', 2, 2)).toEqual([
         { itemType: ItemIds.Bamboo, count: 14 },
         { itemType: ItemIds.Stone, count: 10 },
         { itemType: ItemIds.Planks, count: 10 },
         { itemType: ItemIds.Steel, count: 10 },
       ]);
+    });
+  });
+
+  // CAV-039 test design suite MCG (TC-08): per-mine construction goods — the
+  // two steel mines resolve six Steel, the log trio keeps exactly six Logs,
+  // and the requirement data stays single-sourced.
+  describe('Per-mine construction goods (CAV-039 MCG, AC-4)', () => {
+    it.each([
+      ['Crystalmine', ItemIds.Steel],
+      ['Mithrilmine', ItemIds.Steel],
+    ])('MCG-01: %s stages exactly 6 Steel - one line item, no scaffolding (TC-08)', (name) => {
+      // Arrange + Act + Assert - the resolved requirement for the site.
+      expect(GetBuildingGoodsRequirements(name, 1, 1)).toEqual([{ itemType: ItemIds.Steel, count: 6 }]);
+    });
+
+    it('MCG-02: the log trio keeps exactly six Logs (sibling no-regression, TC-08)', () => {
+      // Arrange + Act + Assert - Coalmine/Ironmine/Goldmine unchanged.
+      for (const name of ['Coalmine', 'Ironmine', 'Goldmine']) {
+        expect(GetBuildingGoodsRequirements(name, 1, 1)).toEqual([{ itemType: ItemIds.Log, count: 6 }]);
+      }
+    });
+
+    it('MCG-03: the steel mines stage one 64-stack slot, same as the trio', () => {
+      // Arrange + Act + Assert - 6 Steel = 1 slot (staging capacity mirrors
+      // the log mines; no scaffolding slots on top).
+      const steelSlots = StagingSlotCount(GetBuildingGoodsRequirements('Crystalmine', 1, 1));
+      const logSlots = StagingSlotCount(GetBuildingGoodsRequirements('Coalmine', 1, 1));
+      expect(steelSlots).toBe(1);
+      expect(logSlots).toBe(1);
+    });
+
+    it('MCG-04: the requirement data is single-sourced and pinned', () => {
+      // Arrange + Act + Assert - the exported data rows, pinned.
+      expect(MINE_GOODS).toEqual({ itemType: ItemIds.Log, count: 6 });
+      expect(STEEL_MINE_GOODS).toEqual({ itemType: ItemIds.Steel, count: 6 });
     });
   });
 
