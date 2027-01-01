@@ -23,15 +23,15 @@ describe('GoodsPrepJob (CAV-023 GPJ)', () => {
     InventoryService.Setup();
   });
 
-  it('GPJ-01: builds one delivery task per carry-leg (TinyHouse: 8 Bamboo + 4 Stone → 3 legs)', () => {
+  it('GPJ-01: builds one delivery task per carry-leg (TinyHouse: 20 Bamboo + 4 Stone → 5 legs)', () => {
     // Arrange + Act
     const buildJob = makeBuildJob();
     const prepJob = new GoodsPrepJob(buildJob);
 
-    // Assert — ceil(8/6) = 2 Bamboo legs + ceil(4/6) = 1 Stone leg.
-    expect(prepJob.tasks.Size()).toBe(3);
+    // Assert — ceil(20/6) = 4 Bamboo legs (CAV-041) + ceil(4/6) = 1 Stone leg.
+        expect(prepJob.tasks.Size()).toBe(5);
     expect(prepJob.requirements).toEqual([
-      { itemType: ItemIds.Bamboo, count: 8 },
+      { itemType: ItemIds.Bamboo, count: 20 },
       { itemType: ItemIds.Stone, count: 4 },
     ]);
     expect(prepJob.staging).toBe(buildJob.staging);
@@ -53,8 +53,8 @@ describe('GoodsPrepJob (CAV-023 GPJ)', () => {
     expect(goal.item).toBe(ItemIds.Stone);
     expect(goal.qty).toBe(4);
     expect(goal.inventory).toBe(buildJob.staging);
-    expect(goal.site).toBe(buildJob.building);
-    expect(prepJob.tasks.Size()).toBe(2);
+        expect(goal.site).toBe(buildJob.building);
+    expect(prepJob.tasks.Size()).toBe(4); // 5 legs built (CAV-041), 1 handed out
   });
 
   it('GPJ-03: IsCompleted stays false while staging is short — even with the leg stack drained', () => {
@@ -81,7 +81,7 @@ describe('GoodsPrepJob (CAV-023 GPJ)', () => {
 
     // Act — simulate the delivered goods by writing the staging directly
     // (the delivery machinery is DGG/WGG/DPO's verified concern).
-    buildJob.staging.Add(ItemIds.Bamboo, 8);
+        buildJob.staging.Add(ItemIds.Bamboo, 20);
     buildJob.staging.Add(ItemIds.Stone, 4);
 
     // Assert — with the leg stack drained and goods in place the job is
@@ -94,14 +94,14 @@ describe('GoodsPrepJob (CAV-023 GPJ)', () => {
   });
 
   it('GPJ-05: Work regenerates shortfall legs after partial deliveries (self-healing)', () => {
-    // Arrange — 8 Bamboo + 4 Stone required; only part of the Bamboo lands.
+    // Arrange — 20 Bamboo + 4 Stone required; only part of the Bamboo lands.
     const buildJob = makeBuildJob();
     const prepJob = new GoodsPrepJob(buildJob);
     const dwarf = { position: new Vector3(0, 0, 0), carriedItem: null, carriedCount: 0 } as any;
     while (prepJob.tasks.Size() > 0) {
       prepJob.Work(dwarf);
     }
-    buildJob.staging.Add(ItemIds.Bamboo, 5); // 3 Bamboo + 4 Stone still missing
+    buildJob.staging.Add(ItemIds.Bamboo, 17); // 3 Bamboo + 4 Stone still missing
 
     // Act — the next Work call on the drained-but-short job rebuilds legs.
     prepJob.Work(dwarf);
@@ -121,7 +121,7 @@ describe('GoodsPrepJob (CAV-023 GPJ)', () => {
     while (prepJob.tasks.Size() > 0) {
       prepJob.Work(dwarf);
     }
-    buildJob.staging.Add(ItemIds.Bamboo, 8);
+        buildJob.staging.Add(ItemIds.Bamboo, 20);
     buildJob.staging.Add(ItemIds.Stone, 0);
 
     // Act — the next Work regenerates from the shortfall.
@@ -186,7 +186,7 @@ describe('GoodsPrepJob (CAV-023 GPJ)', () => {
     while (prepJob.tasks.Size() > 0) {
       prepJob.Work(dwarf);
     }
-    buildJob.staging.Add(ItemIds.Bamboo, 20); // over-stage: 12 more than needed
+    buildJob.staging.Add(ItemIds.Bamboo, 32); // over-stage: 12 more than needed
 
     // Act — the first regeneration Work builds 1 Stone leg and hands it out;
     // the second regenerates the SAME shortfall again (the leg is out with a

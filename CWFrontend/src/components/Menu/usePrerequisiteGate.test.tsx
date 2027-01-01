@@ -15,9 +15,10 @@ import * as goodsConfig from '_buildings/inventory/ConstructionGoodsConfig';
 // session-static (architecture D4); throwaway BuildingFactory instances are
 // real objects (test design mocking posture — Three.js is never mocked).
 //
-// Boot-state board (real ConstructionGoodsConfig values): TinyHouse (2x2,
-// small) needs Bamboo 8 / Stone 4; MediumHouse (2x3, bigger) needs
-// Bamboo 12 / Stone 6 / Wood 6; the Bamboo plant resolves to [] → free.
+// Boot-state board (real ConstructionGoodsConfig values, CAV-041 scaffold
+// rate): TinyHouse (2x2, small) needs Bamboo 20 / Stone 4; MediumHouse (2x3,
+// bigger) needs Bamboo 30 / Stone 6 / Planks 6; the Bamboo plant resolves to
+// [] → free.
 
 function stockDouble(stock: (item: ItemIds) => number): jest.Mock {
   const spy = jest.fn(stock);

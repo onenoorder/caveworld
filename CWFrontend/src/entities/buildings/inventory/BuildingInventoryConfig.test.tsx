@@ -196,11 +196,11 @@ describe('Stoneworks recipe-driven slot layout (CAV-028 CFG-07)', () => {
   it('CFG-07b: construction staging is untouched — the Stoneworks stays the bigger tier', () => {
     // Arrange + Act + Assert — TC-C1's data face: the recipe re-layout does
     // not disturb construction goods (staging flows unchanged until state 4).
-    // The bigger tier is Bamboo 6 / Stone 6 / Planks 6, and the scaffolding
-    // Bamboo (width × height = 15 for the 3×5 Stoneworks) sums into the
-    // Bamboo line (21), unshifted first (the ConstructionGoodsConfig shape).
+        // The bigger tier is Bamboo 6 / Stone 6 / Planks 6, and the scaffolding
+    // Bamboo (4 per cell = 60 for the 3×5 Stoneworks, CAV-041) sums into the
+    // Bamboo line (66), unshifted first (the ConstructionGoodsConfig shape).
     expect(GetBuildingGoodsRequirements('Stoneworks', 5, 3)).toEqual([
-      { itemType: ItemIds.Bamboo, count: 21 },
+      { itemType: ItemIds.Bamboo, count: 66 },
       { itemType: ItemIds.Stone, count: 6 },
       { itemType: ItemIds.Planks, count: 6 },
     ]);

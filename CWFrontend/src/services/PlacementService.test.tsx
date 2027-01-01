@@ -497,7 +497,7 @@ describe('PlacementService.IsArmed (CAV-021 PLS)', () => {
 // creating a construction job (AC-3). The gate is read-only (R2/AC-5): no
 // write API on InventoryService is reachable. Requirements resolve from the
 // factory instance (name/width/height), so the real TinyHouse (2x2) needs
-// Bamboo 8 / Stone 4 per ConstructionGoodsConfig.
+// Bamboo 20 / Stone 4 per ConstructionGoodsConfig (CAV-041 scaffold rate).
 describe('PlacementService.TryBuild prerequisite gate (CAV-017 PS)', () => {
   function inventoryDouble(stock: (item: ItemIds) => number) {
     (InventoryService as any).Instance = {

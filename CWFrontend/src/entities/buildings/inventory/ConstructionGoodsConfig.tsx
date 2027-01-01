@@ -10,9 +10,10 @@ import { IInventory, STACK_SIZE_LIMIT } from './IInventory';
 // Approved formulas (story AC-4):
 //   - stairs: 1 Bamboo per stair tile (STAIR_TILE_GOODS — total scales with
 //     the tile count; the builder carries it himself, no staging host);
-//   - buildings: scaffolding Bamboo = width × height (computed, never a
-//     table entry), half of it refunded to stock when the scaffolding is
-//     removed;
+//   - buildings: scaffolding Bamboo = SCAFFOLD_BAMBOO_PER_CELL per cell
+//     (CAV-041: 4 — was width × height at 1/cell; computed, never a table
+//     entry), SCAFFOLD_REFUND_BAMBOO_PER_CELL per cell (2) refunded as
+//     carried goods when the scaffolding is removed (was half);
 //   - tier materials: small = Bamboo + Stone, bigger = + Planks, biggest
 //     = + Steel. (CAV-027 D1: the former Wood line is now Planks — same
 //     numeric id 0; construction consumes the processed good.)
@@ -76,8 +77,8 @@ export const BUILDING_SIZE_TIERS: Record<ConstructionGoodsName, SizeTier> = {
 
 // Tunable data edit (AC-4): how much of each good a tier needs. Provisional
 // values — changing a number is a data edit, no logic change. The Bamboo line
-// is the tier's own Bamboo (walls/floors); the scaffolding Bamboo (w×h) is
-// summed on top of it by GetBuildingGoodsRequirements.
+// is the tier's own Bamboo (walls/floors); the scaffolding Bamboo (4 per
+// cell, CAV-041) is summed on top of it by GetBuildingGoodsRequirements.
 export const TIER_GOODS_QUANTITIES: Record<SizeTier, GoodsRequirement[]> = {
   small: [
     { itemType: ItemIds.Bamboo, count: 4 },
@@ -100,8 +101,17 @@ export const TIER_GOODS_QUANTITIES: Record<SizeTier, GoodsRequirement[]> = {
 // Bamboo per stair tile. A data edit here re-points the stair supply chain.
 export const STAIR_TILE_GOODS: GoodsRequirement = { itemType: ItemIds.Bamboo, count: 1 };
 
-// Requirements for one construction site: scaffolding Bamboo (width × height)
-// merged with the tier list (Bamboo counts summed into one line item, tier
+// CAV-041: the single source of the scaffolding economics. The scaffold cost
+// is 4 Bamboo per building cell (was 1/cell) and its deconstruct refund is
+// 2 Bamboo per cell (was floor(w×h / 2)); the 50% charge-to-refund ratio is
+// intentionally preserved. BuildingConstructionJob (staging gate +
+// consumption) and DeconstructScaffoldingGoal (refund quota) must read these
+// constants so the requirement/consumption/refund math can never diverge.
+export const SCAFFOLD_BAMBOO_PER_CELL = 4;
+export const SCAFFOLD_REFUND_BAMBOO_PER_CELL = 2;
+
+// Requirements for one construction site: scaffolding Bamboo (per-cell rate
+// × width × height) merged with the tier list (Bamboo counts summed into one line item, tier
 // order preserved after it). Unknown/unconfigured name → [] → no prep job, no
 // gate — behavior identical to the pre-story code (fail-safe, AC-4). The 5
 // mine names short-circuit to MINE_GOODS (CAV-029): six Logs, no scaffolding
@@ -117,7 +127,7 @@ export function GetBuildingGoodsRequirements(name: string, width: number, height
     return [];
   }
 
-  let bambooTotal = width * height;
+  let bambooTotal = SCAFFOLD_BAMBOO_PER_CELL * width * height;
   const requirements: GoodsRequirement[] = [];
 
   for (const goods of TIER_GOODS_QUANTITIES[tier]) {

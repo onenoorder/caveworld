@@ -6,7 +6,7 @@ import { IGoal } from '_goals/index';
 import { ItemIds } from '_utilities/Enums';
 import { Inventory } from '_buildings/inventory/Inventory';
 import { IInventory } from '_buildings/inventory/IInventory';
-import { GetBuildingGoodsRequirements, GoodsRequirement, StagingSlotCount, CountItem } from '_buildings/inventory/ConstructionGoodsConfig';
+import { GetBuildingGoodsRequirements, GoodsRequirement, StagingSlotCount, CountItem, SCAFFOLD_BAMBOO_PER_CELL } from '_buildings/inventory/ConstructionGoodsConfig';
 
 class BuildingConstructionJob extends Job {
   building: IBuilding;
@@ -15,7 +15,9 @@ class BuildingConstructionJob extends Job {
   isMine: boolean;
 
   // CAV-023 (architecture D2): the goods surface of this story. Requirements
-  // are computed once in the ctor from (name, width, height); staging is a
+      // CAV-041: the scaffolding Bamboo rate (SCAFFOLD_BAMBOO_PER_CELL = 4 per
+  // cell; the deconstruct refund is 2 per cell) lives in ConstructionGoodsConfig.
+  // Requirements computed once in the ctor from (name, width, height); staging is a
   // plain Inventory domain object owned by the job (NOT the building — the
   // CAV-022 built-state gate on InventoryService.Add is never widened; the
   // only writer is DepositToInventory). Unconfigured types (mines, MainHouse)
@@ -57,8 +59,8 @@ class BuildingConstructionJob extends Job {
   // so only the remaining tier materials are required.
   AreGoodsStaged(): boolean {
     for (const requirement of this.requirements) {
-      const scaffoldBamboo = this.scaffoldGoodsConsumed && requirement.itemType === ItemIds.Bamboo
-        ? this.building.width * this.building.height
+            const scaffoldBamboo = this.scaffoldGoodsConsumed && requirement.itemType === ItemIds.Bamboo
+        ? SCAFFOLD_BAMBOO_PER_CELL * this.building.width * this.building.height
         : 0;
       if (CountItem(this.staging, requirement.itemType) < requirement.count - scaffoldBamboo) {
         return false;
@@ -68,8 +70,9 @@ class BuildingConstructionJob extends Job {
   }
 
   // CAV-023 (architecture D8): scaffold consumption — a one-shot at the
-  // scaffold→construct phase transition: exactly the w×h scaffolding Bamboo
-  // leaves staging (it becomes embodied in the placed scaffolding); the tier
+  // scaffold→construct phase transition: exactly the scaffolding Bamboo rate
+  // leaves staging (it becomes embodied in the placed scaffolding; the rate
+  // is SCAFFOLD_BAMBOO_PER_CELL per cell, CAV-041); the tier
   // materials — including the tier's own Bamboo — stay for construction. The
   // transition is observed where the phase is already observed (the Work
   // override); the flag makes it fire exactly once even across repeated Work
@@ -84,7 +87,7 @@ class BuildingConstructionJob extends Job {
     if (!bamboo || bamboo.count <= 0)
       return;
 
-    this.staging.Remove(ItemIds.Bamboo, this.building.width * this.building.height);
+    this.staging.Remove(ItemIds.Bamboo, SCAFFOLD_BAMBOO_PER_CELL * this.building.width * this.building.height);
   }
 
   Work(dwarf: IDwarf): IGoal | null {
