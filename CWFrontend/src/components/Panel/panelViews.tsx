@@ -15,6 +15,10 @@ import { IConstruction } from '_constructions/index';
 export interface BuildingPanelView {
   name: string;
   state: number;
+  // CAV-043: the building's own completion answer (IsFullyBuilt) — the
+  // projection ASKS the family, it never re-derives "built" from a raw
+  // state number (mines complete at state 6, not the base state 4).
+  isBuilt: boolean;
   slots: SlotView[];
   isHouse?: boolean;
   residents?: string[];
@@ -63,9 +67,14 @@ export function GetBuildingPanelView(building: IBuilding): BuildingPanelView {
       })
     : [];
 
-  return {
+    return {
     name: building.name,
     state: building.state,
+    // CAV-043: ASK the building instead of guessing from the state number.
+    // The panel layer holds no family branching; a family with a different
+    // completion state overrides IsFullyBuilt and this projection (and the
+    // panel) never change.
+    isBuilt: building.IsFullyBuilt(),
     slots: InventoryService.Instance.GetBuildingStock(building),
     isHouse,
     residents,

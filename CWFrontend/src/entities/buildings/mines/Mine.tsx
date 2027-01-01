@@ -83,11 +83,20 @@ abstract class Mine extends Building {
       }
     }
 
-    if (this.state < 6 && this.IsBuild()) {
+        if (this.state < 6 && this.IsBuild()) {
       this.state = 6;
       (this.object.material as MeshBasicMaterial).map =
         TextureService.Instance.GetMineTexture(this.name);
     }
+  }
+
+  // CAV-043: the mine's OWN completion answer — state 6, the last of
+  // Build's six construction stages, the same gate EnsureProductionJob
+  // uses (the MK-02 precedent: the factory state-4 gate is NOT the mine
+  // gate). A mine mid-construction at state 4 answers false, so the panel
+  // correctly keeps showing "Under construction".
+  IsFullyBuilt(): boolean {
+    return this.state === 6;
   }
 
   // CAV-030 (architecture D3): idempotent self-registration at the MINE

@@ -89,8 +89,20 @@ abstract class Building implements IBuilding {
     }
   }
 
-  IsBuild(): boolean {
+    IsBuild(): boolean {
     return this.buildProgress >= this.buildTotal;
+  }
+
+  // CAV-043: completion of the STANDARD Build() path — houses, factories,
+  // storages and plants complete at state 4, so the base answer is
+  // state === 4. Born-built MainHouse (state 4, buildProgress 0) answers
+  // true BY DESIGN: the question is "fully built?", and IsBuild() is NOT
+  // that answer — it is progress-based and stays false forever on
+  // MainHouse (the CAV-022 trap the InventoryService comments document).
+  // Identical to the panel's former raw `state === 4` check for every
+  // non-mine family: zero behavior change on this path.
+  IsFullyBuilt(): boolean {
+    return this.state === 4;
   }
 
   // CAV-034 (architecture D1): the single write path for the operational

@@ -35,8 +35,11 @@ function makeBuilding(slots: SlotView[] = [], state = 4): IBuilding {
     GetDoorPosition: () => new Vector3(),
     GetLeftCorner: () => new Vector3(),
     GetRightCorner: () => new Vector3(),
-    Build: () => undefined,
+        Build: () => undefined,
     IsBuild: () => true,
+    // CAV-043: every IBuilding double must answer the completion question
+    // (the projection calls IsFullyBuilt directly — no family branching).
+    IsFullyBuilt: () => true,
     BuildObject: () => ({}) as any,
     Destroy: () => undefined,
     Tick: () => undefined,
@@ -137,8 +140,32 @@ describe('GetBuildingPanelView (PVW)', () => {
 
     const view = GetBuildingPanelView(house);
 
-    expect(view.isHouse).toBe(true);
+        expect(view.isHouse).toBe(true);
     expect(view.residents).toEqual(['Red Dwarf #1', 'Green Dwarf #2']);
+  });
+
+  it('PVW-12 (CAV-043): isBuilt mirrors IsFullyBuilt — the view asks, never re-derives', () => {
+    // Arrange — REAL family instances: a built mine answers state 6, a
+    // mine at the FACTORY state 4 answers false (the CAV-043 bug shape),
+    // and a Woodworks at the base state 4 answers true.
+    stubInventoryService([]);
+    const builtMine = new CoalMine(new Vector3(0, 0, 0));
+    builtMine.state = 6;
+    const midConstructionMine = new CoalMine(new Vector3(0, 0, 0));
+    midConstructionMine.state = 4;
+    const builtFactory = new Woodworks(new Vector3(0, 0, 0));
+    builtFactory.state = 4;
+
+    // Act
+    const mineView = GetBuildingPanelView(builtMine);
+    const midView = GetBuildingPanelView(midConstructionMine);
+    const factoryView = GetBuildingPanelView(builtFactory);
+
+    // Assert — the projection is the method's answer verbatim, for every
+    // family; the panel layer holds no state arithmetic of its own.
+    expect(mineView.isBuilt).toBe(true);
+    expect(midView.isBuilt).toBe(false);
+    expect(factoryView.isBuilt).toBe(true);
   });
 });
 

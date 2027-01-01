@@ -22,9 +22,15 @@ export interface IBuilding extends ITickableEntity, IWithTextureService {
   // subclass is toggleable by inheritance alone.
   isFactory?: boolean;
 
-  GetDoorPosition(): Vector3;
+    GetDoorPosition(): Vector3;
   GetLeftCorner(): Vector3;
   GetRightCorner(): Vector3;
   Build(delta: number): void;
   IsBuild(): boolean;
+  // CAV-043: the panel projection asks this — "is the building FULLY built
+  // in its family's own terms?" The base answers for the standard Build()
+  // path (state 4); families with a deeper construction ladder (mines
+  // complete at state 6) override it. Completion is never re-derived from
+  // a raw state number in the view layer.
+  IsFullyBuilt(): boolean;
 }

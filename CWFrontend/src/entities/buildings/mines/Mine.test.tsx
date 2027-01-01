@@ -123,7 +123,22 @@ describe('Mine production registration (CAV-030 MK)', () => {
     expect(job.building).toBe(mine);
     expect(job.dwarfsLimit).toBe(1);
     expect(job.IsCompleted()).toBe(false);
-    expect(job.recipe).toBe(mine.recipe);
+        expect(job.recipe).toBe(mine.recipe);
+  });
+
+  it('MK-04 (CAV-043): IsFullyBuilt answers the MINE gate — state 4 false mid-construction, state 6 true built', () => {
+    // Arrange - a Coalmine forced to the FACTORY completion state (the
+    // MK-02 shape) and one driven through the real six-stage build.
+    const midConstruction = new CoalMine(new Vector3(0, 0, 0));
+    midConstruction.state = 4;
+    const built = buildMine(new CoalMine(new Vector3(0, 0, 0)));
+
+    // Act + Assert - the mine override: state 6 is "fully built", the
+    // factory's state 4 is NOT (a mine at 4 is ~4/6 through construction).
+    expect(midConstruction.state).toBe(4);
+    expect(midConstruction.IsFullyBuilt()).toBe(false);
+    expect(built.state).toBe(6);
+    expect(built.IsFullyBuilt()).toBe(true);
   });
 });
 

@@ -31,6 +31,8 @@ function makeView(overrides: Partial<BuildingPanelView> = {}): BuildingPanelView
   return {
     name: 'Woodworks',
     state: 4,
+    // CAV-043: the status row renders the projection's isBuilt, not state.
+    isBuilt: true,
     slots: makeSlots(),
     isHouse: false,
     residents: [],

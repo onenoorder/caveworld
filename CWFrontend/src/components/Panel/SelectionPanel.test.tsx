@@ -8,6 +8,7 @@ import { SelectableEntity } from '_services/InteractionService';
 import SelectionPanel from './SelectionPanel';
 import { IBuilding, SlotView, SlotStatus } from '_buildings/index';
 import { Woodworks } from '_buildings/factories/Woodworks';
+import { CoalMine } from '_buildings/mines/CoalMine';
 import { IDwarf } from '_dwarfs/index';
 import { ItemIds, DwarfKind } from '_utilities/Enums';
 import { Vector3 } from 'three';
@@ -63,8 +64,11 @@ function makeBuilding(slots: SlotView[]): IBuilding {
     GetDoorPosition: () => new Vector3(),
     GetLeftCorner: () => new Vector3(),
     GetRightCorner: () => new Vector3(),
-    Build: () => undefined,
+        Build: () => undefined,
     IsBuild: () => true,
+    // CAV-043: the double answers the completion question — GetBuildingPanelView
+    // calls IsFullyBuilt on every selected building (born-built MainHouse shape).
+    IsFullyBuilt: () => true,
     BuildObject: () => ({}) as any,
     Destroy: () => undefined,
     Tick: () => undefined,
@@ -236,6 +240,27 @@ describe('SelectionPanel (SPN)', () => {
     // flag actually flipped (the whole write path, end to end).
     expect(setSpy).toHaveBeenCalledWith(false);
     expect(woodworks.isOperational).toBe(false);
+  });
+
+  // CAV-043: the end-to-end shape — a built mine selected in the live panel
+  // shows the mine's OWN completion answer (state 6 → "Built"), not the
+  // panel's former state-4 guess.
+  it('SPN-09 (CAV-043): a built mine panel shows Built; a mine at state 4 shows Under construction', () => {
+    // Arrange — REAL mine instances (the projection calls IsFullyBuilt on
+    // the selection; a state-6 mine is the bug's failing shape).
+    stubSeams();
+    const builtMine = new CoalMine(new Vector3(0, 0, 0));
+    builtMine.state = 6;
+    const midConstructionMine = new CoalMine(new Vector3(0, 0, 0));
+    midConstructionMine.state = 4;
+    const { select } = setupInteractionDouble(null);
+
+    // Act + Assert — built: the mine answers true, the row says Built.
+    render(<SelectionPanel />);
+    act(() => select(builtMine));
+    expect(screen.getByText('Built')).toBeInTheDocument();
+    act(() => select(midConstructionMine));
+    expect(screen.getByText('Under construction')).toBeInTheDocument();
   });
 
   it('SPN-06: a dwarf selection renders the Goal and Job rows (CAV-033)', () => {

@@ -57,9 +57,9 @@ export function BuildingInventoryView({ view, onSetOperational }: BuildingInvent
   return (
     <ul className="panel__rows" data-testid="building-rows" style={{ listStyle: 'none', margin: 0, padding: 0, overflowY: 'auto' }}>
       {view.slots.length > 0 && (
-        <li className="row" data-building-state={view.state === 4 ? 'built' : 'under-construction'} style={rowStyle}>
+        <li className="row" data-building-state={view.isBuilt ? 'built' : 'under-construction'} style={rowStyle}>
           <span className="row__label" style={labelStyle}>Status</span>
-          <span className="row__value" style={valueStyle}>{view.state === 4 ? 'Built' : 'Under construction'}</span>
+          <span className="row__value" style={valueStyle}>{view.isBuilt ? 'Built' : 'Under construction'}</span>
         </li>
       )}
       {view.canToggle && (
