@@ -100,6 +100,12 @@ describe('ClassifyEntity (D2)', () => {
     expect(ClassifyEntity(makeDwarf(0, 0))).toBe('dwarf');
   });
 
+  it('classifies a construction marker as a selectable job', () => {
+    const marker = { ...makeStair(3, 3), job: { name: 'Dig' } } as IEntity;
+
+    expect(ClassifyEntity(marker)).toBe('job');
+  });
+
   it('classifies anything else as other', () => {
     expect(ClassifyEntity(makeStair(0, 0))).toBe('other');
   });
@@ -153,6 +159,16 @@ describe('InteractionService (INT)', () => {
     expect(service.selectedEntity).toBe(building);
     expect((EntityService.Instance as any).GetEntityAtPosition).toHaveBeenCalledTimes(1);
     expect((EntityService.Instance as any).GetEntityAtPosition).toHaveBeenCalledWith(new Vector3(6, 6, 0));
+  });
+
+  it('selects a construction marker returned by the entity lookup', () => {
+    const service = setup();
+    const marker = { ...makeStair(3, 3), job: { name: 'Dig' } } as IEntity;
+    stubEntityService(marker);
+
+    expect(service.TryInteract(new Vector3(3, 3, 0))).toBe(true);
+    expect(service.selectedEntity).toBe(marker);
+    expect(AttachReticle).toHaveBeenCalledWith(marker);
   });
 
   it('INT-03: TryInteract on empty ground deselects and returns false', () => {

@@ -38,6 +38,8 @@ function makeDwarfView(overrides: Partial<DwarfPanelView> = {}): DwarfPanelView 
     carriedItem: ItemIds.Stone,
     carriedCount: 3,
     homeName: 'SmallHouse',
+    goalLabel: 'Dig Down',
+    jobLabel: 'TinyHouse',
     ...overrides,
   };
 }
@@ -226,11 +228,64 @@ describe('DwarfCarriedView (DCV)', () => {
     expect(screen.getByText('SmallHouse')).toBeInTheDocument();
   });
 
-  it('DCV-06: renders Homeless for a dwarf without a home', () => {
+    it('DCV-06: renders Homeless for a dwarf without a home', () => {
     const view = makeDwarfView({ homeName: null });
 
     render(<DwarfCarriedView view={view} />);
 
     expect(screen.getByText('Homeless')).toBeInTheDocument();
+  });
+
+  it('DCV-07: renders the Goal row with the view-model label (CAV-033)', () => {
+    // Arrange
+    const view = makeDwarfView({ goalLabel: 'Dig Down' });
+
+    // Act
+    const { container } = render(<DwarfCarriedView view={view} />);
+
+    // Assert — stable machine-readable hook + the active goal verbatim.
+    expect(screen.getByText('Goal')).toBeInTheDocument();
+    expect(container.querySelector('[data-goal]')).not.toBeNull();
+    expect(container.querySelector('[data-goal]')!.textContent).toBe('GoalDig Down');
+  });
+
+  it('DCV-10: wraps a full goal path so the selected view can show every level', () => {
+    const view = makeDwarfView({ goalLabel: 'Construction > Hauling > WalkLeft' });
+
+    const { container } = render(<DwarfCarriedView view={view} />);
+
+    const row = container.querySelector('[data-goal]') as HTMLElement;
+    const value = row.querySelector('.row__value') as HTMLElement;
+    expect(row.style.height).toBe('auto');
+    expect(value.textContent).toBe('Construction > Hauling > WalkLeft');
+    expect(value.style.whiteSpace).toBe('normal');
+  });
+
+  it('DCV-08: renders the Job row with the view-model label (CAV-033)', () => {
+    // Arrange
+    const view = makeDwarfView({ jobLabel: 'TinyHouse' });
+
+    // Act
+    const { container } = render(<DwarfCarriedView view={view} />);
+
+    // Assert
+    expect(screen.getByText('Job')).toBeInTheDocument();
+    expect(container.querySelector('[data-job]')).not.toBeNull();
+    expect(container.querySelector('[data-job]')!.textContent).toBe('JobTinyHouse');
+  });
+
+  it('DCV-09: an idle dwarf renders the dim Idle/None states (CAV-033)', () => {
+    // Arrange — goal 'Idle' (mapper fallback), job 'None' (null job).
+    const view = makeDwarfView({ goalLabel: 'Idle', jobLabel: 'None' });
+
+    // Act
+    const { container } = render(<DwarfCarriedView view={view} />);
+
+    // Assert — the explicit fallback states, same honesty rule as
+    // Empty-handed/Homeless; the dim register is the Empty-handed styling.
+    expect(screen.getByText('Idle')).toBeInTheDocument();
+    expect(screen.getByText('None')).toBeInTheDocument();
+    expect(container.querySelector('[data-goal]')!.textContent).toBe('GoalIdle');
+    expect(container.querySelector('[data-job]')!.textContent).toBe('JobNone');
   });
 });

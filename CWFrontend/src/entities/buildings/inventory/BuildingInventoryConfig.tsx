@@ -10,20 +10,18 @@
 // CAV-028 (architecture D1): the Stoneworks follows - its 2 input + 2 output
 // layout resolves through the recipe; the plain table loses its row.
 
-import { GetProductionRecipe, GetInputSlotCount } from './ProductionRecipes';
+import { GetProductionRecipe } from './ProductionRecipes';
 
 // The 19 construction catalogue names (plants are deliberately absent).
-// The Woodworks, Stoneworks, and Steelworks stay in the union: their slot
-// counts still resolve by name, through the recipes instead of the count
-// table (CAV-031 — the legacy Steelworks row leaves the table, the
-// single-source-of-truth precedent).
+// The Woodworks and Stoneworks stay in the union: their slot counts still
+// resolve by name, through the recipes instead of the count table.
 export type InventoryBuildingName =
   'MainHouse' | 'TinyHouse' | 'SmallHouse' | 'MediumHouse' | 'BigHouse' | 'HugeHouse'
   | 'SmallStorageHouse' | 'MediumStorageHouse' | 'BigStorageHouse'
   | 'Woodworks' | 'Stoneworks' | 'Steelworks' | 'Waterworks' | 'ToolFactory'
   | 'CogwheelFactory' | 'FoodFactory' | 'CharcoalBurner' | 'Laboratory' | 'CrystalLoadingstation';
 
-export const BUILDING_SLOT_COUNTS: Record<Exclude<InventoryBuildingName, 'Woodworks' | 'Stoneworks' | 'Steelworks'>, number> = {
+export const BUILDING_SLOT_COUNTS: Record<Exclude<InventoryBuildingName, 'Woodworks' | 'Stoneworks'>, number> = {
   MainHouse: 10,
   TinyHouse: 2,
   SmallHouse: 4,
@@ -33,6 +31,7 @@ export const BUILDING_SLOT_COUNTS: Record<Exclude<InventoryBuildingName, 'Woodwo
   SmallStorageHouse: 12,
   MediumStorageHouse: 24,
   BigStorageHouse: 48,
+  Steelworks: 8,
   Waterworks: 8,
   ToolFactory: 8,
   CogwheelFactory: 8,
@@ -49,10 +48,7 @@ export const BUILDING_SLOT_COUNTS: Record<Exclude<InventoryBuildingName, 'Woodwo
 export function GetSlotCount(name: string): number {
   const recipe = GetProductionRecipe(name);
   if (recipe) {
-    // CAV-031 (architecture D2): input slots resolve through the recipe's
-    // input shape - one slot per multi-input entry, the legacy inputSlots
-    // count otherwise; plus the output slots either way.
-    return GetInputSlotCount(recipe) + recipe.outputSlots;
+    return recipe.inputSlots + recipe.outputSlots;
   }
   const counts: Record<string, number> = BUILDING_SLOT_COUNTS;
   return counts[name] || 0;

@@ -1,9 +1,10 @@
 import React from 'react';
-import { act, render, screen, fireEvent } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 // Import order matters: entering the buildings -> services -> factories ->
 // houses cycle from the services side first is the established convention
 // (InventoryService.test / InteractionService.test).
 import { InteractionService, InventoryService, EntityService } from '_services/index';
+import { SelectableEntity } from '_services/InteractionService';
 import SelectionPanel from './SelectionPanel';
 import { IBuilding, SlotView, SlotStatus } from '_buildings/index';
 import { Woodworks } from '_buildings/factories/Woodworks';
@@ -21,11 +22,18 @@ import { Vector3 } from 'three';
 // needs RegisterSelectionListener + selectedEntity; Select/Deselect are
 // simulated by invoking the captured listeners directly (the service's
 // notification policy is pinned by the INT suite).
-function setupInteractionDouble(initial: IBuilding | IDwarf | null = null) {
-  const listeners: Array<(entity: IBuilding | IDwarf | null) => void> = [];
+function setupInteractionDouble(initial: SelectableEntity | null = null) {
+  const listeners: Array<(entity: SelectableEntity | null) => void> = [];
+  const select = (entity: SelectableEntity | null) => {
+    (InteractionService as any).Instance.selectedEntity = entity;
+    for (const listener of listeners)
+      listener(entity);
+  };
+  const selectEntity = jest.fn(select);
   (InteractionService as any).Instance = {
     selectedEntity: initial,
-    RegisterSelectionListener: jest.fn((listener: (entity: IBuilding | IDwarf | null) => void) => {
+    Select: selectEntity,
+    RegisterSelectionListener: jest.fn((listener: (entity: SelectableEntity | null) => void) => {
       listeners.push(listener);
       return () => {
         const index = listeners.indexOf(listener, 0);
@@ -36,11 +44,8 @@ function setupInteractionDouble(initial: IBuilding | IDwarf | null = null) {
   };
   return {
     listeners,
-    select: (entity: IBuilding | IDwarf | null) => {
-      (InteractionService as any).Instance.selectedEntity = entity;
-      for (const listener of listeners)
-        listener(entity);
-    },
+    select,
+    selectEntity,
   };
 }
 
@@ -73,8 +78,11 @@ function makeDwarf(): IDwarf {
     height: 1,
     width: 1,
     kind: DwarfKind.RED,
+    home: null,
     carriedItem: ItemIds.Stone,
     carriedCount: 3,
+    goal: { GetName: () => 'Dig Down' } as any,
+    job: { name: 'TinyHouse' } as any,
     BuildObject: () => ({}) as any,
     Destroy: () => undefined,
     Tick: () => undefined,
@@ -83,14 +91,21 @@ function makeDwarf(): IDwarf {
 
 // GetBuildingPanelView/GetDwarfPanelView read the two seams; double them so
 // the SPN suite tests the panel's own bridge/render behavior only.
-function stubSeams(dwarfs: IDwarf[] = []) {
+function stubSeams(
+  dwarfs: IDwarf[] = [],
+  targets: { buildings?: IBuilding[]; constructions?: any[] } = {},
+) {
   (InventoryService as any).Instance = {
     GetBuildingStock: jest.fn(() => [
       { itemType: ItemIds.Planks, count: 20, status: SlotStatus.Partial },
       { itemType: null, count: 0, status: SlotStatus.Empty },
     ]),
   };
-  (EntityService as any).Instance = { dwarfs };
+  (EntityService as any).Instance = {
+    dwarfs,
+    buildings: targets.buildings ?? [],
+    constructions: targets.constructions ?? [],
+  };
 }
 
 describe('SelectionPanel (SPN)', () => {
@@ -221,5 +236,68 @@ describe('SelectionPanel (SPN)', () => {
     // flag actually flipped (the whole write path, end to end).
     expect(setSpy).toHaveBeenCalledWith(false);
     expect(woodworks.isOperational).toBe(false);
+  });
+
+  it('SPN-06: a dwarf selection renders the Goal and Job rows (CAV-033)', () => {
+    // Arrange — the double carries goal {GetName: 'Dig Down'} and job
+    // {name: 'TinyHouse'}; the live bridge must map and render both rows.
+    const dwarf = makeDwarf();
+    const { select } = setupInteractionDouble(null);
+    stubSeams([dwarf]);
+
+    // Act
+    render(<SelectionPanel />);
+    act(() => select(dwarf));
+
+    // Assert — CAV-033 rows visible end-to-end through the panel root.
+    expect(screen.getByText('Goal')).toBeInTheDocument();
+    expect(screen.getByText('Dig Down')).toBeInTheDocument();
+    expect(screen.getByText('Job')).toBeInTheDocument();
+    expect(screen.getByText('TinyHouse')).toBeInTheDocument();
+  });
+
+  it('SPN-07: Job and Home buttons select their associated building', () => {
+    const dwarf = makeDwarf();
+    const building = makeBuilding([]);
+    building.name = 'TinyHouse';
+    const home = makeBuilding([]);
+    home.name = 'SmallHouse';
+    dwarf.job = { name: 'TinyHouse', building } as any;
+    dwarf.home = home as any;
+    const { select, selectEntity } = setupInteractionDouble(null);
+    stubSeams([dwarf]);
+
+    render(<SelectionPanel />);
+    act(() => select(dwarf));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Select job TinyHouse' }));
+    expect(selectEntity).toHaveBeenLastCalledWith(building);
+
+    act(() => select(dwarf));
+    fireEvent.click(screen.getByRole('button', { name: 'Select home SmallHouse' }));
+    expect(selectEntity).toHaveBeenLastCalledWith(home);
+  });
+
+  it('SPN-08: a job without a building selects its construction marker', () => {
+    const dwarf = makeDwarf();
+    const job = { name: 'Dig', position: new Vector3(3, 4, 0) };
+    const marker = {
+      job,
+      position: job.position,
+      height: 1,
+      width: 1,
+      object: {},
+    };
+    dwarf.job = job as any;
+    const { select, selectEntity } = setupInteractionDouble(null);
+    stubSeams([dwarf], { constructions: [marker] });
+
+    render(<SelectionPanel />);
+    act(() => select(dwarf));
+    fireEvent.click(screen.getByRole('button', { name: 'Select job Dig' }));
+
+    expect(selectEntity).toHaveBeenLastCalledWith(marker);
+    expect(screen.getByTestId('selection-panel')).toHaveAttribute('data-entity-view', 'job');
+    expect(screen.getByText('Dig')).toBeInTheDocument();
   });
 });

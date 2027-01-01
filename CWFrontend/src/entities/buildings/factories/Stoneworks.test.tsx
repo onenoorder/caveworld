@@ -503,14 +503,13 @@ describe('Stoneworks production (CAV-028 WDK/PJ)', () => {
     stoneworks.Tick(0.016);
     const job = JobService.Instance.jobs[0] as ProductionJob;
 
-        // Act + Assert
+    // Act + Assert
     expect(job.recipe).toBe(stoneworks.recipe);
     expect(job.name).toBe('Stoneworks');
     expect(job.position).toEqual(stoneworks.position);
     expect(job.height).toBe(3);
     expect(job.width).toBe(5);
   });
-
   it('TC-J7: SetProcessingFrame ignores frame paints below state 4 (the pre-completion guard)', () => {
     // Arrange — a pre-completion Stoneworks with a bare mesh stub. Every
     // public path gates frame painting on state 4 (AdvanceProcessingFrame
@@ -554,6 +553,6 @@ describe('Stoneworks production (CAV-028 WDK/PJ)', () => {
     // Assert — nothing consumed, nothing produced, accumulator untouched.
     expect(InventoryService.Instance.Count(stoneworks, ItemIds.Stone)).toBe(1);
     expect(InventoryService.Instance.Count(stoneworks, ItemIds.Brick)).toBe(0);
-        expect(stoneworks.processingElapsed).toBe(frozenAt);
+    expect(stoneworks.processingElapsed).toBe(frozenAt);
   });
 });

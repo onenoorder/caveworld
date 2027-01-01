@@ -16,6 +16,12 @@ import { IDwarf } from '_dwarfs/index';
 // defense-in-depth Work null, one-shot scaffold consumption at the phase
 // transition, and ConstructBuildingGoal never running while goods are
 // missing (AC-2: buildProgress does not advance).
+//
+// CAV-036 pins: the rule "scaffold can only begin when all the Scaffold
+// goods are hauled to the building". BCJ-17 isolates the w*h scaffolding
+// Bamboo from the tier materials (a complete tier never starts scaffolding
+// on its own), BCJ-18 pins the gate opening exactly at the merged-line
+// boundary with the scaffolding phase as the first handed-out goal.
 
 function makeDwarf(): IDwarf {
   const dwarf = {
@@ -404,8 +410,55 @@ describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
       expect(mine.IsFull()).toBe(true);
       mine.staging.Add(ItemIds.Log, 6);
       expect(mine.IsFull()).toBe(false);
-      mine.AddDwarf(dwarf);
+            mine.AddDwarf(dwarf);
       expect(mine.IsFull()).toBe(true);
+    });
+  });
+
+  describe('CAV-036: scaffold begins only when all Scaffold goods are hauled', () => {
+    it('BCJ-17: complete tier goods alone never start scaffolding (w*h Bamboo isolation)', () => {
+      // Arrange — the TinyHouse tier materials (Bamboo 4 + Stone 4) staged
+      // in full, but the w*h = 4 scaffolding Bamboo still missing: staging
+      // holds 4 of the merged Bamboo line's 8.
+      const job = new BuildingConstructionJob(new TinyHouse(new Vector3(8, 8, 0)));
+      job.staging.Add(ItemIds.Bamboo, 4);
+      job.staging.Add(ItemIds.Stone, 4);
+      const dwarf = makeDwarf();
+
+      // Act + Assert — the scaffolding phase is unreachable: no goal, no
+      // task popped, invisible to dispatch, buildProgress still 0. The
+      // tier's own Bamboo does not double as the scaffolding Bamboo.
+      expect(job.AreGoodsStaged()).toBe(false);
+      expect(job.IsFull()).toBe(true);
+      expect(job.Work(dwarf)).toBeNull();
+      expect(job.tasks.Size()).toBe(7);
+    });
+
+    it('BCJ-18: the gate opens exactly at the merged Bamboo boundary and scaffolding is the first phase', () => {
+      // Arrange — Bamboo 7 (one short of 4 scaffolding + 4 tier), Stone full.
+      const job = new BuildingConstructionJob(new TinyHouse(new Vector3(8, 8, 0)));
+      job.staging.Add(ItemIds.Bamboo, 7);
+      job.staging.Add(ItemIds.Stone, 4);
+      const dwarf = makeDwarf();
+
+      // Act — one more hauled Bamboo completes the Scaffold goods.
+      job.staging.Add(ItemIds.Bamboo, 1);
+
+      // Assert — the very first handed-out goal is the scaffolding phase.
+      expect(job.AreGoodsStaged()).toBe(true);
+      expect(job.Work(dwarf)).toBeInstanceOf(ConstructScaffoldingGoal);
+    });
+
+    it('BCJ-19: partial staging keeps scaffolding unreachable for mines too (six-Log rule)', () => {
+      // Arrange — a mine needs exactly six hauled Logs.
+      const job = new BuildingConstructionJob(new CoalMine(new Vector3(4, 4, 0)));
+      const dwarf = makeDwarf();
+
+      // Act + Assert — five Logs: gated; the sixth opens the plain build.
+      job.staging.Add(ItemIds.Log, 5);
+      expect(job.Work(dwarf)).toBeNull();
+      job.staging.Add(ItemIds.Log, 1);
+      expect(job.Work(dwarf)).toBeInstanceOf(ConstructBuildingGoal);
     });
   });
 });

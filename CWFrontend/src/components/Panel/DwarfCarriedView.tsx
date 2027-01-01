@@ -3,11 +3,15 @@ import { DwarfPanelView } from './panelViews';
 import { DwarfKind } from '_utilities/Enums';
 import { ItemIds } from '_utilities/Enums';
 
-// CAV-021 (UX design): the dwarf panel body — exactly two rows (Kind and
-// Carried) inside a 3px kind-color left-border accent on the body container
-// (one accent, never per-row stripes). Carried format is the CAV-019 UD2
-// contract verbatim: `${count} × ${item}`; the explicit empty-handed state
-// renders for carriedCount === 0 AND for the absent-contract fallback (D6).
+// CAV-021 (UX design): the dwarf panel body — the Kind and Carried rows plus
+// the CAV-033 state rows (Goal and Job) inside a 3px kind-color left-border
+// accent on the body container (one accent, never per-row stripes). Carried
+// format is the CAV-019 UD2 contract verbatim: `${count} × ${item}`; the
+// explicit empty-handed state renders for carriedCount === 0 AND for the
+// absent-contract fallback (D6). CAV-033: Goal/Job render the view-model
+// labels; the mapper's fallbacks ('Idle' goal / 'None' job) render as the
+// dim explicit states. Job and Home rows are selectable when their targets
+// exist.
 
 const COLORS = {
   parchment: '#f4e8c8',
@@ -46,7 +50,13 @@ function CarriedRow({ view }: { view: DwarfPanelView }): JSX.Element {
   );
 }
 
-export function DwarfCarriedView({ view }: { view: DwarfPanelView }): JSX.Element {
+interface DwarfCarriedViewProps {
+  view: DwarfPanelView;
+  onSelectJob?: () => void;
+  onSelectHome?: () => void;
+}
+
+export function DwarfCarriedView({ view, onSelectJob, onSelectHome }: DwarfCarriedViewProps): JSX.Element {
   return (
     <div className="panel__body" data-dwarf-kind={view.kind} style={{ borderLeft: `3px solid ${KIND_ACCENTS[view.kind]}` }}>
       <ul className="panel__rows" style={{ listStyle: 'none', margin: 0, padding: 0 }}>
@@ -54,14 +64,48 @@ export function DwarfCarriedView({ view }: { view: DwarfPanelView }): JSX.Elemen
           <span className="row__label" style={labelStyle}>Kind</span>
           <span className="row__value" data-dwarf-kind style={valueStyle}>{view.kindLabel}</span>
         </li>
-        <li className="row row--home" data-home style={rowStyle}>
-          <span className="row__label" style={labelStyle}>Home</span>
+        <li
+          className="row row--goal"
+          data-goal
+          style={{ ...rowStyle, height: 'auto', alignItems: 'flex-start', paddingTop: 6, paddingBottom: 6 }}
+        >
+          <span className="row__label" style={labelStyle}>Goal</span>
           <span
             className="row__value"
-            style={view.homeName ? valueStyle : { ...valueStyle, color: COLORS.parchmentDim }}
+            style={{
+              ...valueStyle,
+              whiteSpace: 'normal',
+              overflowWrap: 'anywhere',
+              textAlign: 'right',
+              ...(view.goalLabel === 'Idle' ? { color: COLORS.parchmentDim } : {}),
+            }}
           >
-            {view.homeName ?? 'Homeless'}
+            {view.goalLabel}
           </span>
+        </li>
+        <li className="row row--job" data-job style={rowStyle}>
+          <span className="row__label" style={labelStyle}>Job</span>
+          {onSelectJob ? (
+            <button type="button" className="row__value row__value--link" aria-label={`Select job ${view.jobLabel}`} onClick={onSelectJob} style={linkStyle}>
+              {view.jobLabel}
+            </button>
+          ) : (
+            <span className="row__value" style={view.jobLabel === 'None' ? { ...valueStyle, color: COLORS.parchmentDim } : valueStyle}>
+              {view.jobLabel}
+            </span>
+          )}
+        </li>
+        <li className="row row--home" data-home style={rowStyle}>
+          <span className="row__label" style={labelStyle}>Home</span>
+          {onSelectHome && view.homeName ? (
+            <button type="button" className="row__value row__value--link" aria-label={`Select home ${view.homeName}`} onClick={onSelectHome} style={linkStyle}>
+              {view.homeName}
+            </button>
+          ) : (
+            <span className="row__value" style={view.homeName ? valueStyle : { ...valueStyle, color: COLORS.parchmentDim }}>
+              {view.homeName ?? 'Homeless'}
+            </span>
+          )}
         </li>
         <CarriedRow view={view} />
       </ul>
@@ -88,6 +132,17 @@ const valueStyle: React.CSSProperties = {
   marginLeft: 'auto',
   color: COLORS.parchment,
   whiteSpace: 'nowrap',
+};
+
+const linkStyle: React.CSSProperties = {
+  ...valueStyle,
+  border: 0,
+  padding: 0,
+  background: 'none',
+  font: 'inherit',
+  textDecoration: 'underline',
+  textUnderlineOffset: 2,
+  cursor: 'pointer',
 };
 
 export default DwarfCarriedView;

@@ -7,10 +7,9 @@ import { CoalMine } from './CoalMine';
 import { IronMine } from './IronMine';
 import { GoldMine } from './GoldMine';
 import { ItemIds } from '_utilities/Enums';
-import { SmallStorageHouse } from '_buildings/index';
 import {
   SECONDS_PER_INPUT_MINE, SECONDS_PER_OUTPUT_DRIP_MINE, OUTPUT_PER_INPUT_MINE,
-  MINE_START_THRESHOLD_LOGS, MINE_LIFETIME_OUTPUT,
+  MINE_START_THRESHOLD_LOGS,
 } from '_buildings/inventory/ProductionRecipes';
 import { ProductionJob } from '_jobs/index';
 import { IDwarf } from '_dwarfs/index';
@@ -671,154 +670,7 @@ describe('Ironmine parity (CAV-030 MP, AC-4)', () => {
     const mine = buildMine(new IronMine(new Vector3(0, 0, 0)));
 
     // Act + Assert - the output rows accept only the recipe's ore.
-        expect(InventoryService.Instance.Add(mine, ItemIds.Coal, 1)).toEqual({ accepted: 0, rejected: 1 });
+    expect(InventoryService.Instance.Add(mine, ItemIds.Coal, 1)).toEqual({ accepted: 0, rejected: 1 });
     expect(InventoryService.Instance.Add(mine, ItemIds.Iron, 1)).toEqual({ accepted: 1, rejected: 0 });
-  });
-});
-
-// CAV-032 test design suite MDEP - mine depletion and the haul-out closure.
-// The lifetime cap is driven through the REAL production loop (produce,
-// haul out, refill fuel) because the 2 output slots only ever hold 128 of
-// the 1024 lifetime items - a mine can only reach the cap through the
-// continuous haul-out the worker cycle performs.
-describe('Mine depletion and haul-out closure (CAV-032 MDEP)', () => {
-  beforeEach(() => {
-    setupTextureDouble();
-    JobService.Setup();
-    InventoryService.Setup();
-  });
-
-  // A built storage house receiving the haul-out (the worker's store leg).
-  function makeStorage(): SmallStorageHouse {
-    const storage = new SmallStorageHouse(new Vector3(8, 8, 0));
-    storage.state = 4;
-    return storage;
-  }
-
-  // The worker's haul-out cycle as one step: move every item the mine holds
-  // into the storage (Transfer = the InventoryService capacity-first move).
-  // Zero progress throws - a full storage must never spin the fixture.
-  function drainMine(mine: Mine, storage: SmallStorageHouse): void {
-    const recipe = mine.recipe as {
-      inputItem: ItemIds; outputItem: ItemIds;
-    };
-    for (const item of [recipe.outputItem, recipe.inputItem]) {
-      let stock = InventoryService.Instance.Count(mine, item);
-      while (stock > 0) {
-        const before = InventoryService.Instance.Count(storage, item);
-        InventoryService.Instance.Transfer(mine, storage, item, stock);
-        if (InventoryService.Instance.Count(storage, item) === before) {
-          throw new Error(`drain fixture stalled - storage full for ${ItemIds[item]}`);
-        }
-        stock = InventoryService.Instance.Count(mine, item);
-      }
-    }
-  }
-
-  // Drive a mine to depletion through the real production loop. One pass:
-  // the fuel slot is topped up (partial acceptance is fine - the slot may
-  // still hold unconsumed Logs, and an input emptied at a pass end would
-  // disengage the latch), one big Tick drips up to 128 space-limited ore,
-  // the slots drain into a FRESH storage house between passes (a single
-  // 768-slot house would fill after ~3 passes). 8 passes reach the cap.
-  function driveToDepletion(mine: Mine): void {
-    let guard = 0;
-    while (!mine.depleted && guard < 24) {
-      const room = InventoryService.Instance.CanAccept(mine, ItemIds.Log, 64);
-      if (room > 0) {
-        InventoryService.Instance.Add(mine, ItemIds.Log, room);
-      }
-      mine.Tick(SECONDS_PER_OUTPUT_DRIP_MINE * 341);
-      if (!mine.depleted) {
-        drainMine(mine, makeStorage());
-      }
-      guard++;
-    }
-    expect(mine.depleted).toBe(true);
-  }
-
-  it('MDEP-01: the 1024th drip depletes - the latch flips and the texture swaps to _depleted', () => {
-    const mine = buildMine(new CoalMine(new Vector3(0, 0, 0)));
-    const getMineTexture = (TextureService as any).Instance.GetMineTexture as jest.Mock;
-    assignWorkerInside(mine);
-    expect(mine.depleted).toBe(false);
-
-    driveToDepletion(mine);
-
-    expect(mine.lifetimeProduced).toBe(MINE_LIFETIME_OUTPUT);
-    expect(getMineTexture).toHaveBeenCalledWith('Coalmine_depleted');
-  });
-
-  it('MDEP-02: an inert mine (no recipe) never depletes - no lifetime, no latch', () => {
-    const mine = buildMine(new GoldMine(new Vector3(0, 0, 0)));
-
-    mine.Tick(1000000);
-
-    expect(mine.recipe).toBeNull();
-    expect(mine.lifetimeProduced).toBe(0);
-    expect(mine.depleted).toBe(false);
-    expect(mine.depletedJobRetired).toBe(false);
-  });
-
-  it('MDEP-03: the job retires only when BOTH slots are drained - ore and leftover fuel', () => {
-    const mine = buildMine(new CoalMine(new Vector3(0, 0, 0)));
-    const storage = makeStorage();
-    const job = assignWorkerInside(mine);
-
-    driveToDepletion(mine);
-
-    // Depleted mid-pass: the output holds the final 128 and the input slot
-    // still holds unconsumed fuel - nothing retires while anything remains.
-    expect(InventoryService.Instance.Count(mine, ItemIds.Coal)).toBe(128);
-    expect(InventoryService.Instance.Count(mine, ItemIds.Log)).toBeGreaterThan(0);
-    mine.Tick(0.016);
-    expect(mine.depletedJobRetired).toBe(false);
-    expect(job.IsCompleted()).toBe(false);
-
-    // The last worker's haul-out cycles empty both slots.
-    drainMine(mine, storage);
-    mine.Tick(0.016);
-
-    expect(mine.depletedJobRetired).toBe(true);
-    expect(job.IsCompleted()).toBe(true);
-  });
-
-  it('MDEP-04: retirement releases the worker and sweeps the job - the mine never re-registers', () => {
-    const mine = buildMine(new CoalMine(new Vector3(0, 0, 0)));
-    const storage = makeStorage();
-    const job = assignWorkerInside(mine);
-
-    driveToDepletion(mine);
-    drainMine(mine, storage);
-    mine.Tick(0.016);
-    expect(mine.depletedJobRetired).toBe(true);
-
-    // Not swept until the dispatch loop runs; the worker's WhatsNext sees
-    // IsCompleted, drops the job, and Find removes it from the registry.
-    expect(JobService.Instance.jobs).toContain(job);
-    JobService.Instance.Find(makeDwarf(5, 5));
-    expect(JobService.Instance.jobs).not.toContain(job);
-
-    // The closed mine never re-registers - no worker, no fuel, no ticks
-    // can put a job back on the queue: nobody can work there anymore.
-    stockLogs(mine, 6);
-    for (let i = 0; i < 10; i++) {
-      mine.Tick(0.016);
-    }
-    expect(JobService.Instance.jobs.filter(j => (j as ProductionJob).building === mine)).toHaveLength(0);
-  });
-
-  it('MDEP-05: production stays switched off past the cap - space and fuel cannot revive it', () => {
-    const mine = buildMine(new CoalMine(new Vector3(0, 0, 0)));
-    assignWorkerInside(mine);
-
-    driveToDepletion(mine);
-    drainMine(mine, makeStorage());
-    stockLogs(mine, 64);
-
-    mine.Tick(SECONDS_PER_OUTPUT_DRIP_MINE * 60);
-
-    expect(mine.lifetimeProduced).toBe(MINE_LIFETIME_OUTPUT);
-    expect(InventoryService.Instance.Count(mine, ItemIds.Coal)).toBe(0);
   });
 });

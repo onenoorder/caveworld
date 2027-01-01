@@ -1,5 +1,5 @@
 import { Vector3 } from 'three';
-import { LifeGoal, SleepGoal, IdleGoal, IGoal } from '_goals/index';
+import { CompositeGoal, LifeGoal, SleepGoal, IdleGoal, IGoal } from '_goals/index';
 import { JobService, MapService } from '_services/index';
 import { MainHouse } from '_houses/index';
 import { IDwarf, SLEEP_DURATION } from '_dwarfs/index';
@@ -53,6 +53,18 @@ function makeLegacyStubJob(completed: boolean): IJob {
 describe('LifeGoal tired branch (CAV-026 LG)', () => {
   beforeEach(() => {
     JobService.Setup();
+  });
+
+  it('reports the active goal structure without the life-cycle root', () => {
+    const dwarf = makeStubDwarf(null, false);
+    const goal = new LifeGoal(dwarf);
+    const construction = new CompositeGoal(dwarf, 'Construction');
+    const hauling = new CompositeGoal(dwarf, 'Hauling');
+    hauling.subGoals.Push({ GetName: () => 'WalkLeft' } as IGoal);
+    construction.subGoals.Push(hauling);
+    goal.subGoals.Push(construction);
+
+    expect(goal.GetGoalPath()).toBe('Construction > Hauling > WalkLeft');
   });
 
   it('LG-01: tired + home preempts job flow — SleepGoal pushed, Find not called, job slot reserved (AC 4, R9)', () => {

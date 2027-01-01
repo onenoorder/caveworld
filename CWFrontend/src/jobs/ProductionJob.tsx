@@ -58,23 +58,8 @@ class ProductionJob extends Job {
   ShouldRelease(_dwarf: IDwarf): boolean {
     return !(this.building.isOperational ?? true);
   }
-
-    // CAV-032 (depletion): the job is permanent for every still-working
-  // building, but a depleted MINE whose haul-out has finished (its slots
-  // are empty - the mine's TickDepleted sets depletedJobRetired) is closed
-  // for good. Returning true here rides the two existing lifecycle paths:
-  // WhatsNext's completed-job cleanup releases the last worker (his next
-  // decision hands him to another job) and JobService.Find's completed-job
-  // sweep removes the job from the registry; EnsureProductionJob's retired
-  // guard blocks re-registration - nobody can work there anymore.
-  // Duck-typed read (the GoodsSourceFinder.IsStorage precedent) instead of
-  // a Mine import: jobs already import from buildings/inventory and
-  // buildings/factories; the Mine module imports this one, so a direct
-  // class check would close a cycle at the type level this codebase keeps
-  // open by convention.
   IsCompleted(): boolean {
-    const mine = this.building as { isMine?: boolean; depletedJobRetired?: boolean };
-    return mine.isMine === true && mine.depletedJobRetired === true;
+    return false;
   }
 }
 

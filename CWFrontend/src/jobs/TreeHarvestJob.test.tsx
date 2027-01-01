@@ -25,10 +25,22 @@ function setupServices() {
     RemoveTreeSection: jest.fn((forest: TreeForest, sectionId: number) =>
       forest.RemoveSection(sectionId) !== null),
   };
-  (MapService as any).Instance = {
+    (MapService as any).Instance = {
     CanPlace: jest.fn(() => true),
     Free: jest.fn(),
-    paths: { ShortestUnweightedPath: jest.fn(() => []) },
+    // The test graph treats every section position as walkable so harvesting
+    // can route directly to the selected tree.
+    // The path double mirrors Graph.ShortestUnweightedPath for the on-target
+    // dwarf: a same-cell query yields the single-node path, never [].
+    paths: {
+      HasPosition: jest.fn(() => true),
+      ShortestUnweightedPath: jest.fn((from: Vector3, to: Vector3) =>
+        [from, to].map(position => ({
+          position: position.clone(),
+          EqualsPosition: (other: Vector3) =>
+            other.x === position.x && other.y === position.y,
+        }))),
+    },
   };
   JobService.Setup();
   InventoryService.Setup();
@@ -37,7 +49,7 @@ function setupServices() {
 
 function makeDwarf(): IDwarf {
   return {
-    position: new Vector3(11, 10, 0),
+    position: new Vector3(10, 10, 0),
     carriedItem: null,
     carriedCount: 0,
   } as IDwarf;
@@ -106,10 +118,13 @@ describe('Tree forest harvesting', () => {
     forest.Tick(900);
     const job = JobService.Instance.jobs[0] as TreeHarvestJob;
     const dwarf = makeDwarf();
-    const storage = new SmallStorageHouse(new Vector3(11, 10, 0));
-    storage.state = 4;
-    EntityService.Instance.buildings.push(storage);
     const goal = job.Work(dwarf) as TreeHarvestGoal;
+    const storage = new SmallStorageHouse(goal.target.clone());
+    storage.state = 4;
+    // Keep the storage door on the harvest target so this test isolates
+    // harvesting and depositing from travel-path behavior.
+    storage.door = 0;
+    EntityService.Instance.buildings.push(storage);
     const sectionId = goal.sectionId;
     const visualStateCount = textureStates.length;
 

@@ -3,6 +3,7 @@ import { EntityService } from './EntityService';
 import { IBuilding } from '_buildings/index';
 import { IDwarf } from '_dwarfs/index';
 import { IEntity } from '_entities/index';
+import { IConstruction } from '_constructions/index';
 import { ReticleHandle, AttachReticle, DetachReticle } from '_entities/SelectionReticle';
 
 // CAV-021: interaction/selection state owner. Repurposed from the empty
@@ -14,17 +15,19 @@ import { ReticleHandle, AttachReticle, DetachReticle } from '_entities/Selection
 // subscribes through RegisterSelectionListener and reads selectedEntity;
 // nothing below GameComponent ever imports React.
 
-export type SelectableEntity = IBuilding | IDwarf;
+export type SelectableEntity = IBuilding | IDwarf | IConstruction;
 
 // Pure structural classification (architecture D2) — the repo's duck-typing
 // precedent (EntityService.IsPlant/IsHouse). 'inventory' in e → building
 // (dwarfs are pinned slotless, CAV-019 DWF-01/02); else 'kind' in e → dwarf;
-// else (stairs, future non-selectables) → 'other' → fail-safe no-selection.
-export function ClassifyEntity(entity: IEntity): 'building' | 'dwarf' | 'other' {
+// else 'job' in e → construction marker; other entities remain non-selectable.
+export function ClassifyEntity(entity: IEntity): 'building' | 'dwarf' | 'job' | 'other' {
   if ('inventory' in entity)
     return 'building';
   if ('kind' in entity)
     return 'dwarf';
+  if ('job' in entity)
+    return 'job';
   return 'other';
 }
 

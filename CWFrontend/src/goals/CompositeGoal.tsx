@@ -16,6 +16,16 @@ export class CompositeGoal extends Goal {
     return this.subGoals.Peek() ? (this.subGoals.Peek() as IGoal).GetName() : this.name;
   }
 
+  GetGoalPath(): string {
+    const activeGoal = this.subGoals.Peek();
+    if (!activeGoal) return this.name;
+
+    const activeGoalPath = activeGoal instanceof CompositeGoal
+      ? activeGoal.GetGoalPath()
+      : activeGoal.GetName();
+    return `${this.name} > ${activeGoalPath}`;
+  }
+
   GetState(): number {
     return this.subGoals.Peek() ? (this.subGoals.Peek() as IGoal).GetState() : this.state;
   }

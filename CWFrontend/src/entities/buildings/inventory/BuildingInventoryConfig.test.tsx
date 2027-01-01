@@ -16,9 +16,8 @@ import { GetBuildingGoodsRequirements } from './ConstructionGoodsConfig';
 // slots (Stone rows 0–1, Brick rows 2–3); the plain table lost its row too.
 
 // The catalogue: 6 houses, 3 storages, 10 factories — every concrete
-// constructor's super() name (verified against the live tree). The Woodworks,
-// Stoneworks, and Steelworks entries are the recipe-driven values (CAV-027/
-// 028/031), not table rows.
+// constructor's super() name (verified against the live tree). The Woodworks
+// and Stoneworks entries are the recipe-driven values (4), not table rows.
 const CATALOGUE: Record<string, number> = {
   MainHouse: 10,
   TinyHouse: 2,
@@ -29,9 +28,9 @@ const CATALOGUE: Record<string, number> = {
   SmallStorageHouse: 12,
   MediumStorageHouse: 24,
   BigStorageHouse: 48,
-    Woodworks: 4,
+  Woodworks: 4,
   Stoneworks: 4,
-  Steelworks: 3,
+  Steelworks: 8,
   Waterworks: 8,
   ToolFactory: 8,
   CogwheelFactory: 8,
@@ -56,8 +55,7 @@ describe('BuildingInventoryConfig (CAV-022 CFG)', () => {
 
   it('CFG-01: every catalogue building name resolves to its configured slot count (AC-1, AC-2)', () => {
     // Arrange + Act + Assert — table-driven over all 19 construction types;
-    // the Woodworks, Stoneworks, and Steelworks resolve through their
-    // recipes (4, 4, and 3 slots).
+    // the Woodworks and Stoneworks resolve through their recipes (4 slots).
     for (const name of Object.keys(CATALOGUE)) {
       expect(GetSlotCount(name)).toBe(CATALOGUE[name]);
     }
@@ -92,16 +90,15 @@ describe('BuildingInventoryConfig (CAV-022 CFG)', () => {
     expect(GetSlotCount('HugeHouse')).toBeLessThan(GetSlotCount('SmallStorageHouse'));
   });
 
-  it('CFG-05: the plain-count record is exhaustive over the 17 non-production types (CAV-031)', () => {
+  it('CFG-05: the plain-count record is exhaustive over the 17 non-production types (CAV-028)', () => {
     // Arrange + Act
     const keys = Object.keys(BUILDING_SLOT_COUNTS);
 
     // Assert — Record<> gives compile-time exhaustiveness; this pins the
-        // runtime shape: 16 keys (Woodworks, Stoneworks, and Steelworks live in
-    // their recipes as of CAV-031), all positive integers (slot counts are
-    // data).
-    expect(keys).toHaveLength(16);
-    expect(keys.sort()).toEqual(Object.keys(CATALOGUE).filter(name => name !== 'Woodworks' && name !== 'Stoneworks' && name !== 'Steelworks').sort());
+    // runtime shape: 17 keys (Woodworks and Stoneworks live in their
+    // recipes), all positive integers (slot counts are data).
+    expect(keys).toHaveLength(17);
+    expect(keys.sort()).toEqual(Object.keys(CATALOGUE).filter(name => name !== 'Woodworks' && name !== 'Stoneworks').sort());
     for (const value of Object.values(BUILDING_SLOT_COUNTS)) {
       expect(Number.isInteger(value)).toBe(true);
       expect(value).toBeGreaterThan(0);
@@ -130,47 +127,9 @@ describe('Woodworks recipe-driven slot layout (CAV-027 CFG-06)', () => {
 
   it('CFG-06b: non-production names still resolve through the plain table', () => {
     // Arrange + Act + Assert — the recipe consult is name-scoped.
-        expect(GetProductionRecipe('TinyHouse')).toBeNull();
+    expect(GetProductionRecipe('TinyHouse')).toBeNull();
     expect(GetProductionRecipe('SmallStorageHouse')).toBeNull();
-    expect(GetSlotCount('Waterworks')).toBe(8);
-  });
-});
-
-// CAV-031 (architecture D2): the Steelworks re-layout — the provisional 8
-// becomes the recipe-driven 2 input (Iron, Coal — one slot per input entry)
-// + 1 output (Steel) = 3, the Woodworks/Stoneworks precedent; the shadow row
-// stays dead data (recipe-first resolution, Woodworks precedent).
-describe('Steelworks recipe-driven slot layout (CAV-031 CFG-08)', () => {
-  beforeEach(() => {
-    const fakeTexture = { dispose: jest.fn() } as any;
-    (TextureService as any).Instance = {
-      Destroy: jest.fn(),
-      GetTexture: jest.fn(() => fakeTexture),
-      GetBuildingTexture: jest.fn(() => fakeTexture),
-      GetBuildingTextureWithState: jest.fn(() => fakeTexture),
-    };
-  });
-
-  it('CFG-08a: GetSlotCount consults the dual-input recipe — 2 input entries + 1 output = 3', () => {
-    // Arrange + Act + Assert
-    expect(GetProductionRecipe('Steelworks')).not.toBeNull();
-    expect(GetSlotCount('Steelworks')).toBe(3);
-    expect(BUILDING_SLOT_COUNTS).not.toHaveProperty('Steelworks');
-  });
-
-  it('CFG-08b: construction staging is untouched — the Steelworks stays the biggest tier', () => {
-    // Arrange + Act + Assert — TC-C1's data face: the recipe re-layout does
-    // not disturb construction goods (staging flows unchanged until state 4).
-    // The biggest tier is Bamboo 10 / Stone 10 / Planks 10 / Steel 10, and
-    // the scaffolding Bamboo (width × height = 15 for the 3×5 Steelworks)
-    // sums into the Bamboo line (25), unshifted first (the
-    // ConstructionGoodsConfig shape).
-    expect(GetBuildingGoodsRequirements('Steelworks', 5, 3)).toEqual([
-      { itemType: ItemIds.Bamboo, count: 25 },
-      { itemType: ItemIds.Stone, count: 10 },
-      { itemType: ItemIds.Planks, count: 10 },
-      { itemType: ItemIds.Steel, count: 10 },
-    ]);
+    expect(GetSlotCount('Steelworks')).toBe(8);
   });
 });
 

@@ -419,14 +419,13 @@ describe('Woodworks production (CAV-027 WDK/PJ)', () => {
     woodworks.Tick(0.016);
     const job = JobService.Instance.jobs[0] as ProductionJob;
 
-        // Act + Assert
+    // Act + Assert
     expect(job.recipe).toBe(woodworks.recipe);
     expect(job.name).toBe('Woodworks');
     expect(job.position).toEqual(woodworks.position);
     expect(job.height).toBe(3);
     expect(job.width).toBe(5);
   });
-
   it('PJ-04: SetProcessingFrame ignores frame paints below state 4 (the pre-completion guard)', () => {
     // Arrange — a pre-completion Woodworks with a bare mesh stub. Every
     // public path gates frame painting on state 4 (AdvanceProcessingFrame
@@ -445,7 +444,7 @@ describe('Woodworks production (CAV-027 WDK/PJ)', () => {
 
     // Assert — the guard returned early: no texture lookup, no mesh write,
     // the counter untouched.
-        expect(getBuildingTexture).not.toHaveBeenCalled();
+    expect(getBuildingTexture).not.toHaveBeenCalled();
     expect((woodworks as any).object.material.map).toBeUndefined();
     expect(woodworks.processingFrame).toBe(3);
   });

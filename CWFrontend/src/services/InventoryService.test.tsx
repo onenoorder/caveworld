@@ -3,7 +3,7 @@ import { Vector3 } from 'three';
 // houses require cycle from the services side first is the established
 // convention (Plant.test / EntityService.test).
 import { InventoryService, JobService, TextureService, EntityService, MapService } from '_services/index';
-import { Bamboo, BambooField, Tree, Slot, SlotStatus, SlotView, STACK_SIZE_LIMIT, Waterworks, SmallStorageHouse, STARTING_GOODS, StartingGoodsEntry, Inventory } from '_buildings/index';
+import { Bamboo, BambooField, Tree, Slot, SlotStatus, SlotView, STACK_SIZE_LIMIT, Steelworks, SmallStorageHouse, STARTING_GOODS, StartingGoodsEntry, Inventory } from '_buildings/index';
 import { MainHouse, TinyHouse, SmallHouse } from '_houses/index';
 import { ItemIds } from '_utilities/Enums';
 import { RedDwarf, DWARF_CARRY_LIMIT, GiveCarried, TakeCarried } from '_dwarfs/index';
@@ -384,17 +384,16 @@ describe('InventoryService read API and stacking pins (CAV-020 SVW/CAP/DWF/TRF/N
   });
 
   it('CAP-01: the 64 cap holds identically across building types — houses, factories, storages (AC-5, S2, CAP-02)', () => {
-    // Arrange — one per family: TinyHouse (2 slots), Waterworks (8, the ungated
-    // factory stand-in — the Steelworks joined the recipe-gated factories as
-    // of CAV-031 (the Stoneworks as of CAV-028, the Woodworks as of CAV-027)),
+    // Arrange — one per family: TinyHouse (2 slots), Steelworks (8, the ungated
+    // factory stand-in (the Stoneworks is recipe-gated as of CAV-028),
     // SmallStorageHouse (12), MainHouse (10). None is built except MainHouse
-        // (born state 4); the others are built through the real Build path. The
-    // factory: h 4, w 5 → buildTotal 200; the storage: h 2, w 2 → 40.
+    // (born state 4); the others are built through the real Build path. The
+    // factory: h 3, w 5 → buildTotal 150; the storage: h 2, w 2 → 40.
     const service = InventoryService.Instance;
     const tiny = buildTinyHouse();
-        const factory = new Waterworks(new Vector3(0, 0, 0));
+    const factory = new Steelworks(new Vector3(0, 0, 0));
     factory.BuildObject();
-    for (let i = 0; i < 20; i++) {
+    for (let i = 0; i < 15; i++) {
       factory.Build(10);
     }
     expect(factory.state).toBe(4);

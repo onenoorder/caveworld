@@ -4,7 +4,7 @@ import { IDwarf } from '_entities/dwarfs/index';
 import { CompositeGoal, FollowPathGoal } from '_goals/index';
 import { IBuilding } from '_buildings/index';
 import { InventoryService } from '_services/index';
-import { ProductionRecipe, RecipeInput, PRODUCTION_WAIT_REPOLL_SECONDS, GetStartThreshold, GetRecipeInputs } from '_buildings/inventory/ProductionRecipes';
+import { ProductionRecipe, PRODUCTION_WAIT_REPOLL_SECONDS, GetStartThreshold } from '_buildings/inventory/ProductionRecipes';
 import { Mine } from '_buildings/mines/Mine';
 import { FindNearestStorageWithStock } from './GoodsSourceFinder';
 import { CollectGoodsGoal } from './CollectGoodsGoal';
@@ -16,56 +16,36 @@ import { DWARF_CARRY_LIMIT } from '_dwarfs/index';
 // CAV-027 (architecture D7): the Woodworks worker's cycle — one composite
 // goal re-decided at every bounded boundary. Each phase pushes its legs LIFO
 // (the DeliverGoodsGoal convention); the goal completes at each phase
-// boundary so LifeGoal.WhatsNext re-enters at least once per production
-// cycle — the CAV-026 tiredness check keeps firing and a tired worker still
-// sleeps (architecture D8; the timed per-cycle advance itself lives on the
+// boundary so LifeGoal.WhatsNext re-enters at least every SECONDS_PER_LOG —
+// the CAV-026 tiredness check keeps firing and a tired worker still sleeps
+// (architecture D8; the timed 30 s per-log advance itself lives on the
 // building's Tick, which survives all goal churn).
 //
-// CAV-031 (architecture D5): the cycle generalizes to N input kinds through
-// the GetRecipeInputs normalization at construction — single-input recipes
-// normalize to one entry at qtyPerCycle 1, so every landed cycle behaves
-// byte-identically (the Woodworks/Mine suites stay green unmodified).
-//
 // Phases in priority order:
-//   0. Neutralize hands — carrying anything outside the recipe's input-kind
-//      set is stored first (a freshly assigned dwarf carrying Bamboo must
-//      not wedge the cycle; Deposit refuses a kind switch, Withdraw refuses
-//      a mismatch). Carrying an input kind is usable ("deposit what you
-//      hold": the fetch pick prefers the carried kind, no store-then-refetch
-//      round trip).
-//   1. Haul — when the output cannot fit the next cycle's yield, drain it to
-//      the nearest storage: withdraw at the door, store, repeat per trip
-//      (the output side stays one kind per recipe).
-//   2. Fetch — one input kind per trip (single-kind hands). Deterministic
-//      pick: the carried input kind first when it has slot room, else the
-//      first entry in recipe order short of its qtyPerCycle with world stock
-//      (fills a cycle's needs before hoarding), else the first entry with
-//      slot room and world stock (the hoarding continuation, the Woodworks
-//      parity case). When the pick demands a kind the hands do not hold
-//      (carried kind's slot full, another entry short), the carried goods
-//      store first — the R7 anti-wedge. Storage-mediated per entry kind,
-//      never from the producing building itself.
-//   3. Process — every input entry holds its qtyPerCycle and the output can
-//      accept the next yield: walk to the door cell and hold; the building's
-//      Tick advances the per-cycle clock only while this dwarf stands inside
-//      the footprint.
-//   4. Bounded wait — no fetchable input anywhere (or a full output with no
-//      capacity anywhere): hold PRODUCTION_WAIT_REPOLL_SECONDS, then
-//      complete so WhatsNext re-decides on live stock. Idle, never stuck.
+//   0. Neutralize hands — carrying anything other than the input kind is
+//      stored first (a freshly assigned dwarf carrying Bamboo must not wedge
+//      the cycle; Deposit refuses a kind switch, Withdraw refuses a mismatch).
+//   1. Haul — when the output cannot fit the next log's planks, drain it to
+//      the nearest storage: withdraw at the door, store, repeat per trip.
+//   2. Fetch — when input has room and stock exists somewhere: collect at the
+//      nearest stock-holding building, deposit at the door (storage-mediated
+//      per architecture D3 — trees stay the log origin via the existing
+//      harvest pipeline, which this goal never touches).
+//   3. Process — input holds a log and the output can accept its planks:
+//      walk to the door cell and hold; the building's Tick advances the
+//      30 s per-log clock only while this dwarf stands inside the footprint.
+//   4. Bounded wait — no logs anywhere (or a full output with no capacity
+//      anywhere): hold PRODUCTION_WAIT_REPOLL_SECONDS, then complete so
+//      WhatsNext re-decides on live stock. Idle, never stuck (AC-4).
 export class OperateProductionGoal extends CompositeGoal {
   building: IBuilding;
   recipe: ProductionRecipe;
-  // CAV-031 (architecture D5): the recipe's input entries, normalized ONCE
-  // at construction (never per frame — the read seam allocates one array,
-  // so the per-frame phases read this field, not the seam).
-  private recipeInputs: RecipeInput[];
 
   constructor(dwarf: IDwarf, building: IBuilding, recipe: ProductionRecipe) {
     super(dwarf, 'Haul');
 
     this.building = building;
     this.recipe = recipe;
-    this.recipeInputs = GetRecipeInputs(recipe);
   }
 
   // The quantized door cell — every walk target and the deposit/withdraw
@@ -85,14 +65,7 @@ export class OperateProductionGoal extends CompositeGoal {
   // only advances its clock while its latch is engaged, so a disengaged
   // latch means "parking here produces nothing" (the below-threshold
   // stuck-worker bug this amendment removes).
-    private IsProductionEngaged(): boolean {
-    // CAV-032: a depleted mine never parks a worker for processing - the
-    // production clock is switched off for good, so parking would idle the
-    // dwarf inside a mine that can no longer produce.
-    if ((this.building as Mine).depleted === true) {
-      return false;
-    }
-
+  private IsProductionEngaged(): boolean {
     const threshold = GetStartThreshold(this.recipe);
     if (threshold <= 1) {
       return true;
@@ -113,53 +86,6 @@ export class OperateProductionGoal extends CompositeGoal {
       cellY < Math.floor(this.building.position.y) + this.building.height;
   }
 
-  // CAV-031 (architecture D5): every input entry at its per-cycle quantity —
-  // the process-park precondition (the single-input `inputStock > 0` shape,
-  // which normalizes to the same truth for qtyPerCycle 1).
-  private AllInputsAtQuantity(service: InventoryService): boolean {
-    for (const entry of this.recipeInputs) {
-      if (service.Count(this.building, entry.item) < entry.qtyPerCycle) {
-        return false;
-      }
-    }
-    return true;
-  }
-
-  // CAV-031 (architecture D5): the deterministic fetch pick (phase 2). The
-  // carried input kind first when it has slot room (deposit what you hold);
-  // else the first entry in recipe order short of its qtyPerCycle with world
-  // stock; else the first entry with slot room and world stock (hoarding
-  // continuation). Null when no entry can be filled — the caller's wait or
-  // park phases decide.
-  private FindFetchEntry(service: InventoryService): RecipeInput | null {
-    const carried = this.dwarf.carriedItem;
-    if (carried !== null) {
-      for (const entry of this.recipeInputs) {
-        if (entry.item === carried &&
-            service.CanAccept(this.building, entry.item, DWARF_CARRY_LIMIT) > 0 &&
-            FindNearestStorageWithStock(entry.item, this.dwarf.position)) {
-          return entry;
-        }
-      }
-    }
-
-    for (const entry of this.recipeInputs) {
-      if (service.Count(this.building, entry.item) < entry.qtyPerCycle &&
-          FindNearestStorageWithStock(entry.item, this.dwarf.position)) {
-        return entry;
-      }
-    }
-
-    for (const entry of this.recipeInputs) {
-      if (service.CanAccept(this.building, entry.item, DWARF_CARRY_LIMIT) > 0 &&
-          FindNearestStorageWithStock(entry.item, this.dwarf.position)) {
-        return entry;
-      }
-    }
-
-    return null;
-  }
-
   Activate(): void {
     super.Activate();
 
@@ -174,6 +100,7 @@ export class OperateProductionGoal extends CompositeGoal {
     }
 
     const service = InventoryService.Instance;
+    const inputItem = this.recipe.inputItem;
     const outputItem = this.recipe.outputItem;
 
     const from = this.dwarf.position.clone();
@@ -182,32 +109,21 @@ export class OperateProductionGoal extends CompositeGoal {
     from.z = 0;
     const doorCell = this.DoorCell();
 
-    // Phase 0 — neutralize hands carrying anything outside the input-kind
-    // set (robustness, never a stuck state). Carrying an input kind stays:
-    // the fetch pick prefers it; if its slot is full and the pick wants
-    // another kind, the store-first below clears the hands (R7 anti-wedge).
-    const carried = this.dwarf.carriedItem;
-    if (carried !== null && !this.recipeInputs.some(entry => entry.item === carried)) {
+    // Phase 0 — neutralize wrong-kind hands (robustness, never a stuck state).
+    if (this.dwarf.carriedItem !== null && this.dwarf.carriedItem !== inputItem) {
       this.subGoals.Push(new StoreCarriedGoodsGoal(this.dwarf));
       this.completed = false;
       return;
     }
 
     const outputRoomForNextYield = service.CanAccept(this.building, outputItem, this.recipe.outputPerInput);
+    const inputStock = service.Count(this.building, inputItem);
+    const inputRoom = service.CanAccept(this.building, inputItem, DWARF_CARRY_LIMIT);
     const outputStock = service.Count(this.building, outputItem);
-    const firstEntry = this.recipeInputs[0];
-    const inputStock = service.Count(this.building, firstEntry.item);
-    const inputRoom = service.CanAccept(this.building, firstEntry.item, DWARF_CARRY_LIMIT);
 
-    // CAV-032: a depleted mine's only work is the haul-out closure - drain
-    // the produced ore and the leftover fuel Logs into a storage house.
-    const depleted = (this.building as Mine).depleted === true;
-
-    // Phase 1 — haul: output that cannot fit the next yield must move, and
-    // depleted mines must drain all produced goods because they cannot
-    // produce again.
-    const mustHaul = depleted ||
-      outputRoomForNextYield < this.recipe.outputPerInput ||
+    // Phase 1 — haul: the output cannot fit the next log's planks, or it
+    // still holds planks that must move while nothing can be processed.
+    const mustHaul = outputRoomForNextYield < this.recipe.outputPerInput ||
       (outputStock > 0 && inputStock === 0 && inputRoom === 0);
 
     if (mustHaul && outputStock > 0) {
@@ -218,59 +134,33 @@ export class OperateProductionGoal extends CompositeGoal {
       this.completed = false;
       return;
     }
-    // Phase 1b (CAV-032) - depleted fuel drain: the mine no longer burns
-    // Logs, so its leftover fuel is plain goods. Withdraw the rest and let
-    // the store goal place it in the nearest storage with capacity - the
-    // input kind is no longer reserved for this building's input slots.
-    if (depleted && inputStock > 0) {
-      this.subGoals.Push(new StoreCarriedGoodsGoal(this.dwarf));
-      this.subGoals.Push(new WithdrawGoodsGoal(this.dwarf, this.building, firstEntry.item, DWARF_CARRY_LIMIT, doorCell));
-      this.subGoals.Push(new FollowPathGoal(this.dwarf, MapService.Instance.paths.ShortestUnweightedPath(from, doorCell)));
-      this.completed = false;
-      return;
-    }
 
-    // Phase 2 — fetch (CAV-031, architecture D5): one input kind per trip.
-    // CAV-032: never fetch for a depleted mine - refilling a closed mine
-    // would strand the goods in a building that cannot use them.
-    const fetchEntry = this.FindFetchEntry(service);
-    if (!depleted && fetchEntry) {
-      if (this.dwarf.carriedItem !== null && this.dwarf.carriedItem !== fetchEntry.item) {
-        // The pick wants a kind the hands do not hold (the carried input
-        // kind's slot is full): store the carried goods first — the next
-        // decision fetches with free hands. Without this the collect leg's
-        // Withdraw refuses (wrong kind in hand) and the cycle wedges.
-        this.subGoals.Push(new StoreCarriedGoodsGoal(this.dwarf));
-        this.completed = false;
-        return;
-      }
-
-      const tripQty = Math.min(DWARF_CARRY_LIMIT, service.CanAccept(this.building, fetchEntry.item, DWARF_CARRY_LIMIT));
+    // Phase 2 — fetch: input has room and some building holds stock.
+    if (inputRoom > 0 && FindNearestStorageWithStock(inputItem, this.dwarf.position)) {
+      const tripQty = Math.min(DWARF_CARRY_LIMIT, inputRoom);
       // LIFO: the deposit-at-door leg runs last, the collect trip first.
-      this.subGoals.Push(new DepositGoodsGoal(this.dwarf, this.building, fetchEntry.item, doorCell));
-      this.subGoals.Push(new CollectGoodsGoal(this.dwarf, fetchEntry.item, tripQty, doorCell));
+      this.subGoals.Push(new DepositGoodsGoal(this.dwarf, this.building, inputItem, doorCell));
+      this.subGoals.Push(new CollectGoodsGoal(this.dwarf, inputItem, tripQty, doorCell));
       this.completed = false;
       return;
     }
 
-    // Phase 3 — process: every input entry holds its per-cycle quantity
-    // (3 Iron + 2 Coal for the Steelworks), the output can take the next
-    // yield, and (CAV-030) the production latch is engaged - parking inside
-    // a below-threshold mine that never produces while fetchable logs sit
-    // elsewhere is the stuck-worker bug the latch check removes; the fetch
-    // phase above builds the input toward the threshold instead. Park at
-    // the door cell; the building's Tick does the timed work while the
-    // dwarf is inside. The hold ends at the next boundary (or when the
-    // conditions flip).
-    if (this.AllInputsAtQuantity(service) && outputRoomForNextYield >= this.recipe.outputPerInput && this.IsProductionEngaged()) {
+    // Phase 3 — process: a log is in the input, the output can take the
+    // next yield, and (CAV-030) the production latch is engaged - parking
+    // inside a below-threshold mine that never produces while fetchable
+    // logs sit elsewhere is the stuck-worker bug the latch check removes;
+    // the fetch phase above builds the input toward the threshold instead.
+    // Park at the door cell; the building's Tick does the timed work
+    // while the dwarf is inside. The hold ends at the next boundary (or
+    // when the conditions flip).
+    if (inputStock > 0 && outputRoomForNextYield >= this.recipe.outputPerInput && this.IsProductionEngaged()) {
       this.subGoals.Push(new FollowPathGoal(this.dwarf, MapService.Instance.paths.ShortestUnweightedPath(from, doorCell)));
       this.completed = false;
       return;
     }
 
-    // Phase 4 — bounded wait: no fetchable input anywhere (and nothing to
-    // haul). Hold a bounded repoll window, then complete so WhatsNext
-    // re-decides.
+    // Phase 4 — bounded wait: no fetchable stock (and nothing to haul).
+    // Hold a bounded repoll window, then complete so WhatsNext re-decides.
     this.holdSeconds = PRODUCTION_WAIT_REPOLL_SECONDS;
     this.completed = false;
   }
@@ -296,10 +186,10 @@ export class OperateProductionGoal extends CompositeGoal {
     const returnValue = super.Run(delta);
 
     // Every phase completes at its boundary — including mid-process flips
-    // (output filled up, inputs consumed by the building's Tick). The hold
+    // (output filled up, input emptied by the building's Tick). The hold
     // shape: once the walk drained and the dwarf stands at the door with
     // processing preconditions holding, stay put until they break or the
-    // per-cycle clock completes a cycle.
+    // per-log clock completes a log.
     if (this.completed && !this.holding) {
       if (this.ShouldHoldAtDoor()) {
         this.holding = true;
@@ -310,19 +200,17 @@ export class OperateProductionGoal extends CompositeGoal {
       // CAV-030: the hold also breaks when the production latch disengages
       // (a threshold mine whose input emptied under the worker) - the next
       // decision fetches toward the threshold instead of idling inside.
-      // CAV-031 (architecture D5): processability requires EVERY input
-      // entry at its per-cycle quantity.
-      const stillProcessable = this.AllInputsAtQuantity(service) &&
+      const stillProcessable = service.Count(this.building, this.recipe.inputItem) > 0 &&
         service.CanAccept(this.building, this.recipe.outputItem, this.recipe.outputPerInput) >= this.recipe.outputPerInput &&
         this.IsProductionEngaged();
       if (!this.IsInsideFootprint() || !stillProcessable) {
-        // Conditions flipped (a cycle processed out, output filled, dwarf
-        // pushed off the footprint): hand control back to WhatsNext.
+        // Conditions flipped (log processed out, output filled, dwarf pushed
+        // off the footprint): hand control back to WhatsNext immediately.
         this.completed = true;
-      } else if (this.InputStocksChanged(service)) {
-        // A cycle boundary just crossed (the building consumed from the
-        // input entries): report completion so WhatsNext re-decides.
-        this.RefreshInputStocks(service);
+      } else if (service.Count(this.building, this.recipe.inputItem) !== this.lastInputStock) {
+        // A log boundary just crossed (the building consumed a log): report
+        // completion so WhatsNext re-decides the next phase.
+        this.lastInputStock = service.Count(this.building, this.recipe.inputItem);
         this.completed = true;
       } else {
         this.completed = false;
@@ -332,27 +220,7 @@ export class OperateProductionGoal extends CompositeGoal {
     return returnValue;
   }
 
-  // CAV-031 (architecture D5): the hold's boundary tracking generalizes the
-  // single `lastInputStock` to per-entry stocks — a count change in ANY
-  // kind (the dual-input boundary consumes Iron and Coal in the same tick)
-  // completes the hold. Plain array sized once at the hold engage; the
-  // per-frame scans allocate nothing.
-  private lastInputStocks: number[] = [];
-
-  private RefreshInputStocks(service: InventoryService): void {
-    for (let i = 0; i < this.recipeInputs.length; i++) {
-      this.lastInputStocks[i] = service.Count(this.building, this.recipeInputs[i].item);
-    }
-  }
-
-  private InputStocksChanged(service: InventoryService): boolean {
-    for (let i = 0; i < this.recipeInputs.length; i++) {
-      if (service.Count(this.building, this.recipeInputs[i].item) !== this.lastInputStocks[i]) {
-        return true;
-      }
-    }
-    return false;
-  }
+  private lastInputStock: number = -1;
 
   // True when the walk drained with the dwarf at the door cell and the
   // processing preconditions hold — the hold phase of the process cycle.
@@ -371,9 +239,10 @@ export class OperateProductionGoal extends CompositeGoal {
       return false;
     }
 
+    const inputStock = service.Count(this.building, this.recipe.inputItem);
     const outputRoom = service.CanAccept(this.building, this.recipe.outputItem, this.recipe.outputPerInput);
-    if (this.AllInputsAtQuantity(service) && outputRoom >= this.recipe.outputPerInput && this.IsProductionEngaged()) {
-      this.RefreshInputStocks(service);
+    if (inputStock > 0 && outputRoom >= this.recipe.outputPerInput && this.IsProductionEngaged()) {
+      this.lastInputStock = inputStock;
       return true;
     }
     return false;

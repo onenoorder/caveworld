@@ -153,8 +153,23 @@ module.exports = {
     // Three.js wrapper). The data modules (ProductionRecipes,
     // BuildingInventoryConfig, ItemIds) are already gated above; their suites
     // extend.
-    'src/entities/buildings/factories/Stoneworks.tsx',
+        'src/entities/buildings/factories/Stoneworks.tsx',
     'src/goals/DigGoal.tsx',
+    // Gated files (CAV-038, bamboo/tree harvest stand-cell hotfix): the two
+    // plant entity classes and the two harvest goals this story touches join
+    // the pool with their new suites (test design ratchet delta). All four
+    // are logic-bearing composites over service boundaries — the DigGoal
+    // precedent — not Three.js wrappers; the harvest flow is behaviorally
+    // covered (stand-cell selection, reservation filter, empty-path skip
+    // guard) with MapService-shaped boundary doubles.
+        'src/entities/buildings/BambooField.tsx',
+    'src/entities/buildings/TreeForest.tsx',
+    'src/goals/BambooHarvestGoal.tsx',
+    'src/goals/TreeHarvestGoal.tsx',
+    // CAV-038: IGraph declares the HasPosition probe the stand-cell selection
+    // consumes (a pure interface extension — 0/0 counters, compile-time
+    // gated per the established family rule).
+    'src/utilities/Graph/IGraph.tsx',
     // Gated files (CAV-030, mine production): the shared Mine base joins the
     // pool with its new drip-Tick suite (test design hazard R8 - the 100%
     // gate silently does not apply unless the changed file is pooled). The
@@ -162,13 +177,6 @@ module.exports = {
     // per the ctor-only-subclass family rule; their behavior is covered
     // through the Mine suite, Building.test, and the factory switch suite.
     'src/entities/buildings/mines/Mine.tsx',
-    // Gated files (CAV-031, Steelworks production): the re-laid concrete
-    // factory joins the pool (test design hazard R9 / gate G2 - the 100%
-    // gate silently does not apply unless the changed file is pooled; the
-    // CAV-030 Mine.tsx precedent). The data/goal modules this story touches
-    // (ProductionRecipes, BuildingInventoryConfig, OperateProductionGoal)
-    // are already gated above; their suites extend.
-    'src/entities/buildings/factories/Steelworks.tsx',
     // Gated files (CAV-034, On/Off operational gate): the Factory base joins
     // the pool (touched for the isFactory family marker — the CAV-030
     // Mine.tsx precedent: the 100% gate silently does not apply unless the

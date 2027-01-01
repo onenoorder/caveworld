@@ -5,7 +5,6 @@ import { ProductionJob } from '_jobs/ProductionJob';
 import { ItemIds } from '_utilities/Enums';
 import {
   ProductionRecipe, GetProductionRecipe, GetSecondsPerDrip, GetStartThreshold,
-  MINE_LIFETIME_OUTPUT,
 } from '_buildings/inventory/ProductionRecipes';
 
 // CAV-030 (architecture D2/D3): the mine family's production machinery lives
@@ -41,19 +40,6 @@ import {
 // shortfall - a silent partial step would mean duplication or loss (AC-3).
 // They are gate-free so the invariant suite drives them directly (coverage
 // by behavior, never istanbul-ignore).
-//
-// CAV-032 (depletion): the mine's life is finite - MINE_LIFETIME_OUTPUT
-// dripped items in total, then the mine is depleted. The cap is enforced at
-// the drip boundary on a lifetime counter (the output slots only hold 128,
-// the worker hauls continuously, so stock alone can never measure 1024);
-// the boundary that would cross the cap flips the one-way `depleted` latch
-// instead of producing. A depleted mine swaps to its preloaded `_depleted`
-// texture and switches to a haul-out-only Tick: the remaining stock is
-// hauled to a storage house by the last worker's goal cycle, and once the
-// slots are empty the ProductionJob retires through IsCompleted - the
-// existing completed-job lifecycle releases the worker, the registry sweep
-// removes the job, and EnsureProductionJob's retired guard keeps the mine
-// closed for good: nobody can work there anymore.
 abstract class Mine extends Building {
   isMine: boolean = true;
 
@@ -69,20 +55,7 @@ abstract class Mine extends Building {
   // below the threshold does NOT stop the clock - the last logs would
   // strand in a refilling mine), re-arms only at the threshold again after
   // the input empties.
-    productionEngaged: boolean = false;
-  // CAV-032 (depletion): a mine gives MINE_LIFETIME_OUTPUT items over its
-  // whole life and then it is depleted. lifetimeProduced counts completed
-  // drips only (a refused drip is no yield); depleted is the one-way latch
-  // flipped at the cap - theTick switches to TickDepleted, which swaps the
-  // texture to the preloaded `_depleted` variant and, once BOTH slots are
-  // empty (the last worker has hauled ore and leftover Logs to a storage
-  // house), sets depletedJobRetired. That flag is the job's IsCompleted:
-  // the assigned worker is released by the existing WhatsNext completed-job
-  // cleanup, JobService.Find sweeps the job from the registry, and
-  // EnsureProductionJob never re-registers - nobody can work there anymore.
-  lifetimeProduced: number = 0;
-  depleted: boolean = false;
-  depletedJobRetired: boolean = false;
+  productionEngaged: boolean = false;
   private productionJob: ProductionJob | null = null;
 
   constructor(name: string, position: Vector3) {
@@ -120,14 +93,8 @@ abstract class Mine extends Building {
   // CAV-030 (architecture D3): idempotent self-registration at the MINE
   // completion state - state 6 / IsBuild(), never the factory's state 4
   // gate. Inert mines (no recipe) never register.
-    EnsureProductionJob(): void {
+  EnsureProductionJob(): void {
     if (!this.recipe || this.state < 6) {
-      return;
-    }
-    // CAV-032: a retired (depleted, drained) mine never re-registers - the
-    // closure is permanent, the job object reference is kept precisely so
-    // this idempotence check keeps holding after the registry sweep.
-    if (this.depletedJobRetired) {
       return;
     }
     if (this.productionJob) {
@@ -138,19 +105,12 @@ abstract class Mine extends Building {
     JobService.Instance.AddJob(this.productionJob);
   }
 
-    Tick(delta: number): void {
+  Tick(delta: number): void {
     this.EnsureProductionJob();
 
     // The inert mines: no recipe, no production state machine at all (AC-8
     // by data - the Tick is a no-op for Goldmine and siblings).
     if (!this.recipe) {
-      return;
-    }
-
-    // CAV-032: past the lifetime cap the production machinery is switched
-    // off for good - the depleted Tick only advances the haul-out closure.
-    if (this.depleted) {
-      this.TickDepleted();
       return;
     }
 
@@ -177,15 +137,8 @@ abstract class Mine extends Building {
     this.dripElapsed += delta;
     this.logElapsed += delta;
 
-        // Drip boundary - 1 ore per drip interval (AC-1's visible 10 s drip).
-    // CAV-032: the drip below cannot cross the lifetime cap - when the cap
-    // is reached the latch flips and the loop exits without consuming the
-    // interval (the mine never gives more than 1024 items in its life).
+    // Drip boundary - 1 ore per drip interval (AC-1's visible 10 s drip).
     while (this.dripElapsed >= GetSecondsPerDrip(this.recipe)) {
-      if (this.lifetimeProduced >= MINE_LIFETIME_OUTPUT) {
-        this.UpdateDepletion();
-        return;
-      }
       if (service.Count(this, this.recipe.inputItem) < 1 ||
           service.CanAccept(this, this.recipe.outputItem, 1) < 1) {
         return;
@@ -220,55 +173,9 @@ abstract class Mine extends Building {
       return;
     }
 
-        if (InventoryService.Instance.Count(this, (this.recipe as ProductionRecipe).inputItem) === 0) {
+    if (InventoryService.Instance.Count(this, (this.recipe as ProductionRecipe).inputItem) === 0) {
       this.productionEngaged = false;
     }
-  }
-
-  // CAV-032 (depletion): the one-way latch flip at the lifetime cap. Called
-  // from the drip boundary exactly when the cap is reached (and idempotent
-  // from TickDepleted's texture arm) - once depleted, production never
-  // resumes: the shared clock stops advancing, the latch state is left as
-  // it froze, and the texture swaps to the preloaded `_depleted` variant.
-  private UpdateDepletion(): void {
-    if (this.depleted) {
-      return;
-    }
-    if (this.lifetimeProduced < MINE_LIFETIME_OUTPUT) {
-      return;
-    }
-
-    this.depleted = true;
-    (this.object.material as MeshBasicMaterial).map =
-      TextureService.Instance.GetMineTexture(this.name + '_depleted');
-  }
-
-  // The depleted Tick: no mining, only the haul-out closure. The last
-  // worker (still assigned through his OperateProductionGoal cycle) drains
-  // the produced ore and the leftover fuel Logs into a storage house; the
-  // moment BOTH slots are empty the job retires (IsCompleted -> the worker
-  // is released, the registry sweep removes the job, re-registration is
-  // blocked) and nobody can work there anymore.
-  private TickDepleted(): void {
-    if (!this.depletedJobRetired) {
-      this.RetireWhenDrained();
-    }
-  }
-
-  private RetireWhenDrained(): void {
-    const service = InventoryService.Instance;
-    const recipe = this.recipe as ProductionRecipe;
-
-    const oreLeft = service.Count(this, recipe.outputItem);
-    const logsLeft = service.Count(this, recipe.inputItem);
-    if (oreLeft > 0 || logsLeft > 0) {
-      // Still draining - keep the texture arm idempotent while the haul-out
-      // runs (UpdateDepletion no-ops on an already-depleted mine).
-      this.UpdateDepletion();
-      return;
-    }
-
-    this.depletedJobRetired = true;
   }
 
   // The cell-containment test (the EntityService.GetBuildingAt convention;
@@ -285,9 +192,7 @@ abstract class Mine extends Building {
 }
 
 // The drip boundary step (architecture D3): add exactly 1 of the recipe's
-// output to the kind-gated output slots and count it toward the mine's
-// lifetime yield (CAV-032 - the depletion counter sees completed drips
-// only). Any shortfall trips loudly - a
+// output to the kind-gated output slots. Any shortfall trips loudly - a
 // silent partial drip would mean stock duplication or loss (AC-3). Pure
 // (no gates) so the invariant suite drives it directly (the ProduceOneLog
 // coverage precedent, split into its drip half).
@@ -297,7 +202,6 @@ export function DripOneOre(mine: Mine, service: InventoryService): void {
   if (added.accepted !== 1) {
     throw new Error(`${mine.name} dripped without output capacity (accepted ${added.accepted} of 1 ${ItemIds[recipe.outputItem]}) - capacity drifted between the precondition check and the boundary`);
   }
-  mine.lifetimeProduced += 1;
 }
 
 // The log boundary step (architecture D3): remove exactly 1 Log from the
