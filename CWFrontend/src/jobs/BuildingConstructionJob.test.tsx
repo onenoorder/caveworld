@@ -1,13 +1,16 @@
 import { Vector3 } from 'three';
 import { BuildingConstructionJob } from '_jobs/index';
 import { ConstructBuildingTask, ConstructScaffoldTask, DeconstructScaffoldTask } from '_tasks/index';
-import { ConstructScaffoldingGoal, ConstructBuildingGoal } from '_goals/index';
-import { InventoryService } from '_services/index';
+import { ConstructScaffoldingGoal, ConstructBuildingGoal, DeconstructScaffoldingGoal, StoreCarriedGoodsGoal } from '_goals/index';
+import { InventoryService, EntityService, ScaffoldService } from '_services/index';
 import { ItemIds } from '_utilities/Enums';
 import { TinyHouse, SmallHouse } from '_houses/index';
+import { SmallStorageHouse } from '_buildings/index';
 import { CoalMine } from '_buildings/mines/index';
 import { Inventory } from '_buildings/inventory/Inventory';
 import { IDwarf } from '_dwarfs/index';
+import { Scaffold } from '_entities/index';
+import { Queue } from '_utilities/Queue';
 
 // CAV-023 test design suite BCJ: the start-gated house construction job
 // (architecture D2/D6/D8) — full-file suite (first-time coverage for this
@@ -38,7 +41,7 @@ function makeDwarf(): IDwarf {
 }
 
 describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
-  beforeEach(() => {
+    beforeEach(() => {
     InventoryService.Setup();
     // ConstructScaffoldingGoal.Activate builds its walk legs from MapService.
     (global as any).require = global.require;
@@ -51,6 +54,9 @@ describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
         ]),
       },
     };
+    // CAV-035: the deconstruct goal's leaves call ScaffoldService at
+    // completion — doubled at the service boundary (its suite does the same).
+    (ScaffoldService as any).Instance = { RemoveScaffold: jest.fn() };
   });
 
   describe('ctor task layout (pre-existing behavior, now gated)', () => {
@@ -458,7 +464,144 @@ describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
       job.staging.Add(ItemIds.Log, 5);
       expect(job.Work(dwarf)).toBeNull();
       job.staging.Add(ItemIds.Log, 1);
-      expect(job.Work(dwarf)).toBeInstanceOf(ConstructBuildingGoal);
+            expect(job.Work(dwarf)).toBeInstanceOf(ConstructBuildingGoal);
+    });
+  });
+
+  // CAV-035 (test design suite J, architecture D4/D6): the scaffold refund is
+  // hauled by the deconstruct GOAL (StoreCarriedGoodsGoal legs inside its own
+  // subGoals stack); the goal defers completion until the quota is granted and
+  // the hands are empty, so the final haul is structurally inside the job
+  // lifetime. IsCompleted/Work/IsFull stay untouched (D6) — these cases lock
+  // that ordering from the job layer. Dwarf position note: the suite's mocked
+  // path makes every walk an instant no-op (the dwarf never moves), so the
+  // dwarf starts parked on the storage door cell (1,0).
+  describe('CAV-035: the final haul stays inside the job lifetime', () => {
+    beforeEach(() => {
+      // StoreCarriedGoodsGoal resolves storages through the entity registry.
+      (EntityService as any).Instance = { buildings: [] };
+      // The J-cases need the deconstruct goal's OWN walk leg to complete
+      // instantly (no dwarf integration here): an empty path is a no-op walk.
+      const { MapService } = require('_services/index');
+      (MapService as any).Instance = {
+        paths: { ShortestUnweightedPath: jest.fn(() => []) },
+      };
+    });
+
+    // The composite's Run gate needs a BUILT building (IsBuild) — same
+    // texture-double + build-drive pattern the goals suite uses.
+    function makeBuiltHouse(): any {
+      const fakeTexture = { dispose: jest.fn() } as any;
+      (global as any).TextureServiceInstance = {
+        GetBuildingTextureWithState: jest.fn(() => fakeTexture),
+        GetBuildingTexture: jest.fn(() => fakeTexture),
+        GetTexture: jest.fn(() => fakeTexture),
+      };
+      const { TextureService } = require('_services/index');
+      (TextureService as any).Instance = (global as any).TextureServiceInstance;
+      const house = new TinyHouse(new Vector3(8, 8, 0));
+      house.BuildObject();
+      for (let progress = 0; progress <= house.buildTotal; progress += 10) {
+        house.Build(10);
+      }
+      return house;
+    }
+
+    // Drives a staged TinyHouse job through scaffold + construct phases to
+    // the deconstruct goal (LIFO Work pops), the J-cases' shared setup.
+    // CAV-035: the scaffolding phase feeds the deconstruct task's queue in
+    // the real flow (ConstructScaffoldTask.AddScaffold per placed scaffold) —
+    // simulated here at that exact seam so the goal activates with 5 leaves.
+    function driveToDeconstruct(job: BuildingConstructionJob, dwarf: IDwarf): DeconstructScaffoldingGoal {
+      job.staging.Add(ItemIds.Bamboo, 8);
+      job.staging.Add(ItemIds.Stone, 4);
+      const deconstructTask = job.deconstructScaffoldTask!;
+      for (let index = 0; index < 5; index++) {
+        deconstructTask.AddScaffold(new Scaffold(new Vector3(index, 0, 0), 6));
+      }
+      (job.Work(dwarf) as any).completed = true; // scaffold phase
+      for (let count = 0; count < 5; count++) {
+        (job.Work(dwarf) as any).completed = true; // construct phases
+      }
+      return job.Work(dwarf) as DeconstructScaffoldingGoal;
+    }
+
+    it('J-01: the job does not complete while the final haul is pending (AC-3/R4)', () => {
+      // Arrange — the dwarf is parked on the storage door and the only
+      // storage is added AFTER the removals: the refund accrues onto his
+      // hands and the terminal trip stays pending.
+      const house = makeBuiltHouse();
+      const job = new BuildingConstructionJob(house);
+      const dwarf = makeDwarf();
+      dwarf.position.set(1, 0, 0); // door cell of the storage added below
+      const deconstructGoal = driveToDeconstruct(job, dwarf);
+      expect(deconstructGoal).toBeInstanceOf(DeconstructScaffoldingGoal);
+
+      // Act — remove all 5 scaffolds (TinyHouse 2×2 → refund 2 onto hands).
+      for (let frames = 0; frames < 20 && deconstructGoal.removalsDone < 5; frames++) {
+        deconstructGoal.Run(0.9);
+      }
+
+      // Assert — removal done, quota granted, but the final haul pending:
+      // the deconstruct goal and the JOB must both still be open (D4 rides
+      // Task.IsCompleted → IsCompleted()).
+      expect(deconstructGoal.removalsDone).toBe(5);
+      expect(deconstructGoal.granted).toBe(2);
+      expect(deconstructGoal.completed).toBe(false);
+      expect(job.IsCompleted()).toBe(false);
+
+      // Act — a storage appears; the terminal trip deposits and closes.
+      const storage = new SmallStorageHouse(new Vector3(0, 0, 0));
+      storage.state = 4;
+      (EntityService as any).Instance.buildings.push(storage);
+      for (let frames = 0; frames < 20 && !deconstructGoal.completed; frames++) {
+        deconstructGoal.Run(0.9);
+      }
+
+      // Assert — the goal completes only after the haul; the job follows.
+      expect(deconstructGoal.completed).toBe(true);
+      expect(dwarf.carriedCount).toBe(0);
+      expect(InventoryService.Instance.Count(storage, ItemIds.Bamboo)).toBe(2);
+      expect(job.IsCompleted()).toBe(true);
+    });
+
+    it('J-02: Work hands out the deconstruct goal; the haul is goal-internal (D5/D6)', () => {
+      // Arrange — same phase drive as J-01, but with full hands.
+      const house = makeBuiltHouse();
+      const job = new BuildingConstructionJob(house);
+      const dwarf = makeDwarf();
+      dwarf.position.set(1, 0, 0);
+      dwarf.carriedItem = ItemIds.Bamboo;
+      dwarf.carriedCount = 6; // full hands force the mid-removal trip
+      const deconstructGoal = driveToDeconstruct(job, dwarf);
+      expect(deconstructGoal).toBeInstanceOf(DeconstructScaffoldingGoal);
+
+      // Act — remove until the full-hands rejection pushes the trip INSIDE
+      // the goal's own subGoals stack (k=3 → due 1, rejected whole).
+      for (let frames = 0; frames < 20 && !(deconstructGoal.subGoals.Size() > 1 && deconstructGoal.subGoals.Peek() instanceof StoreCarriedGoodsGoal); frames++) {
+        deconstructGoal.Run(0.9);
+      }
+
+      // Assert — the haul leg lives in the goal (the job layer never sees it):
+      // the task stack is drained, Work returns null, and no bare
+      // StoreCarriedGoodsGoal is ever handed out at the job layer.
+      expect(deconstructGoal.subGoals.Peek()).toBeInstanceOf(StoreCarriedGoodsGoal);
+      expect(job.Work(dwarf)).toBeNull();
+      expect(job.IsCompleted()).toBe(false);
+    });
+
+    it('J-03: IsCompleted rides Task.IsCompleted only — no new coupling (D6 guard)', () => {
+      // Arrange — the deconstruct task exists for houses, not mines; the
+      // completion surface stays exactly the task's goal.completed flag.
+      const job = new BuildingConstructionJob(new TinyHouse(new Vector3(8, 8, 0)));
+      const mine = new BuildingConstructionJob(new CoalMine(new Vector3(4, 4, 0)));
+      expect(job.deconstructScaffoldTask).toBeDefined();
+      expect(mine.deconstructScaffoldTask).toBeUndefined();
+
+      // Act + Assert — a completed task goal completes the job regardless of
+      // goal internals: IsCompleted itself gained no deconstruct-goal coupling.
+      job.deconstructScaffoldTask!.goal = { completed: true } as any;
+      expect(job.IsCompleted()).toBe(true);
     });
   });
 });
