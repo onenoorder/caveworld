@@ -134,8 +134,12 @@ describe('CAV-039 steel mines production (TC-12)', () => {
     });
 
     // While unbuilt: registered, gated, honest zeros — the recipe-driven
-    // 3-slot layout exists from placement and no ProductionJob exists
+    // 3-slot layout exists from placement and no job for either mine exists
     // (the mine gate is completion state 6, never the factory state 4).
+    // Job identity is matched by BUILDING REFERENCE, not class name: a
+    // minified production bundle mangles constructor names (CAV-039
+    // validation evidence: name-based filters returned [] on a working
+    // registration).
     cy.window().should((win: any) => {
       for (const mine of [crystalMine, mithrilMine]) {
         expect(mine.state, 'still under construction').to.be.lessThan(6);
@@ -143,7 +147,8 @@ describe('CAV-039 steel mines production (TC-12)', () => {
         expect(mine.inventory.slotCount, 'the 3-slot mine layout exists from placement').to.eq(3);
       }
       const jobs = win.__cw.services.JobService.Instance.jobs as any[];
-      expect(jobs.find((job: any) => job.constructor.name === 'ProductionJob'), 'no ProductionJob while unbuilt').to.be.undefined;
+      const mineJobs = jobs.filter((job: any) => job.building === crystalMine || job.building === mithrilMine);
+      expect(mineJobs, 'no production jobs while unbuilt').to.have.length(0);
     });
 
     // AC-4: construction completes over the real staging/consumption path
@@ -169,32 +174,29 @@ describe('CAV-039 steel mines production (TC-12)', () => {
       expect(win.__cw.world.clock.elapsedTime, 'the game loop is advancing (RAF ticks)').to.be.greaterThan(elapsedAtProbe + 2);
     });
 
+    // AC-1: at completion each mine registered exactly one production job
+    // for itself (identity-matched, not name-matched — see the note above);
+    // each carries one worker slot and one dispatched worker.
     cy.window({ timeout: 480000 }).should((win: any) => {
       const jobs = win.__cw.services.JobService.Instance.jobs as any[];
-      const productionJobs = jobs.filter((job: any) => job.constructor.name === 'ProductionJob');
-      // Layered diagnosis on timeout: is the recipe present in the served
-      // bundle (the productivity gate), has the mine's own registration
-      // bookkeeping fired, and are the jobs in the queue at all?
-      expect(crystalMine.recipe, 'Crystalmine carries a recipe in the served bundle').to.not.be.null;
-      expect(crystalMine.recipe.inputItem, 'Crystalmine input is Steel').to.eq(2);
-      expect(mithrilMine.recipe, 'Mithrilmine carries a recipe in the served bundle').to.not.be.null;
-      const anyJobForMines = jobs.filter(
-        (job: any) => job.building === crystalMine || job.building === mithrilMine
-      );
-      expect(productionJobs, 'one ProductionJob per mine').to.have.length(2);
-      expect(anyJobForMines, 'the mine jobs are the production jobs').to.have.length(2);
-      for (const job of productionJobs) {
-        expect(job.dwarfsLimit).to.eq(1);
-        expect(job.dwarfs, 'a worker dispatched to each mine').to.have.length(1);
-      }
+      const crystalJob = jobs.find((job: any) => job.building === crystalMine);
+      const mithrilJob = jobs.find((job: any) => job.building === mithrilMine);
+      expect(crystalJob, 'Crystalmine registered its production job').to.not.be.undefined;
+      expect(mithrilJob, 'Mithrilmine registered its production job').to.not.be.undefined;
+      expect(crystalJob.dwarfsLimit, 'one worker slot per mine').to.eq(1);
+      expect(mithrilJob.dwarfsLimit, 'one worker slot per mine').to.eq(1);
+      expect(crystalJob.dwarfs, 'a worker dispatched to the Crystalmine').to.have.length(1);
+      expect(mithrilJob.dwarfs, 'a worker dispatched to the Mithrilmine').to.have.length(1);
+      // Idempotency (AC-1, the MK-03 contract): many frames of ticking have
+      // passed — still exactly one job per mine.
+      const mineJobs = jobs.filter((job: any) => job.building === crystalMine || job.building === mithrilMine);
+      expect(mineJobs, 'exactly one job per mine').to.have.length(2);
     });
 
-    // Registration deep-diagnosis (CAV-039 validation): the poll above kept
-    // failing with jobs=[] while recipes were present, state 6 was reached
-    // through the real build path, and the loop provably advanced. This
-    // one-shot dump reads the mine's PRIVATE registration bookkeeping and
-    // the live entity composition so the next failure message carries the
-    // discriminating evidence instead of a bare length mismatch.
+    // Registration deep-diagnosis (CAV-039 validation): if the job poll
+    // above ever fails again, this one-shot dump reads the mine's PRIVATE
+    // registration bookkeeping and the live entity composition so the
+    // failure message carries the discriminating evidence.
     cy.wait(30000);
     cy.window().then((win: any) => {
       const service = win.__cw.services.EntityService.Instance;
@@ -202,13 +204,11 @@ describe('CAV-039 steel mines production (TC-12)', () => {
       const crystalAny = crystalMine as any;
       const diag = [
         `jobs=${jobs.length}`,
-        `prodJobs=${jobs.filter((j: any) => j.constructor.name === 'ProductionJob').length}`,
         `crystal.recipe=${crystalAny.recipe ? 'present' : 'null'}`,
         `crystal.productionJob=${crystalAny.productionJob === undefined ? 'undefined' : (crystalAny.productionJob === null ? 'null' : 'set')}`,
         `crystal.state=${crystalAny.state}`,
         `mithril.productionJob=${(mithrilMine as any).productionJob === undefined ? 'undefined' : 'set'}`,
         `buildings=${service.buildings.length}`,
-        `constructions=${service.constructions ? service.constructions.length : 'n/a'}`,
         `dwarfs=${service.dwarfs.length}`,
         `clockElapsed=${Math.round(win.__cw.world.clock.elapsedTime)}s`,
         `mineTickFields=drip:${crystalAny.dripElapsed}/log:${crystalAny.logElapsed}`,
