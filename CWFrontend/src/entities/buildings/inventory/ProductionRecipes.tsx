@@ -102,7 +102,7 @@ export const PRODUCTION_RECIPES: Record<string, ProductionRecipe> = {
     inputSlots: 2,
     outputSlots: 2,
   },
-    // CAV-030 (architecture D1): the mine family flips from inert to
+  // CAV-030 (architecture D1): the mine family flips from inert to
   // productive through these two data entries alone - recipe presence is
   // the gate, so Goldmine (no entry) stays inert with zero code paths, and
   // a future productive mine is one entry more.

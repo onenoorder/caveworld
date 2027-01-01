@@ -125,7 +125,7 @@ export const STAIR_TILE_GOODS: GoodsRequirement = { itemType: ItemIds.Bamboo, co
 export function GetBuildingGoodsRequirements(name: string, width: number, height: number): GoodsRequirement[] {
   // CAV-029: mines short-circuit here — MINE_GOODS only, no scaffolding
   // Bamboo line, no tier merge.
-    if (MINE_GOODS_NAMES[name]) {
+  if (MINE_GOODS_NAMES[name]) {
     // CAV-039: the steel mines resolve their own requirement (6 Steel);
     // the rest of the family keeps MINE_GOODS (6 Logs).
     if (STEEL_MINE_GOODS_NAMES[name]) {
