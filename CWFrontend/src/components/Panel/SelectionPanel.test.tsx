@@ -3,7 +3,7 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 // Import order matters: entering the buildings -> services -> factories ->
 // houses cycle from the services side first is the established convention
 // (InventoryService.test / InteractionService.test).
-import { InteractionService, InventoryService, EntityService } from '_services/index';
+import { InteractionService, InventoryService, EntityService, JobService } from '_services/index';
 import { SelectableEntity } from '_services/InteractionService';
 import SelectionPanel from './SelectionPanel';
 import { IBuilding, SlotView, SlotStatus } from '_buildings/index';
@@ -11,6 +11,8 @@ import { Woodworks } from '_buildings/factories/Woodworks';
 import { CoalMine } from '_buildings/mines/CoalMine';
 import { IDwarf } from '_dwarfs/index';
 import { ItemIds, DwarfKind } from '_utilities/Enums';
+import { ProductionJob, BuildingConstructionJob } from '_jobs/index';
+import { GetProductionRecipe } from '_buildings/inventory/ProductionRecipes';
 import { Vector3 } from 'three';
 
 // CAV-021 test design suite SPN: the panel root — mount/absence semantics,
@@ -95,9 +97,12 @@ function makeDwarf(): IDwarf {
 
 // GetBuildingPanelView/GetDwarfPanelView read the two seams; double them so
 // the SPN suite tests the panel's own bridge/render behavior only.
+// CAV-042: the stubs gained the public jobs array (read-only projections
+// scan it) and the constructions fallback — additive, no existing assertion
+// changes.
 function stubSeams(
   dwarfs: IDwarf[] = [],
-  targets: { buildings?: IBuilding[]; constructions?: any[] } = {},
+  targets: { buildings?: IBuilding[]; constructions?: any[]; jobs?: any[] } = {},
 ) {
   (InventoryService as any).Instance = {
     GetBuildingStock: jest.fn(() => [
@@ -110,6 +115,7 @@ function stubSeams(
     buildings: targets.buildings ?? [],
     constructions: targets.constructions ?? [],
   };
+  (JobService as any).Instance = { jobs: targets.jobs ?? [] };
 }
 
 describe('SelectionPanel (SPN)', () => {
@@ -117,6 +123,7 @@ describe('SelectionPanel (SPN)', () => {
     (InteractionService as any).Instance = undefined;
     (InventoryService as any).Instance = undefined;
     (EntityService as any).Instance = undefined;
+    (JobService as any).Instance = undefined;
   });
 
   it('SPN-02: no selection → the panel is absent from the DOM (never display:none)', () => {
@@ -303,7 +310,7 @@ describe('SelectionPanel (SPN)', () => {
     expect(selectEntity).toHaveBeenLastCalledWith(home);
   });
 
-  it('SPN-08: a job without a building selects its construction marker', () => {
+    it('SPN-08: a job without a building selects its construction marker', () => {
     const dwarf = makeDwarf();
     const job = { name: 'Dig', position: new Vector3(3, 4, 0) };
     const marker = {
@@ -324,5 +331,89 @@ describe('SelectionPanel (SPN)', () => {
     expect(selectEntity).toHaveBeenLastCalledWith(marker);
     expect(screen.getByTestId('selection-panel')).toHaveAttribute('data-entity-view', 'job');
     expect(screen.getByText('Dig')).toBeInTheDocument();
+  });
+
+  // CAV-042 (D9): the write-seam guard — the new read-only projections must
+  // not sneak a second write path into the render cycle. The ONLY write the
+  // panel may perform is the radio's SetBuildingOperational call (CAV-034).
+  it('SPN-042-01 (D9): rendering the workers/goods sections performs no service writes — the seam stays single (AC8)', () => {
+    // Arrange — a staffed under-construction site so BOTH new sections mount.
+    stubSeams();
+    const red = { ...makeDwarf(), kind: DwarfKind.RED } as unknown as IDwarf;
+    (EntityService as any).Instance.dwarfs = [red];
+    const woodworks = new Woodworks(new Vector3(0, 0, 0));
+    woodworks.state = 0;
+    const buildJob = new BuildingConstructionJob(woodworks);
+    (JobService as any).Instance.jobs = [buildJob];
+    const setSpy = jest.spyOn(woodworks, 'SetOperational');
+    const { select } = setupInteractionDouble(null);
+
+    // Act — mount, re-derive the view across poll-shaped cycles, flip the
+    // radio (the only permitted write), re-derive again.
+    render(<SelectionPanel />);
+    act(() => select(woodworks));
+    act(() => select(woodworks));
+    fireEvent.click(screen.getByTestId('operational-row').querySelector('input[value="off"]')!);
+    act(() => select(woodworks));
+
+    // Assert — the seam helper fired exactly once (the radio change); goods
+    // rows and worker rows rendered without any additional write traffic.
+    expect(setSpy).toHaveBeenCalledTimes(1);
+    expect(screen.getAllByTestId('construction-goods-row').length).toBeGreaterThan(0);
+    expect(screen.getByTestId('workers-row')).toBeInTheDocument();
+  });
+
+  // CAV-042 (AC1 + AC8): the end-to-end panel shape for a staffed factory —
+  // the view flows through SelectionPanel → GetBuildingPanelView →
+  // BuildingInventoryView, refreshed by the poll-driven re-derivation.
+  it('SPN-042-02: a staffed factory panel renders its production worker row', () => {
+    // Arrange — REAL family instance + REAL production job, the live shape.
+    stubSeams();
+    const red = { ...makeDwarf(), kind: DwarfKind.RED } as unknown as IDwarf;
+    (EntityService as any).Instance.dwarfs = [red];
+    const woodworks = new Woodworks(new Vector3(0, 0, 0));
+    woodworks.state = 4;
+    const productionJob = new ProductionJob(woodworks, GetProductionRecipe('Woodworks')!);
+    productionJob.AddDwarf(red);
+    (JobService as any).Instance.jobs = [productionJob];
+    const { select } = setupInteractionDouble(null);
+
+    // Act
+    render(<SelectionPanel />);
+    act(() => select(woodworks));
+
+    // Assert — the F1 render panel: the Workers row carries the label and
+    // the registry-indexed worker label.
+    const workerRow = screen.getByTestId('workers-row');
+    expect(workerRow.querySelector('.row__label')!.textContent).toBe('Workers');
+    expect(workerRow.querySelector('.row__value')!.textContent).toBe('Red Dwarf #1');
+  });
+
+  // CAV-042 (AC4 + AC6): the under-construction panel shows goods progress,
+  // and the built state drops the section — the poll-tick transition of the
+  // F4/F6 render panels, end to end.
+  it('SPN-042-03: under-construction panel shows delivered/missing rows; the built state drops the section', () => {
+    // Arrange — a fresh Woodworks (state 0) with its real construction job.
+    stubSeams();
+    const woodworks = new Woodworks(new Vector3(0, 0, 0));
+    const buildJob = new BuildingConstructionJob(woodworks);
+    buildJob.staging.Add(ItemIds.Planks, 12);
+    (JobService as any).Instance.jobs = [buildJob];
+    const { select } = setupInteractionDouble(null);
+    render(<SelectionPanel />);
+
+    // Act + Assert (a) — goods rows live through the panel root.
+    act(() => select(woodworks));
+    const rows = document.querySelectorAll('[data-testid="construction-goods-row"]');
+    expect(rows).toHaveLength(2);
+    expect(rows[0].getAttribute('data-goods-state')).toBe('missing');
+    expect(rows[0].textContent).toContain('12/16');
+    expect(rows[0].textContent).toContain('Missing');
+
+    // Act + Assert (b) — completion flips IsFullyBuilt; the next poll tick
+    // re-derives the view and the section is gone.
+    woodworks.state = 4;
+    act(() => select(woodworks));
+    expect(document.querySelectorAll('[data-testid="construction-goods-row"]')).toHaveLength(0);
   });
 });

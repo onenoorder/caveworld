@@ -61,7 +61,34 @@ export function BuildingInventoryView({ view, onSetOperational }: BuildingInvent
           <span className="row__label" style={labelStyle}>Status</span>
           <span className="row__value" style={valueStyle}>{view.isBuilt ? 'Built' : 'Under construction'}</span>
         </li>
-      )}
+            )}
+      {/* CAV-042: construction-goods rows — directly under Status (phase-first
+          ordering, UX layout): one row per requirement line while the building
+          is under construction and the projection carries >= 1 line. Columns
+          copy the slot-row rhythm (name / 16px tabular count / 52px status
+          word) minus the 24px fill cell — requirement lines are not inventory
+          slots. Multi-channel missing marker (AC4/AC5): the count pair
+          (numbers), the dim "Missing" word (text), dim color — never color
+          alone. Gating rides the view fields only (AC6/AC7: the mapper
+          returns null once built, with no job, or with zero requirements). */}
+      {(view.constructionGoods ?? []).map((good, index) => (
+        <li
+          className="row row--goods"
+          key={`goods-${index}`}
+          data-testid="construction-goods-row"
+          data-goods-index={index}
+          data-goods-state={good.missing > 0 ? 'missing' : 'staged'}
+          style={rowStyle}
+        >
+          <span className="row__name" style={{ flex: 1, color: COLORS.parchment, whiteSpace: 'nowrap', overflow: 'hidden' }}>{good.itemName}</span>
+          <span className="row__count" style={{ fontSize: 16, color: COLORS.parchment, textAlign: 'right', marginLeft: 8, fontVariantNumeric: 'tabular-nums' }}>
+            {good.delivered}/{good.required}
+          </span>
+          <span className="row__status" style={{ color: COLORS.parchmentDim, minWidth: 52, textAlign: 'right', marginLeft: 8 }}>
+            {good.missing > 0 ? 'Missing' : '\u00A0'}
+          </span>
+        </li>
+      ))}
       {view.canToggle && (
         <li
           className="row row--operational"
@@ -95,6 +122,33 @@ export function BuildingInventoryView({ view, onSetOperational }: BuildingInvent
             </label>
           </div>
         </li>
+            )}
+      {/* CAV-042: the Workers group — the Residents row pattern applied to
+          job rosters (family-gated: factories, mines, planted plants). First
+          row labeled "Workers" (the On/Off radio row is "Working" — the near
+          collision is avoided by design), subsequent rows blank-labeled; the
+          explicit dim "No workers" empty state renders INSIDE the section
+          (text, not an absence — AC3). Gating rides view.showWorkers only. */}
+      {view.showWorkers && (
+        view.workers && view.workers.length > 0
+          ? view.workers.map((worker, index) => (
+              <li
+                className="row row--worker"
+                key={`worker-${index}`}
+                data-testid="workers-row"
+                data-worker-index={index}
+                style={rowStyle}
+              >
+                <span className="row__label" style={labelStyle}>{index === 0 ? 'Workers' : ''}</span>
+                <span className="row__value" style={valueStyle}>{worker}</span>
+              </li>
+            ))
+          : (
+              <li className="row row--worker row--no-workers" data-testid="workers-row" data-no-workers style={rowStyle}>
+                <span className="row__label" style={labelStyle}>Workers</span>
+                <span className="row__value row__value--dim" style={{ ...valueStyle, color: COLORS.parchmentDim }}>No workers</span>
+              </li>
+            )
       )}
       {view.isHouse && (
         view.residents && view.residents.length > 0

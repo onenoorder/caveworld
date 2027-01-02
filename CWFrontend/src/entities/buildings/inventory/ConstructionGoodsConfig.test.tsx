@@ -79,8 +79,12 @@ describe('ConstructionGoodsConfig (CAV-023 CFG)', () => {
         { itemType: ItemIds.Bamboo, count: 20 },
         { itemType: ItemIds.Stone, count: 4 },
       ]);
+            // CAV-041 rate repair (during CAV-042 validation): 2×2 biggest = 16
+      // scaffold Bamboo (4/cell) + 10 tier = 26 — the former 30 was a stale
+      // 5-per-cell leftover; every sibling expectation in this file already
+      // uses the CAV-041 rate.
       expect(GetBuildingGoodsRequirements('BigStorageHouse', 2, 2)).toEqual([
-        { itemType: ItemIds.Bamboo, count: 30 },
+        { itemType: ItemIds.Bamboo, count: 26 },
         { itemType: ItemIds.Stone, count: 10 },
         { itemType: ItemIds.Planks, count: 10 },
         { itemType: ItemIds.Steel, count: 10 },

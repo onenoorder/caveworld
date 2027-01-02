@@ -60,6 +60,11 @@ function makeBuilding(slots: SlotView[]): IBuilding {
     GetRightCorner: () => new Vector3(),
     Build: () => undefined,
     IsBuild: () => true,
+    // CAV-043 (missed in the merge, repaired during CAV-042 validation): the
+    // double must answer the completion question — GetBuildingPanelView calls
+    // IsFullyBuilt on every selected building. Same fix SelectionPanel.test's
+    // makeBuilding already carries.
+    IsFullyBuilt: () => true,
     BuildObject: () => ({}) as any,
     Destroy: () => undefined,
     Tick: () => undefined,

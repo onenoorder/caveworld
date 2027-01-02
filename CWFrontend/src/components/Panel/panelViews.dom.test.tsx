@@ -28,7 +28,20 @@ function makeSlots(): SlotView[] {
 function makeBuildingView(slots: SlotView[] = makeSlots(), state = 4): BuildingPanelView {
   // CAV-043: the fixture carries isBuilt explicitly — the DOM layer renders
   // the projection's answer and never re-derives it from state.
-  return { name: 'MainHouse', state, isBuilt: state >= 4, slots, isHouse: false, residents: [] };
+    // CAV-042: the projection defaults encode the born-built MainHouse shape —
+  // no workers section (family gate closed) and no goods section (zero
+  // requirements); the section suites live in BuildingInventoryView.test.
+  return {
+    name: 'MainHouse',
+    state,
+    isBuilt: state >= 4,
+    slots,
+    isHouse: false,
+    residents: [],
+    showWorkers: false,
+    workers: [],
+    constructionGoods: null,
+  };
 }
 
 function makeDwarfView(overrides: Partial<DwarfPanelView> = {}): DwarfPanelView {

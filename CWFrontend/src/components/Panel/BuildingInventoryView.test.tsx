@@ -27,6 +27,14 @@ function makeSlots(): SlotView[] {
   ];
 }
 
+function makeGoods(overrides: Partial<{ delivered: number; required: number }> = {}) {
+  return [
+    // The CAV-040 Woodworks shape: a shortfall line and a staged line.
+    { itemName: 'Planks', delivered: 12, required: 16, missing: 4, ...overrides },
+    { itemName: 'Brick', delivered: 12, required: 12, missing: 0, ...overrides },
+  ];
+}
+
 function makeView(overrides: Partial<BuildingPanelView> = {}): BuildingPanelView {
   return {
     name: 'Woodworks',
@@ -38,6 +46,11 @@ function makeView(overrides: Partial<BuildingPanelView> = {}): BuildingPanelView
     residents: [],
     canToggle: true,
     isOperational: true,
+    // CAV-042 defaults: a built factory — workers section open + one worker,
+    // goods section closed (the F1 render panel state).
+    showWorkers: true,
+    workers: ['Green Dwarf #3'],
+    constructionGoods: null,
     ...overrides,
   };
 }
@@ -158,6 +171,174 @@ describe('BuildingInventoryView Working row (CAV-034 BIV-T)', () => {
     fireEvent.click(screen.getByTestId('operational-row').querySelector('input[value="on"]')!);
 
     // Assert — native radio semantics: no change fired, no write.
-    expect(onSetOperational).not.toHaveBeenCalled();
+        expect(onSetOperational).not.toHaveBeenCalled();
+  });
+});
+
+// CAV-042 suite BIV-W (test design D1-D7, D10): the Workers group and the
+// construction-goods rows' DOM contract. The component receives plain view
+// data; assertions target text/attrs/hooks, never color values (multi-
+// channel rule; the palette itself is review-owned against the renders).
+describe('BuildingInventoryView workers + goods rows (CAV-042 BIV-W)', () => {
+  it('BIV-W1 (D1): built factory with one worker - labeled first row, Residents-row anatomy', () => {
+    // Arrange - the F1 render panel.
+    const view = makeView({ workers: ['Green Dwarf #3'] });
+
+    // Act
+    const { container } = render(<BuildingInventoryView view={view} />);
+
+    // Assert - testid hook, worker index, label only on the first row.
+    const rows = container.querySelectorAll('[data-testid="workers-row"]');
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toHaveAttribute('data-worker-index', '0');
+    expect(rows[0].querySelector('.row__label')!.textContent).toBe('Workers');
+    expect(rows[0].querySelector('.row__value')!.textContent).toBe('Green Dwarf #3');
+    expect(rows[0]).not.toHaveAttribute('data-no-workers');
+  });
+
+  it('BIV-W2 (D1): multiple workers - first row labeled, subsequent rows blank-labeled in view order', () => {
+    // Arrange - the F2 render panel (a plant's harvest crew).
+    const view = makeView({ workers: ['Red Dwarf #1', 'Blue Dwarf #2', 'Green Dwarf #5'] });
+
+    // Act
+    const { container } = render(<BuildingInventoryView view={view} />);
+
+    // Assert
+    const rows = container.querySelectorAll('[data-testid="workers-row"]');
+    expect(rows).toHaveLength(3);
+    expect(rows[0].querySelector('.row__label')!.textContent).toBe('Workers');
+    expect(rows[1].querySelector('.row__label')!.textContent).toBe('');
+    expect(rows[2].querySelector('.row__label')!.textContent).toBe('');
+    expect(rows[1]).toHaveAttribute('data-worker-index', '1');
+    expect(rows[2]).toHaveAttribute('data-worker-index', '2');
+    expect(rows[1].querySelector('.row__value')!.textContent).toBe('Blue Dwarf #2');
+    expect(rows[2].querySelector('.row__value')!.textContent).toBe('Green Dwarf #5');
+  });
+
+  it('BIV-W3 (D2): empty roster under an open gate - the dim "No workers" row with its state hook', () => {
+    // Arrange - the F3/F8 render panel.
+    const view = makeView({ workers: [] });
+
+    // Act
+    render(<BuildingInventoryView view={view} />);
+
+    // Assert - text, not an absence; hook mirrors data-no-residents.
+    const row = screen.getByTestId('workers-row');
+    expect(row).toHaveAttribute('data-no-workers');
+    expect(row.querySelector('.row__value')!.textContent).toBe('No workers');
+  });
+
+  it('BIV-W4 (D7): a closed family gate hides the section entirely (planting phase)', () => {
+    // Arrange - showWorkers false is the mapper's planting-phase verdict.
+    const view = makeView({ showWorkers: false });
+
+    // Act
+    const { container } = render(<BuildingInventoryView view={view} />);
+
+    // Assert - hidden means hidden: zero workers-row nodes.
+    expect(container.querySelectorAll('[data-testid="workers-row"]')).toHaveLength(0);
+    expect(screen.queryByText('No workers')).toBeNull();
+    expect(screen.queryByText('Workers')).toBeNull();
+  });
+
+  it('BIV-W5 (D3): goods rows - shortfall line carries count pair + Missing word + state hook; staged line carries none', () => {
+    // Arrange - the F4 render panel: partial staging.
+    const view = makeView({ isBuilt: false, state: 0, constructionGoods: makeGoods() });
+
+    // Act
+    const { container } = render(<BuildingInventoryView view={view} />);
+
+    // Assert - one row per line, requirements order, per-row state channel.
+    const rows = container.querySelectorAll('[data-testid="construction-goods-row"]');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveAttribute('data-goods-index', '0');
+    expect(rows[0]).toHaveAttribute('data-goods-state', 'missing');
+    expect(rows[0].querySelector('.row__name')!.textContent).toBe('Planks');
+    expect(rows[0].querySelector('.row__count')!.textContent).toBe('12/16');
+    expect(rows[0].querySelector('.row__status')!.textContent).toBe('Missing');
+    expect(rows[1]).toHaveAttribute('data-goods-index', '1');
+    expect(rows[1]).toHaveAttribute('data-goods-state', 'staged');
+    expect(rows[1].querySelector('.row__count')!.textContent).toBe('12/12');
+    expect(rows[1].querySelector('.row__status')!.textContent).toBe('\u00A0');
+    expect(screen.queryByText('Missing')).not.toBeNull();
+  });
+
+  it('BIV-W6 (AC5): a fully staged list shows plain pairs - no Missing word anywhere', () => {
+    // Arrange - the F5 render panel.
+    const view = makeView({
+      isBuilt: false,
+      state: 0,
+      constructionGoods: [
+        { itemName: 'Planks', delivered: 16, required: 16, missing: 0 },
+        { itemName: 'Brick', delivered: 12, required: 12, missing: 0 },
+      ],
+    });
+
+    // Act
+    render(<BuildingInventoryView view={view} />);
+
+    // Assert
+    const rows = Array.from(document.querySelectorAll('[data-testid="construction-goods-row"]'));
+    expect(rows).toHaveLength(2);
+    for (const row of rows) {
+      expect(row).toHaveAttribute('data-goods-state', 'staged');
+    }
+    expect(screen.queryByText('Missing')).toBeNull();
+  });
+
+  it('BIV-W7 (D4): the built view renders zero goods rows (AC6, the hard built-gate)', () => {
+    // Arrange - constructionGoods null under an open workers section.
+    const view = makeView({ isBuilt: true, constructionGoods: null });
+
+    // Act
+    const { container } = render(<BuildingInventoryView view={view} />);
+
+    // Assert
+    expect(container.querySelectorAll('[data-testid="construction-goods-row"]')).toHaveLength(0);
+    expect(screen.getByText('Built')).toBeInTheDocument();
+  });
+
+  it('BIV-W8 (D6): row order is Status, then goods, then Working, then Workers, then slots (the render contract)', () => {
+    // Arrange - every section populated at once.
+    const view = makeView({
+      isBuilt: false,
+      state: 0,
+      constructionGoods: makeGoods(),
+      workers: ['Green Dwarf #3'],
+    });
+
+    // Act
+    const { container } = render(<BuildingInventoryView view={view} />);
+
+    // Assert - the UX layout: phase-first goods, workers before slots.
+    const order = Array.from(container.querySelector('[data-testid="building-rows"]')!.children).map(node =>
+      (node as HTMLElement).className);
+    expect(order.indexOf('row row--goods')).toBeLessThan(order.indexOf('row row--operational'));
+    expect(order.indexOf('row row--operational')).toBeLessThan(order.indexOf('row row--worker'));
+    expect(order.indexOf('row row--worker')).toBeLessThan(order.indexOf('row row--slot'));
+  });
+
+  it('BIV-W9 (D10): poll-refresh semantics - flipping the view fields swaps the rows without a remount', () => {
+    // Arrange - the staged-then-shortfall poll shape; the pair/state flip is
+    // exactly what the 100 ms poll shows, no timers involved.
+    const staged: BuildingPanelView['constructionGoods'] = [
+      { itemName: 'Planks', delivered: 16, required: 16, missing: 0 },
+      { itemName: 'Brick', delivered: 12, required: 12, missing: 0 },
+    ];
+    const short: BuildingPanelView['constructionGoods'] = [
+      { itemName: 'Planks', delivered: 12, required: 16, missing: 4 },
+      { itemName: 'Brick', delivered: 12, required: 12, missing: 0 },
+    ];
+    const first = render(<BuildingInventoryView view={makeView({ isBuilt: false, state: 0, constructionGoods: staged })} />);
+    expect(screen.queryByText('Missing')).toBeNull();
+
+    // Act - the poll hands the component a fresh view object.
+    first.rerender(<BuildingInventoryView view={makeView({ isBuilt: false, state: 0, constructionGoods: short })} />);
+
+    // Assert - same rows, new state channels.
+    const rows = document.querySelectorAll('[data-testid="construction-goods-row"]');
+    expect(rows[0]).toHaveAttribute('data-goods-state', 'missing');
+    expect(rows[0].querySelector('.row__count')!.textContent).toBe('12/16');
+    expect(rows[0].querySelector('.row__status')!.textContent).toBe('Missing');
   });
 });
