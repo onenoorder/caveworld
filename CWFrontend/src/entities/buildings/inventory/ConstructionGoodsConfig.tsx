@@ -19,6 +19,8 @@ import { IInventory, STACK_SIZE_LIMIT } from './IInventory';
 //     numeric id 0; construction consumes the processed good.)
 //   - mines (CAV-029): six Logs per mine — MINE_GOODS, no scaffolding
 //     Bamboo line (mines build without scaffolding);
+//   - steel mines (CAV-039): Crystalmine/Mithrilmine cost six Steel
+//     instead - the per-mine resolution below.
 //   - exact overrides (CAV-040): EXACT_GOODS_REQUIREMENTS names the buildings
 //     whose cost is a flat fixed list - Woodworks, Stoneworks, Steelworks at
 //     16 Planks + 12 Bricks each - checked before the tier lookup, no
@@ -56,6 +58,20 @@ const MINE_GOODS_NAMES: Record<string, true> = {
 // The mine requirement itself (CAV-029): one line item, six Logs. Tunable —
 // changing the count is a data edit, no logic change.
 export const MINE_GOODS: GoodsRequirement = { itemType: ItemIds.Log, count: 6 };
+
+// CAV-039: the steel mines' requirement - six Steel per mine, the same shape
+// as MINE_GOODS (one line item, no scaffolding). Tunable the same way.
+export const STEEL_MINE_GOODS: GoodsRequirement = { itemType: ItemIds.Steel, count: 6 };
+
+// CAV-039: these mine names resolve to STEEL_MINE_GOODS instead of
+// MINE_GOODS; every other MINE_GOODS_NAMES member (the Coalmine/Ironmine/
+// Goldmine trio) keeps six Logs. The keys are the concrete mine instance
+// names (lowercase second word: 'Crystalmine', NOT the BuildingIds
+// 'CrystalMine' casing); a future steel mine is added here as a data edit.
+const STEEL_MINE_GOODS_NAMES: Record<string, true> = {
+  Crystalmine: true,
+  Mithrilmine: true,
+};
 
 // Tunable data edit (AC-4): which tier each placeable construction belongs to.
 export const BUILDING_SIZE_TIERS: Record<ConstructionGoodsName, SizeTier> = {
@@ -137,12 +153,17 @@ export const SCAFFOLD_REFUND_BAMBOO_PER_CELL = 2;
 // × width × height) merged with the tier list (Bamboo counts summed into one line item, tier
 // order preserved after it). Unknown/unconfigured name → [] → no prep job, no
 // gate — behavior identical to the pre-story code (fail-safe, AC-4). The 5
-// mine names short-circuit to MINE_GOODS (CAV-029): six Logs, no scaffolding
-// Bamboo line (mines are 1×1 and build without scaffolding).
+// mine names short-circuit here (CAV-029): the two steel mines to six Steel
+// (CAV-039), the trio to six Logs — no scaffolding line either way.
 export function GetBuildingGoodsRequirements(name: string, width: number, height: number): GoodsRequirement[] {
   // CAV-029: mines short-circuit here — MINE_GOODS only, no scaffolding
   // Bamboo line, no tier merge.
   if (MINE_GOODS_NAMES[name]) {
+    // CAV-039: the steel mines resolve their own requirement (6 Steel);
+    // the rest of the family keeps MINE_GOODS (6 Logs).
+    if (STEEL_MINE_GOODS_NAMES[name]) {
+      return [{ itemType: STEEL_MINE_GOODS.itemType, count: STEEL_MINE_GOODS.count }];
+    }
     return [{ itemType: MINE_GOODS.itemType, count: MINE_GOODS.count }];
   }
   // CAV-040: exact overrides short-circuit here - flat fixed list, no

@@ -15,6 +15,8 @@
 // stable - and Coal is a new member distinct from Charcoal (id 6). Absolute
 // ids are pinned nowhere: tests assert the tail property, so a parallel
 // append (e.g. CAV-028's Brick) stacks cleanly at merge.
+// CAV-039: Mithril appends at the tail (id 14) - the Mithrilmine's recipe
+// output, same append-only invariant, same tail-property test guard.
 // Extending this enum later is a data change, not a logic change.
 export enum ItemIds {
   Planks,
@@ -30,5 +32,6 @@ export enum ItemIds {
   Log,
   Brick,
   Coal,
-  Iron
+  Iron,
+  Mithril
 }
