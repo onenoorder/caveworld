@@ -4,7 +4,7 @@ import { ItemIds } from '_utilities/Enums';
 import { SmallStorageHouse, TinyHouse } from '_buildings/index';
 import { Woodworks } from '_buildings/factories/index';
 import { CoalMine } from '_buildings/mines/CoalMine';
-import { GetProductionRecipe, ProductionRecipe } from '_buildings/inventory/ProductionRecipes';
+import { GetProductionRecipe, ProductionRecipe, MINE_CONSTRUCTION_HOLD_SECONDS } from '_buildings/inventory/ProductionRecipes';
 import { OperateProductionGoal } from './OperateProductionGoal';
 import { CollectGoodsGoal } from './CollectGoodsGoal';
 import { StoreCarriedGoodsGoal } from './StoreCarriedGoodsGoal';
@@ -79,11 +79,13 @@ function makeBuiltCoalMine(): CoalMine {
     GetMineConstructionTexture: jest.fn(() => fakeTexture),
     GetMineTexture: jest.fn(() => fakeTexture),
   };
-  const mine = new CoalMine(new Vector3(0, 0, 0));
+    const mine = new CoalMine(new Vector3(0, 0, 0));
   mine.BuildObject();
   for (let stage = 0; stage < 6; stage++) {
     mine.Build(mine.buildTotal / 6);
   }
+  // CAV-048: release the construction hold on the Tick wall clock.
+  mine.Tick(MINE_CONSTRUCTION_HOLD_SECONDS);
   expect(mine.state).toBe(6);
   return mine;
 }

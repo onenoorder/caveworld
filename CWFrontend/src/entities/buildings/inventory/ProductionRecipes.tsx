@@ -41,6 +41,14 @@ export const OUTPUT_PER_INPUT_MINE_STEEL = 2;
 export const SECONDS_PER_OUTPUT_DRIP_MINE_STEEL = 15;
 export const MINE_START_THRESHOLD_STEEL = 6;
 
+// CAV-048: the mine family's construction hold - after the builder's last
+// build step the mine rests at the stage-5 texture (the state 5 -> 6 gate)
+// for this many seconds before it completes. The hold runs on the mine's
+// Tick delta so it continues after the builder walks off (a builder banks
+// only ~20 s of Build time total; a 1x1 mine's buildTotal is 10 s). Later
+// balance tuning is a data edit, like every other constant in this file.
+export const MINE_CONSTRUCTION_HOLD_SECONDS = 60;
+
 // One recipe: what a production building consumes and produces, how long one
 // input takes, and how its slots are laid out (input slots first, then output
 // slots — the panel's row order).

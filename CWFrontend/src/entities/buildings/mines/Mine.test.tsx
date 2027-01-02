@@ -13,7 +13,7 @@ import {
   SECONDS_PER_INPUT_MINE, SECONDS_PER_OUTPUT_DRIP_MINE, OUTPUT_PER_INPUT_MINE,
   MINE_START_THRESHOLD_LOGS, MINE_LIFETIME_OUTPUT,
   SECONDS_PER_INPUT_MINE_STEEL, SECONDS_PER_OUTPUT_DRIP_MINE_STEEL,
-  MINE_START_THRESHOLD_STEEL,
+  MINE_START_THRESHOLD_STEEL, MINE_CONSTRUCTION_HOLD_SECONDS,
 } from '_buildings/inventory/ProductionRecipes';
 import { ProductionJob } from '_jobs/index';
 import { IDwarf } from '_dwarfs/index';
@@ -59,15 +59,124 @@ function makeDwarf(x: number, y: number): IDwarf {
   } as unknown as IDwarf;
 }
 
-// Build a mine through the real Build path: six stages, state 6 at the end.
+// Build a mine through the real Build path: six stages, then the CAV-048
+// construction hold releases through the Tick wall clock (the builder banks
+// only ~20 s of Build time; the hold's tail lives on Tick), state 6 at the end.
 function buildMine<T extends Mine>(mine: T): T {
   mine.BuildObject();
   for (let stage = 0; stage < 6; stage++) {
     mine.Build(mine.buildTotal / 6);
   }
+  expect(mine.state).toBe(5);
+  mine.Tick(MINE_CONSTRUCTION_HOLD_SECONDS);
   expect(mine.state).toBe(6);
   return mine;
 }
+
+// CAV-048 test design suite MH: the 60 s construction hold between the
+// builder's last step (state 5) and completion (state 6).
+//   MH-1: hold gates the flip - Build time alone never reaches state 6.
+//   MH-2: hold accrues on Tick only while fully staged (no Build progress).
+//   MH-3: the hold releases and the production job registers immediately.
+//   MH-4: partial hold keeps state 5; the mine stays unregistered and inert.
+//   MH-5: a never-built mine never accrues the hold (no wall-clock flip).
+describe('Mine construction hold (CAV-048 MH)', () => {
+  beforeEach(() => {
+    setupTextureDouble();
+    JobService.Setup();
+    InventoryService.Setup();
+  });
+
+  it('MH-1: Build time alone leaves the mine at state 5 - the flip is hold-gated', () => {
+    // Arrange - the builder's whole arc: 2 tasks x 10 build steps of 1 s.
+    const mine = new CoalMine(new Vector3(0, 0, 0));
+    mine.BuildObject();
+    for (let step = 0; step < 20; step++) {
+      mine.Build(1);
+    }
+
+    // Assert - staged (IsBuild) but resting: no texture swap, no state 6.
+    expect(mine.state).toBe(5);
+    expect(mine.IsBuild()).toBe(true);
+    expect(mine.IsFullyBuilt()).toBe(false);
+    expect(TextureService.Instance.GetMineTexture).not.toHaveBeenCalled();
+  });
+
+  it('MH-2: the hold accrues on Tick delta while staged and carries overshoot', () => {
+    // Arrange - staged at state 5.
+    const mine = new CoalMine(new Vector3(0, 0, 0));
+    mine.BuildObject();
+    for (let step = 0; step < 20; step++) {
+      mine.Build(1);
+    }
+
+    // Act - 30 s of frames, then the crossing 35 s frame.
+    mine.Tick(30);
+    expect(mine.state).toBe(5);
+    expect(mine.constructionHoldElapsed).toBe(30);
+    mine.Tick(35);
+
+    // Assert - flipped exactly at the boundary; the overshoot was dropped.
+    expect(mine.state).toBe(6);
+    expect(mine.constructionHoldElapsed).toBe(0);
+    expect(TextureService.Instance.GetMineTexture).toHaveBeenCalledWith('Coalmine');
+  });
+
+  it('MH-3: at the boundary the production job registers - the MK gate is state-6, not Build-time', () => {
+    // Arrange - staged at state 5.
+    const mine = new CoalMine(new Vector3(0, 0, 0));
+    mine.BuildObject();
+    for (let step = 0; step < 20; step++) {
+      mine.Build(1);
+    }
+    expect(JobService.Instance.jobs).toHaveLength(0);
+
+    // Act - the hold completes inside one Tick.
+    mine.Tick(MINE_CONSTRUCTION_HOLD_SECONDS);
+
+    // Assert - state 6 AND the registration landed in the same Tick.
+    expect(mine.state).toBe(6);
+    expect(JobService.Instance.jobs).toHaveLength(1);
+    expect(JobService.Instance.jobs[0]).toBeInstanceOf(ProductionJob);
+  });
+
+  it('MH-4: a partial hold keeps state 5, unregistered, and accumulators at zero', () => {
+    // Arrange - staged at state 5, stock the threshold so a wrongly-open
+    // gate would immediately engage the latch.
+    const mine = new CoalMine(new Vector3(0, 0, 0));
+    mine.BuildObject();
+    for (let step = 0; step < 20; step++) {
+      mine.Build(1);
+    }
+    stockLogs(mine, MINE_START_THRESHOLD_LOGS);
+
+    // Act - a long frame well short of the hold.
+    mine.Tick(10);
+
+    // Assert - still resting: no job, no production clock, no completion.
+    expect(mine.state).toBe(5);
+    expect(JobService.Instance.jobs).toHaveLength(0);
+    expect(mine.productionEngaged).toBe(false);
+    expect(mine.dripElapsed).toBe(0);
+    expect(mine.logElapsed).toBe(0);
+    expect(mine.constructionHoldElapsed).toBe(10);
+  });
+
+  it('MH-5: a never-built mine never accrues the hold - placement alone cannot complete it', () => {
+    // Arrange - a fresh mine, never driven through Build.
+    const mine = new CoalMine(new Vector3(0, 0, 0));
+    expect(mine.state).toBe(0);
+
+    // Act - long wall-clock ticks with no build progress at all.
+    mine.Tick(MINE_CONSTRUCTION_HOLD_SECONDS);
+    mine.Tick(MINE_CONSTRUCTION_HOLD_SECONDS);
+
+    // Assert - state 0, no hold banked, no job: the IsBuild() guard held.
+    expect(mine.state).toBe(0);
+    expect(mine.constructionHoldElapsed).toBe(0);
+    expect(JobService.Instance.jobs).toHaveLength(0);
+  });
+});
 
 // Stock the kind-gated input slot through the real InventoryService (the
 // built-state gate passes at state 6; the slot accepts only Log).

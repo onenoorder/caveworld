@@ -3,7 +3,7 @@ import { Vector3 } from 'three';
 // houses require cycle from the services side first is the established
 // convention (Plant.test / EntityService.test) — importing the buildings
 // barrel first leaves House extending an unfinished re-export.
-import { TextureService, EntityService, MapService } from '_services/index';
+import { TextureService, EntityService, MapService, JobService } from '_services/index';
 import { Building, BambooField, Tree } from '_buildings/index';
 import { MainHouse, TinyHouse, SmallHouse, MediumHouse, BigHouse, HugeHouse } from '_houses/index';
 import { SmallStorageHouse, MediumStorageHouse, BigStorageHouse } from '_storages/index';
@@ -12,6 +12,7 @@ import {
   CogwheelFactory, FoodFactory, CharcoalBurner, Laboratory, CrystalLoadingstation,
 } from '_buildings/factories/index';
 import { BUILDING_SLOT_COUNTS, GetSlotCount } from '_buildings/index';
+import { MINE_CONSTRUCTION_HOLD_SECONDS } from '_buildings/inventory/ProductionRecipes';
 import { ItemIds } from '_utilities/Enums';
 import { CoalMine, CrystalMine, GoldMine, IronMine, MithrilMine } from '_buildings/index';
 import { BuildingConstructionJob } from '_jobs/index';
@@ -266,6 +267,10 @@ describe('Building base methods (coverage gate)', () => {
 describe('Mine build progress', () => {
   beforeEach(() => {
     setupTextureDouble();
+    // CAV-048: the hold-release Tick registers the production job, so the
+    // describe needs a live JobService (the recipe-bearing mines reach
+    // AddJob; Goldmine's null recipe never does).
+    JobService.Setup();
   });
 
   it.each([
@@ -278,8 +283,10 @@ describe('Mine build progress', () => {
     const mine = new (MineType as any)(new Vector3(0, 0, 0)) as Building;
     mine.BuildObject();
 
-    for (let stage = 1; stage <= 6; stage++)
+        for (let stage = 1; stage <= 6; stage++)
       mine.Build(mine.buildTotal / 6);
+    // CAV-048: release the construction hold on the Tick wall clock.
+    mine.Tick(MINE_CONSTRUCTION_HOLD_SECONDS);
 
     expect(mine.state).toBe(6);
     expect(TextureService.Instance.GetMineConstructionTexture).toHaveBeenCalledWith(0);

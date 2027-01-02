@@ -5,7 +5,7 @@ import { ProductionJob } from '_jobs/ProductionJob';
 import { ItemIds } from '_utilities/Enums';
 import {
   ProductionRecipe, GetProductionRecipe, GetSecondsPerDrip, GetStartThreshold,
-  MINE_LIFETIME_OUTPUT,
+  MINE_LIFETIME_OUTPUT, MINE_CONSTRUCTION_HOLD_SECONDS,
 } from '_buildings/inventory/ProductionRecipes';
 
 // CAV-030 (architecture D2/D3): the mine family's production machinery lives
@@ -60,9 +60,13 @@ abstract class Mine extends Building {
   // strand in a refilling mine), re-arms only at the threshold again after
   // the input empties.
   productionEngaged: boolean = false;
-  lifetimeProduced: number = 0;
+    lifetimeProduced: number = 0;
   depleted: boolean = false;
   depletedJobRetired: boolean = false;
+  // CAV-048: the wall-clock side of the 60 s construction hold (CAV-048) -
+  // the builder banks only ~20 s of Build time total, so the last seconds
+  // between state 5 and state 6 accrue here from the mine's own Tick delta.
+  constructionHoldElapsed: number = 0;
   private productionJob: ProductionJob | null = null;
 
   constructor(name: string, position: Vector3) {
@@ -79,9 +83,14 @@ abstract class Mine extends Building {
     });
   }
 
-  Build(delta: number) {
+    Build(delta: number) {
     this.buildProgress += delta;
 
+    // CAV-048: stages 1-5 only. The final flip to state 6 is hold-gated
+    // (MINE_CONSTRUCTION_HOLD_SECONDS of Tick wall clock after the builder's
+    // last step) and lives in Tick/CompleteConstruction - the builder banks
+    // only ~20 s of Build time total, so Build alone must never complete a
+    // mine.
     for (let stage = 1; stage <= 5; stage++) {
       if (this.state < stage && this.buildProgress >= this.buildTotal * (stage / 6)) {
         this.state = stage;
@@ -89,12 +98,18 @@ abstract class Mine extends Building {
           TextureService.Instance.GetMineConstructionTexture(stage);
       }
     }
+  }
 
-        if (this.state < 6 && this.IsBuild()) {
-      this.state = 6;
-      (this.object.material as MeshBasicMaterial).map =
-        TextureService.Instance.GetMineTexture(this.name);
-    }
+  // CAV-048: the mine's single state-6 completion - texture swap, state flip,
+  // and the one-shot hold reset. Only the Tick hold-release gate calls it and
+  // that gate requires state < 6, so the one-shot is structural (no flag):
+  // once state is 6 the gate can never re-enter. EnsureProductionJob picks
+  // the registration up from the same tick.
+  private CompleteConstruction(): void {
+    this.state = 6;
+    this.constructionHoldElapsed = 0;
+    (this.object.material as MeshBasicMaterial).map =
+      TextureService.Instance.GetMineTexture(this.name);
   }
 
   // CAV-043: the mine's OWN completion answer — state 6, the last of
@@ -126,6 +141,23 @@ abstract class Mine extends Building {
 
   Tick(delta: number): void {
     this.EnsureProductionJob();
+
+    // CAV-048: the construction hold's wall-clock half. While the mine is
+    // fully staged (IsBuild) but still resting before state 6, the hold
+    // accrues from the frame delta and CompleteConstruction fires when the
+    // 60 s are up - the production job then registers through the SAME
+    // EnsureProductionJob call above on the next frame (or later in this
+    // one, via the guard's re-entry). state < 6 makes this a no-op after
+    // completion; IsBuild() keeps a never-built mine from ever accruing
+    // hold time (MK-01's fresh-mine shape stays inert).
+    if (this.state < 6 && this.IsBuild() && this.state >= 5) {
+      this.constructionHoldElapsed += delta;
+      if (this.constructionHoldElapsed >= MINE_CONSTRUCTION_HOLD_SECONDS) {
+        this.CompleteConstruction();
+        this.EnsureProductionJob();
+      }
+      return;
+    }
 
     // The inert mines: no recipe, no production state machine at all (AC-8
     // by data - the Tick is a no-op for Goldmine).
