@@ -260,7 +260,10 @@ class TextureService {
     const folder = folders[name];
     if (!folder)
       return this.GetBuildingTexture(name);
-    return this.GetTexture(this.minesMap + folder + '/' + name);
+    const texture = this.GetTexture(this.minesMap + folder + '/' + name);
+    (texture as Texture & { colorSpace: string }).colorSpace = 'srgb';
+    texture.needsUpdate = true;
+    return texture;
   }
 
   GetMineConstructionTexture(stage: number): Texture {

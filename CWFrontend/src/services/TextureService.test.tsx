@@ -166,6 +166,18 @@ describe('mine texture naming', () => {
     ]);
   });
 
+  it('marks mine artwork as sRGB so rendered colors match the source image', () => {
+    const { svc } = makeRecordedService();
+    const texture = new Texture();
+    svc.GetTexture = jest.fn(() => texture);
+
+    const result = svc.GetMineTexture('Coalmine');
+
+    expect(result).toBe(texture);
+    expect((texture as Texture & { colorSpace: string }).colorSpace).toBe('srgb');
+    expect(texture.version).toBe(1);
+  });
+
   it('resolves shared Mine0 through Mine5 construction frames', () => {
     const { svc, requested } = makeRecordedService();
 
