@@ -3,6 +3,7 @@ import { Vector3 } from 'three';
 import { IDwarf } from '_entities/dwarfs/index';
 import { IBuilding } from '_entities/buildings/index';
 import { CompositeGoal, FollowPathGoal } from '_goals/index';
+import { Mine } from '_buildings/mines/Mine';
 
 export class ConstructBuildingGoal extends CompositeGoal {
   building: IBuilding;
@@ -10,11 +11,14 @@ export class ConstructBuildingGoal extends CompositeGoal {
   lastBuild: number = 0;
   buildProgress: number = 0;
   target: Vector3;
+  // Only the final mine construction task waits here for state 6.
+  waitForMineCompletion: boolean;
 
-  constructor(dwarf: IDwarf, building: IBuilding) {
+  constructor(dwarf: IDwarf, building: IBuilding, waitForMineCompletion: boolean = false) {
     super(dwarf, 'Build');
     this.building = building;
     this.target = building.GetRightCorner();
+    this.waitForMineCompletion = waitForMineCompletion;
   }
 
   Activate() {
@@ -33,6 +37,14 @@ export class ConstructBuildingGoal extends CompositeGoal {
     let returnValue = super.Run(delta);
 
     if (this.completed && this.dwarf.position.x === this.target.x && this.dwarf.position.y === this.target.y) {
+      if (this.buildProgress >= 10 && this.waitForMineCompletion && this.building.isMine) {
+        if (!this.building.IsFullyBuilt()) {
+          (this.building as Mine).SetConstructionDwarf(this.dwarf);
+          this.completed = false;
+        }
+        return returnValue;
+      }
+
       this.lastBuild += delta;
 
       if (this.starting && this.lastBuild > 1) {
@@ -42,6 +54,10 @@ export class ConstructBuildingGoal extends CompositeGoal {
       }
 
       this.completed = this.buildProgress === 10;
+      if (this.completed && this.waitForMineCompletion && this.building.isMine && !this.building.IsFullyBuilt()) {
+        (this.building as Mine).SetConstructionDwarf(this.dwarf);
+        this.completed = false;
+      }
     } else if (this.completed) {
       this.Activate();
     }

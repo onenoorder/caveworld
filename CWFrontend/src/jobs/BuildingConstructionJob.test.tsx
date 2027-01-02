@@ -88,6 +88,8 @@ describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
       // Assert
       expect(job.isMine).toBe(true);
       expect(job.tasks.Size()).toBe(2); // h*w+1 = 2 construct tasks, no scaffold
+      expect(job.constructBuildingTasks[0].waitForMineCompletion).toBe(false);
+      expect(job.constructBuildingTasks[1].waitForMineCompletion).toBe(true);
       expect(job.tasks.Pop()).toBeInstanceOf(ConstructBuildingTask);
       expect(job.tasks.Pop()).toBeInstanceOf(ConstructBuildingTask);
     });

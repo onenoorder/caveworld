@@ -17,6 +17,7 @@ import {
 } from '_buildings/inventory/ProductionRecipes';
 import { ProductionJob } from '_jobs/index';
 import { IDwarf } from '_dwarfs/index';
+import { ConstructBuildingGoal } from '_goals/ConstructBuildingGoal';
 
 // CAV-030 test design suites MK/MN/ML/MW/MT/MP - the single shared test
 // surface for the mine production machinery (mines differ only in recipe
@@ -68,6 +69,7 @@ function buildMine<T extends Mine>(mine: T): T {
     mine.Build(mine.buildTotal / 6);
   }
   expect(mine.state).toBe(5);
+  mine.SetConstructionDwarf(makeDwarf(0, 0));
   mine.Tick(MINE_CONSTRUCTION_HOLD_SECONDS);
   expect(mine.state).toBe(6);
   return mine;
@@ -109,6 +111,7 @@ describe('Mine construction hold (CAV-048 MH)', () => {
     for (let step = 0; step < 20; step++) {
       mine.Build(1);
     }
+    mine.SetConstructionDwarf(makeDwarf(0, 0));
 
     // Act - 30 s of frames, then the crossing 35 s frame.
     mine.Tick(30);
@@ -129,6 +132,7 @@ describe('Mine construction hold (CAV-048 MH)', () => {
     for (let step = 0; step < 20; step++) {
       mine.Build(1);
     }
+    mine.SetConstructionDwarf(makeDwarf(0, 0));
     expect(JobService.Instance.jobs).toHaveLength(0);
 
     // Act - the hold completes inside one Tick.
@@ -148,6 +152,7 @@ describe('Mine construction hold (CAV-048 MH)', () => {
     for (let step = 0; step < 20; step++) {
       mine.Build(1);
     }
+    mine.SetConstructionDwarf(makeDwarf(0, 0));
     stockLogs(mine, MINE_START_THRESHOLD_LOGS);
 
     // Act - a long frame well short of the hold.
@@ -175,6 +180,52 @@ describe('Mine construction hold (CAV-048 MH)', () => {
     expect(mine.state).toBe(0);
     expect(mine.constructionHoldElapsed).toBe(0);
     expect(JobService.Instance.jobs).toHaveLength(0);
+  });
+
+  it('MH-6: the hold pauses without its construction dwarf inside and resumes on return', () => {
+    const mine = new CoalMine(new Vector3(0, 0, 0));
+    mine.BuildObject();
+    for (let step = 0; step < 20; step++) {
+      mine.Build(1);
+    }
+
+    mine.SetConstructionDwarf(makeDwarf(1, 0));
+    mine.Tick(30);
+    expect(mine.constructionHoldElapsed).toBe(0);
+
+    mine.SetConstructionDwarf(makeDwarf(0, 0));
+    mine.Tick(30);
+    expect(mine.constructionHoldElapsed).toBe(30);
+
+    mine.SetConstructionDwarf(makeDwarf(1, 0));
+    mine.Tick(30);
+    expect(mine.constructionHoldElapsed).toBe(30);
+
+    mine.SetConstructionDwarf(makeDwarf(0, 0));
+    mine.Tick(30);
+    expect(mine.state).toBe(6);
+  });
+
+  it('MH-7: the builder goal stays active in the mine until the hold completes', () => {
+    const mine = new CoalMine(new Vector3(0, 0, 0));
+    mine.BuildObject();
+    for (let step = 0; step < 10; step++) {
+      mine.Build(1);
+    }
+
+    const dwarf = makeDwarf(0, 0);
+    const goal = new ConstructBuildingGoal(dwarf, mine, true);
+    goal.active = true;
+    goal.completed = true;
+    goal.buildProgress = 10;
+
+    goal.Run(0);
+    expect(goal.completed).toBe(false);
+
+    mine.Tick(MINE_CONSTRUCTION_HOLD_SECONDS);
+    goal.Run(0);
+    expect(mine.IsFullyBuilt()).toBe(true);
+    expect(goal.completed).toBe(true);
   });
 });
 

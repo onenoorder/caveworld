@@ -45,7 +45,10 @@ class BuildingConstructionJob extends Job {
     }
 
     for (let count = 0; count <= building.height * building.width; count++) {
-      const task = new ConstructBuildingTask(this.building);
+      const task = new ConstructBuildingTask(
+        this.building,
+        this.isMine && count === building.height * building.width
+      );
       this.constructBuildingTasks.push(task);
       this.tasks.Push(task);
     }

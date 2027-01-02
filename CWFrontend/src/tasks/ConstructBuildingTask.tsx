@@ -5,13 +5,15 @@ import { IBuilding } from '_entities/buildings/index';
 
 export class ConstructBuildingTask extends Task {
   building: IBuilding;
+  waitForMineCompletion: boolean;
 
-  constructor(building: IBuilding) {
+  constructor(building: IBuilding, waitForMineCompletion: boolean = false) {
     super();
     this.building = building;
+    this.waitForMineCompletion = waitForMineCompletion;
   }
 
   CreateGoal(dwarf: IDwarf): IGoal {
-    return new ConstructBuildingGoal(dwarf, this.building);
+    return new ConstructBuildingGoal(dwarf, this.building, this.waitForMineCompletion);
   }
 }

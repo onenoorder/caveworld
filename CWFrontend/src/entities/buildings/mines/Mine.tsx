@@ -7,6 +7,7 @@ import {
   ProductionRecipe, GetProductionRecipe, GetSecondsPerDrip, GetStartThreshold,
   MINE_LIFETIME_OUTPUT, MINE_CONSTRUCTION_HOLD_SECONDS,
 } from '_buildings/inventory/ProductionRecipes';
+import { IDwarf } from '_entities/dwarfs/index';
 
 // CAV-030 (architecture D2/D3): the mine family's production machinery lives
 // on this shared base - recipe presence is the productivity gate, so the
@@ -65,8 +66,10 @@ abstract class Mine extends Building {
   depletedJobRetired: boolean = false;
   // CAV-048: the wall-clock side of the 60 s construction hold (CAV-048) -
   // the builder banks only ~20 s of Build time total, so the last seconds
-  // between state 5 and state 6 accrue here from the mine's own Tick delta.
+  // between state 5 and state 6 accrue here only while that builder remains
+  // inside the mine's footprint.
   constructionHoldElapsed: number = 0;
+  constructionDwarf: IDwarf | null = null;
   private productionJob: ProductionJob | null = null;
 
   constructor(name: string, position: Vector3) {
@@ -121,6 +124,10 @@ abstract class Mine extends Building {
     return this.state === 6;
   }
 
+  SetConstructionDwarf(dwarf: IDwarf): void {
+    this.constructionDwarf = dwarf;
+  }
+
   // CAV-030 (architecture D3): idempotent self-registration at the MINE
   // completion state - state 6 / IsBuild(), never the factory's state 4
   // gate. Inert mines (no recipe) never register.
@@ -145,16 +152,18 @@ abstract class Mine extends Building {
     // CAV-048: the construction hold's wall-clock half. While the mine is
     // fully staged (IsBuild) but still resting before state 6, the hold
     // accrues from the frame delta and CompleteConstruction fires when the
-    // 60 s are up - the production job then registers through the SAME
+    // 60 occupied seconds are up - the production job then registers through the SAME
     // EnsureProductionJob call above on the next frame (or later in this
     // one, via the guard's re-entry). state < 6 makes this a no-op after
     // completion; IsBuild() keeps a never-built mine from ever accruing
     // hold time (MK-01's fresh-mine shape stays inert).
     if (this.state < 6 && this.IsBuild() && this.state >= 5) {
-      this.constructionHoldElapsed += delta;
-      if (this.constructionHoldElapsed >= MINE_CONSTRUCTION_HOLD_SECONDS) {
-        this.CompleteConstruction();
-        this.EnsureProductionJob();
+      if (this.constructionDwarf && this.IsWorkerInside(this.constructionDwarf.position)) {
+        this.constructionHoldElapsed += delta;
+        if (this.constructionHoldElapsed >= MINE_CONSTRUCTION_HOLD_SECONDS) {
+          this.CompleteConstruction();
+          this.EnsureProductionJob();
+        }
       }
       return;
     }
