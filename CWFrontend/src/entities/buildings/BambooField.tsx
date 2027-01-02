@@ -131,12 +131,13 @@ class BambooField extends Building implements IPlant {
     return !this.IsAbsorbed && this.harvestJob !== null && this.harvestJob.id === jobId;
   }
 
-  GetHarvestTarget(sectionId: number): Vector3 {
+    GetHarvestTarget(sectionId: number): Vector3 {
     const field = this.Resolve();
     const section = field.FindSection(sectionId);
     if (!section)
       throw new Error(`Bamboo section ${sectionId} no longer belongs to its field`);
-    return section.position.clone().add(new Vector3(1, 0, 0));
+
+    return section.position.clone();
   }
 
   IsConnectedTo(other: BambooField): boolean {
@@ -251,7 +252,7 @@ class BambooField extends Building implements IPlant {
     super.Destroy();
   }
 
-  private Resolve(): BambooField {
+    private Resolve(): BambooField {
     return this.absorbedInto ? this.absorbedInto.Resolve() : this;
   }
 
@@ -326,8 +327,10 @@ class BambooField extends Building implements IPlant {
     if (slots <= 0)
       return;
 
+    // Reserve only sections whose own harvest position is on the walk graph.
     const selected = this.SortForHarvest(mature.filter(section =>
-      section.reservedJobId === null)).slice(0, slots);
+      section.reservedJobId === null &&
+      MapService.Instance.paths.HasPosition(section.position))).slice(0, slots);
     if (selected.length === 0)
       return;
 

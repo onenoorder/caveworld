@@ -1,13 +1,16 @@
 import { Vector3 } from 'three';
 import { BuildingConstructionJob } from '_jobs/index';
 import { ConstructBuildingTask, ConstructScaffoldTask, DeconstructScaffoldTask } from '_tasks/index';
-import { ConstructScaffoldingGoal, ConstructBuildingGoal } from '_goals/index';
-import { InventoryService } from '_services/index';
+import { ConstructScaffoldingGoal, ConstructBuildingGoal, DeconstructScaffoldingGoal, StoreCarriedGoodsGoal } from '_goals/index';
+import { InventoryService, EntityService, ScaffoldService } from '_services/index';
 import { ItemIds } from '_utilities/Enums';
 import { TinyHouse, SmallHouse } from '_houses/index';
+import { SmallStorageHouse } from '_buildings/index';
 import { CoalMine } from '_buildings/mines/index';
 import { Inventory } from '_buildings/inventory/Inventory';
 import { IDwarf } from '_dwarfs/index';
+import { Scaffold } from '_entities/index';
+import { Queue } from '_utilities/Queue';
 
 // CAV-023 test design suite BCJ: the start-gated house construction job
 // (architecture D2/D6/D8) — full-file suite (first-time coverage for this
@@ -18,10 +21,12 @@ import { IDwarf } from '_dwarfs/index';
 // missing (AC-2: buildProgress does not advance).
 //
 // CAV-036 pins: the rule "scaffold can only begin when all the Scaffold
-// goods are hauled to the building". BCJ-17 isolates the w*h scaffolding
-// Bamboo from the tier materials (a complete tier never starts scaffolding
-// on its own), BCJ-18 pins the gate opening exactly at the merged-line
+// goods are hauled to the building". BCJ-17 isolates the scaffolding Bamboo
+// (4 per cell, CAV-041) from the tier materials (a complete tier never starts
+// scaffolding on its own), BCJ-18 pins the gate opening exactly at the merged-line
 // boundary with the scaffolding phase as the first handed-out goal.
+// CAV-041 pins: BCJ-20/21 lock the 4-per-cell scaffolding rate and the
+// constant-scaling of the staging gate and the one-shot consumption.
 
 function makeDwarf(): IDwarf {
   const dwarf = {
@@ -38,7 +43,7 @@ function makeDwarf(): IDwarf {
 }
 
 describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
-  beforeEach(() => {
+    beforeEach(() => {
     InventoryService.Setup();
     // ConstructScaffoldingGoal.Activate builds its walk legs from MapService.
     (global as any).require = global.require;
@@ -51,6 +56,9 @@ describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
         ]),
       },
     };
+    // CAV-035: the deconstruct goal's leaves call ScaffoldService at
+    // completion — doubled at the service boundary (its suite does the same).
+    (ScaffoldService as any).Instance = { RemoveScaffold: jest.fn() };
   });
 
   describe('ctor task layout (pre-existing behavior, now gated)', () => {
@@ -84,12 +92,19 @@ describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
       expect(job.tasks.Pop()).toBeInstanceOf(ConstructBuildingTask);
     });
 
-    it('BCJ-03: dwarfsLimit follows the (h*w)/2 precedent', () => {
+    it('BCJ-03: allows multiple builders up to the configured worker limit', () => {
       // Arrange + Act
       const job = new BuildingConstructionJob(new TinyHouse(new Vector3(8, 8, 0)));
+      job.staging.Add(ItemIds.Bamboo, 20);
+      job.staging.Add(ItemIds.Stone, 4);
 
       // Assert
       expect(job.dwarfsLimit).toBe(2);
+      expect(job.IsFull()).toBe(false);
+      job.AddDwarf(makeDwarf());
+      expect(job.IsFull()).toBe(false);
+      job.AddDwarf(makeDwarf());
+      expect(job.IsFull()).toBe(true);
     });
   });
 
@@ -98,9 +113,9 @@ describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
       // Arrange + Act
       const job = new BuildingConstructionJob(new TinyHouse(new Vector3(8, 8, 0)));
 
-      // Assert — TinyHouse: w×h = 4 scaffolding + 4 tier Bamboo → 8; Stone 4.
-      expect(job.requirements).toEqual([
-        { itemType: ItemIds.Bamboo, count: 8 },
+      // Assert — TinyHouse: scaffolding Bamboo 16 (4/cell, CAV-041) + tier
+            expect(job.requirements).toEqual([
+        { itemType: ItemIds.Bamboo, count: 20 },
         { itemType: ItemIds.Stone, count: 4 },
       ]);
       expect(job.staging.slotCount).toBe(2);
@@ -145,7 +160,7 @@ describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
       expect(job.IsFull()).toBe(true);
 
       // Act — the prep dwarfs deliver (simulated at the verified seam).
-      job.staging.Add(ItemIds.Bamboo, 8);
+      job.staging.Add(ItemIds.Bamboo, 20);
       job.staging.Add(ItemIds.Stone, 4);
 
       // Assert — dispatchable again; dwarfsLimit decides the rest.
@@ -158,7 +173,7 @@ describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
       const job = new BuildingConstructionJob(new TinyHouse(new Vector3(8, 8, 0)));
 
       // Act — all the Bamboo, none of the Stone.
-      job.staging.Add(ItemIds.Bamboo, 8);
+      job.staging.Add(ItemIds.Bamboo, 20);
 
       // Assert
       expect(job.AreGoodsStaged()).toBe(false);
@@ -178,7 +193,7 @@ describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
     it('BCJ-10: the gated build job hands out the scaffold goal once goods land', () => {
       // Arrange
       const job = new BuildingConstructionJob(new TinyHouse(new Vector3(8, 8, 0)));
-      job.staging.Add(ItemIds.Bamboo, 8);
+      job.staging.Add(ItemIds.Bamboo, 20);
       job.staging.Add(ItemIds.Stone, 4);
       const dwarf = makeDwarf();
 
@@ -202,7 +217,7 @@ describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
       const held = job.Work(dwarf);
       const heldAgain = job.Work(dwarf);
       const beforeRelease = job.tasks.Size();
-      job.staging.Add(ItemIds.Bamboo, 8);
+      job.staging.Add(ItemIds.Bamboo, 20);
       job.staging.Add(ItemIds.Stone, 4);
       const released = job.Work(dwarf);
 
@@ -220,7 +235,7 @@ describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
       // builder is mid-placement): further Work calls on the held job must
       // wait through the phase gate.
       const job = new BuildingConstructionJob(new TinyHouse(new Vector3(8, 8, 0)));
-      job.staging.Add(ItemIds.Bamboo, 8);
+      job.staging.Add(ItemIds.Bamboo, 20);
       job.staging.Add(ItemIds.Stone, 4);
       const dwarf = makeDwarf();
       const scaffoldGoal = job.Work(dwarf) as any;
@@ -233,7 +248,7 @@ describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
 
     it('BCJ-10d: consumed scaffold goods do not block Small House construction dispatch', () => {
       const job = new BuildingConstructionJob(new SmallHouse(new Vector3(8, 8, 0)));
-      job.staging.Add(ItemIds.Bamboo, 13);
+            job.staging.Add(ItemIds.Bamboo, 40);
       job.staging.Add(ItemIds.Stone, 4);
       const dwarf = makeDwarf();
 
@@ -248,13 +263,65 @@ describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
       expect(job.IsFull()).toBe(false);
       expect(job.Work(dwarf)).toBeInstanceOf(ConstructBuildingGoal);
     });
+
+    it('BCJ-10e: waits for builders to finish, then issues deconstruction to one dwarf', () => {
+      const job = new BuildingConstructionJob(new TinyHouse(new Vector3(8, 8, 0)));
+      job.staging.Add(ItemIds.Bamboo, 20);
+      job.staging.Add(ItemIds.Stone, 4);
+      const builderOne = makeDwarf();
+      const builderTwo = makeDwarf();
+      builderOne.job = job;
+      builderTwo.job = job;
+      job.AddDwarf(builderOne);
+      job.AddDwarf(builderTwo);
+
+      const scaffoldGoal = job.Work(builderOne) as any;
+      scaffoldGoal.completed = true;
+
+      const buildingGoals = new Map<IDwarf, any>();
+      const dispatchedGoals: any[] = [];
+      for (let index = 0; index < 5; index++) {
+        const builder = index % 2 === 0 ? builderOne : builderTwo;
+        const previousGoal = buildingGoals.get(builder);
+        if (previousGoal) {
+          previousGoal.completed = true;
+        }
+
+        const goal = job.Work(builder);
+        dispatchedGoals.push(goal);
+        buildingGoals.set(builder, goal);
+      }
+
+      expect(dispatchedGoals).toHaveLength(5);
+      expect(dispatchedGoals.every(goal => goal instanceof ConstructBuildingGoal)).toBe(true);
+      expect(job.tasks.Peek()).toBe(job.deconstructScaffoldTask);
+      expect(job.IsFull()).toBe(true);
+      expect(job.Work(makeDwarf())).toBeNull();
+
+      buildingGoals.forEach(goal => {
+        goal.completed = true;
+      });
+
+      const deconstructor = builderOne;
+      const deconstructionGoal = job.Work(deconstructor);
+
+      expect(job.dwarfsLimit).toBe(1);
+      expect(job.dwarfs).toEqual([deconstructor]);
+      expect(builderOne.job).toBe(job);
+      expect(builderTwo.job).toBeNull();
+      expect(deconstructionGoal).toBeInstanceOf(DeconstructScaffoldingGoal);
+      expect(job.deconstructScaffoldTask!.goal!.dwarf).toBe(deconstructor);
+      expect(job.IsFull()).toBe(true);
+      expect(job.Work(builderTwo)).toBeNull();
+      expect(job.deconstructScaffoldTask!.goal).toBe(deconstructionGoal);
+    });
   });
 
   describe('scaffold goods consumption (architecture D8)', () => {
     it('BCJ-11: consumption is one-shot at the scaffold→construct transition', () => {
       // Arrange
       const job = new BuildingConstructionJob(new TinyHouse(new Vector3(8, 8, 0)));
-      job.staging.Add(ItemIds.Bamboo, 8);
+      job.staging.Add(ItemIds.Bamboo, 20);
       job.staging.Add(ItemIds.Stone, 4);
       const dwarf = makeDwarf();
 
@@ -269,13 +336,13 @@ describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
       const constructGoal = job.Work(dwarf) as any;
       const phaseHeldGoal = job.Work(dwarf) as any;
 
-      // Assert — the transition consumed exactly the scaffolding Bamboo (4
-      // of the 8); the tier materials stay for construction; the flag is
+      // Assert — the transition consumed exactly the scaffolding Bamboo (16
+      // of the 20, CAV-041); the tier materials stay for construction; the flag is
       // latched: an explicit re-consume attempt moves nothing.
       expect(constructGoal).toBeInstanceOf(ConstructBuildingGoal);
       expect(phaseHeldGoal).toBeInstanceOf(ConstructBuildingGoal);
       const bambooLeft = job.staging.GetSlots().filter(s => s.itemType === ItemIds.Bamboo).reduce((t, s) => t + s.count, 0);
-      expect(bambooLeft).toBe(4);
+            expect(bambooLeft).toBe(4);
       expect(job.staging.GetSlots().filter(s => s.itemType === ItemIds.Stone).reduce((t, s) => t + s.count, 0)).toBe(4);
       expect(job.scaffoldGoodsConsumed).toBe(true);
       job.ConsumeScaffoldGoods();
@@ -355,7 +422,7 @@ describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
       expect(house.buildProgress).toBe(0);
 
       // Goods land; the gate opens and construction begins.
-      staging.Add(ItemIds.Bamboo, 8);
+      staging.Add(ItemIds.Bamboo, 20);
       staging.Add(ItemIds.Stone, 4);
       const goal = job.Work(dwarf) as ConstructScaffoldingGoal;
       expect(goal).toBeDefined();
@@ -394,7 +461,7 @@ describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
       // Arrange — a fully staged house job with a builder already assigned.
       const job = new BuildingConstructionJob(new TinyHouse(new Vector3(8, 8, 0)));
       const dwarf = makeDwarf();
-      job.staging.Add(ItemIds.Bamboo, 8);
+      job.staging.Add(ItemIds.Bamboo, 20);
       job.staging.Add(ItemIds.Stone, 4);
       const scaffoldGoal = job.Work(dwarf) as any;
       scaffoldGoal.Run(0.016);
@@ -416,10 +483,10 @@ describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
   });
 
   describe('CAV-036: scaffold begins only when all Scaffold goods are hauled', () => {
-    it('BCJ-17: complete tier goods alone never start scaffolding (w*h Bamboo isolation)', () => {
+    it('BCJ-17: complete tier goods alone never start scaffolding (scaffold-rate Bamboo isolation)', () => {
       // Arrange — the TinyHouse tier materials (Bamboo 4 + Stone 4) staged
-      // in full, but the w*h = 4 scaffolding Bamboo still missing: staging
-      // holds 4 of the merged Bamboo line's 8.
+            // in full, but the 4/cell = 16 scaffolding Bamboo still missing
+      // (CAV-041): staging holds 4 of the merged Bamboo line's 20.
       const job = new BuildingConstructionJob(new TinyHouse(new Vector3(8, 8, 0)));
       job.staging.Add(ItemIds.Bamboo, 4);
       job.staging.Add(ItemIds.Stone, 4);
@@ -435,9 +502,9 @@ describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
     });
 
     it('BCJ-18: the gate opens exactly at the merged Bamboo boundary and scaffolding is the first phase', () => {
-      // Arrange — Bamboo 7 (one short of 4 scaffolding + 4 tier), Stone full.
+      // Arrange — Bamboo 19 (one short of the 16 scaffolding + 4 tier, CAV-041), Stone full.
       const job = new BuildingConstructionJob(new TinyHouse(new Vector3(8, 8, 0)));
-      job.staging.Add(ItemIds.Bamboo, 7);
+            job.staging.Add(ItemIds.Bamboo, 19);
       job.staging.Add(ItemIds.Stone, 4);
       const dwarf = makeDwarf();
 
@@ -455,10 +522,184 @@ describe('BuildingConstructionJob (CAV-023 BCJ)', () => {
       const dwarf = makeDwarf();
 
       // Act + Assert — five Logs: gated; the sixth opens the plain build.
-      job.staging.Add(ItemIds.Log, 5);
+            job.staging.Add(ItemIds.Log, 5);
       expect(job.Work(dwarf)).toBeNull();
       job.staging.Add(ItemIds.Log, 1);
-      expect(job.Work(dwarf)).toBeInstanceOf(ConstructBuildingGoal);
+            expect(job.Work(dwarf)).toBeInstanceOf(ConstructBuildingGoal);
+    });
+
+    it('BCJ-20: the scaffolding Bamboo scales with SCAFFOLD_BAMBOO_PER_CELL (CAV-041)', () => {
+      // Arrange + Act — TinyHouse 2x2: the requirement line is the 4-per-cell
+      // rate (16) plus the tier Bamboo (4), merged to 20; the gate stays
+      // closed below it and opens exactly at it.
+      const job = new BuildingConstructionJob(new TinyHouse(new Vector3(8, 8, 0)));
+      job.staging.Add(ItemIds.Bamboo, 19);
+      job.staging.Add(ItemIds.Stone, 4);
+      const dwarf = makeDwarf();
+
+      // Assert — 19 Bamboo is one short of the 4/cell gate; the 20th opens.
+      expect(job.AreGoodsStaged()).toBe(false);
+      expect(job.IsFull()).toBe(true);
+      job.staging.Add(ItemIds.Bamboo, 1);
+      expect(job.AreGoodsStaged()).toBe(true);
+    });
+
+    it('BCJ-21: consumption removes exactly SCAFFOLD_BAMBOO_PER_CELL x w x h (CAV-041)', () => {
+      // Arrange — a fully staged TinyHouse job (20 Bamboo = 16 scaffolding + 4 tier).
+      const job = new BuildingConstructionJob(new TinyHouse(new Vector3(8, 8, 0)));
+      job.staging.Add(ItemIds.Bamboo, 20);
+      job.staging.Add(ItemIds.Stone, 4);
+      const dwarf = makeDwarf();
+
+      // Act — run through the scaffold phase to fire the one-shot consumption.
+      (job.Work(dwarf) as any).completed = true;
+      job.Work(dwarf);
+
+      // Assert — exactly the 16 scaffold-rate Bamboo left staging; the tier
+      // Bamboo (4) and Stone (4) stay; a repeat consumption moves nothing.
+      expect(job.scaffoldGoodsConsumed).toBe(true);
+      const bambooLeft = job.staging.GetSlots().filter(s => s.itemType === ItemIds.Bamboo).reduce((t, s) => t + s.count, 0);
+      expect(bambooLeft).toBe(4);
+      job.ConsumeScaffoldGoods();
+      expect(job.staging.GetSlots().filter(s => s.itemType === ItemIds.Bamboo).reduce((t, s) => t + s.count, 0)).toBe(4);
+    });
+  });
+
+  // CAV-035 (test design suite J, architecture D4/D6): the scaffold refund is
+  // hauled by the deconstruct GOAL (StoreCarriedGoodsGoal legs inside its own
+  // subGoals stack); the goal defers completion until the quota is granted and
+  // the hands are empty, so the final haul is structurally inside the job
+  // lifetime. IsCompleted/Work/IsFull stay untouched (D6) — these cases lock
+  // that ordering from the job layer. Dwarf position note: the suite's mocked
+  // path makes every walk an instant no-op (the dwarf never moves), so the
+  // dwarf starts parked on the storage door cell (1,0).
+  describe('CAV-035: the final haul stays inside the job lifetime', () => {
+    beforeEach(() => {
+      // StoreCarriedGoodsGoal resolves storages through the entity registry.
+      (EntityService as any).Instance = { buildings: [] };
+      // The J-cases need the deconstruct goal's OWN walk leg to complete
+      // instantly (no dwarf integration here): an empty path is a no-op walk.
+      const { MapService } = require('_services/index');
+      (MapService as any).Instance = {
+        paths: { ShortestUnweightedPath: jest.fn(() => []) },
+      };
+    });
+
+    // The composite's Run gate needs a BUILT building (IsBuild) — same
+    // texture-double + build-drive pattern the goals suite uses.
+    function makeBuiltHouse(): any {
+      const fakeTexture = { dispose: jest.fn() } as any;
+      (global as any).TextureServiceInstance = {
+        GetBuildingTextureWithState: jest.fn(() => fakeTexture),
+        GetBuildingTexture: jest.fn(() => fakeTexture),
+        GetTexture: jest.fn(() => fakeTexture),
+      };
+      const { TextureService } = require('_services/index');
+      (TextureService as any).Instance = (global as any).TextureServiceInstance;
+      const house = new TinyHouse(new Vector3(8, 8, 0));
+      house.BuildObject();
+      for (let progress = 0; progress <= house.buildTotal; progress += 10) {
+        house.Build(10);
+      }
+      return house;
+    }
+
+    // Drives a staged TinyHouse job through scaffold + construct phases to
+    // the deconstruct goal (LIFO Work pops), the J-cases' shared setup.
+    // CAV-035: the scaffolding phase feeds the deconstruct task's queue in
+    // the real flow (ConstructScaffoldTask.AddScaffold per placed scaffold) —
+    // simulated here at that exact seam so the goal activates with 5 leaves.
+    function driveToDeconstruct(job: BuildingConstructionJob, dwarf: IDwarf): DeconstructScaffoldingGoal {
+      job.staging.Add(ItemIds.Bamboo, 20);
+      job.staging.Add(ItemIds.Stone, 4);
+      const deconstructTask = job.deconstructScaffoldTask!;
+      for (let index = 0; index < 5; index++) {
+        deconstructTask.AddScaffold(new Scaffold(new Vector3(index, 0, 0), 6));
+      }
+      (job.Work(dwarf) as any).completed = true; // scaffold phase
+      for (let count = 0; count < 5; count++) {
+        (job.Work(dwarf) as any).completed = true; // construct phases
+      }
+      return job.Work(dwarf) as DeconstructScaffoldingGoal;
+    }
+
+    it('J-01: the job does not complete while the final haul is pending (AC-3/R4)', () => {
+      // Arrange — the dwarf is parked on the storage door and the only
+      // storage is added AFTER the removals: the refund accrues onto his
+      // hands and the terminal trip stays pending.
+      const house = makeBuiltHouse();
+      const job = new BuildingConstructionJob(house);
+      const dwarf = makeDwarf();
+      dwarf.position.set(1, 0, 0); // door cell of the storage added below
+      const deconstructGoal = driveToDeconstruct(job, dwarf);
+      expect(deconstructGoal).toBeInstanceOf(DeconstructScaffoldingGoal);
+
+      // Act — remove all 5 scaffolds (TinyHouse 2×2 → refund 2/cell = 8 onto
+      // hands, CAV-041; the hands cap at 6 so the k=5 due rides the haul).
+      for (let frames = 0; frames < 20 && deconstructGoal.removalsDone < 5; frames++) {
+        deconstructGoal.Run(0.9);
+      }
+
+      // Assert — removal done, quota granted, but the final haul pending:
+      // the deconstruct goal and the JOB must both still be open (D4 rides
+      // Task.IsCompleted → IsCompleted()).
+            expect(deconstructGoal.removalsDone).toBe(5);
+      expect(deconstructGoal.granted).toBe(6); // hands capped at 6; the owed 2 rides the haul
+      expect(deconstructGoal.completed).toBe(false);
+      expect(job.IsCompleted()).toBe(false);
+
+      // Act — a storage appears; the terminal trip deposits and closes.
+      const storage = new SmallStorageHouse(new Vector3(0, 0, 0));
+      storage.state = 4;
+      (EntityService as any).Instance.buildings.push(storage);
+      for (let frames = 0; frames < 20 && !deconstructGoal.completed; frames++) {
+        deconstructGoal.Run(0.9);
+      }
+
+      // Assert — the goal completes only after the haul; the job follows.
+      expect(deconstructGoal.completed).toBe(true);
+            expect(dwarf.carriedCount).toBe(0);
+      expect(InventoryService.Instance.Count(storage, ItemIds.Bamboo)).toBe(8);
+      expect(job.IsCompleted()).toBe(true);
+    });
+
+    it('J-02: Work hands out the deconstruct goal; the haul is goal-internal (D5/D6)', () => {
+      // Arrange — same phase drive as J-01, but with full hands.
+      const house = makeBuiltHouse();
+      const job = new BuildingConstructionJob(house);
+      const dwarf = makeDwarf();
+      dwarf.position.set(1, 0, 0);
+      dwarf.carriedItem = ItemIds.Bamboo;
+      dwarf.carriedCount = 6; // full hands force the mid-removal trip
+      const deconstructGoal = driveToDeconstruct(job, dwarf);
+      expect(deconstructGoal).toBeInstanceOf(DeconstructScaffoldingGoal);
+
+      // Act — remove until the full-hands rejection pushes the trip INSIDE
+      // the goal's own subGoals stack (k=3 → due 4, rejected whole).
+      for (let frames = 0; frames < 20 && !(deconstructGoal.subGoals.Size() > 1 && deconstructGoal.subGoals.Peek() instanceof StoreCarriedGoodsGoal); frames++) {
+        deconstructGoal.Run(0.9);
+      }
+
+      // Assert — the haul leg lives in the goal (the job layer never sees it):
+      // the task stack is drained, Work returns null, and no bare
+      // StoreCarriedGoodsGoal is ever handed out at the job layer.
+      expect(deconstructGoal.subGoals.Peek()).toBeInstanceOf(StoreCarriedGoodsGoal);
+      expect(job.Work(dwarf)).toBeNull();
+      expect(job.IsCompleted()).toBe(false);
+    });
+
+    it('J-03: IsCompleted rides Task.IsCompleted only — no new coupling (D6 guard)', () => {
+      // Arrange — the deconstruct task exists for houses, not mines; the
+      // completion surface stays exactly the task's goal.completed flag.
+      const job = new BuildingConstructionJob(new TinyHouse(new Vector3(8, 8, 0)));
+      const mine = new BuildingConstructionJob(new CoalMine(new Vector3(4, 4, 0)));
+      expect(job.deconstructScaffoldTask).toBeDefined();
+      expect(mine.deconstructScaffoldTask).toBeUndefined();
+
+      // Act + Assert — a completed task goal completes the job regardless of
+      // goal internals: IsCompleted itself gained no deconstruct-goal coupling.
+      job.deconstructScaffoldTask!.goal = { completed: true } as any;
+      expect(job.IsCompleted()).toBe(true);
     });
   });
 });

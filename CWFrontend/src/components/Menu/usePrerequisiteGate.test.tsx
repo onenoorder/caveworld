@@ -15,9 +15,10 @@ import * as goodsConfig from '_buildings/inventory/ConstructionGoodsConfig';
 // session-static (architecture D4); throwaway BuildingFactory instances are
 // real objects (test design mocking posture — Three.js is never mocked).
 //
-// Boot-state board (real ConstructionGoodsConfig values): TinyHouse (2x2,
-// small) needs Bamboo 8 / Stone 4; MediumHouse (2x3, bigger) needs
-// Bamboo 12 / Stone 6 / Wood 6; the Bamboo plant resolves to [] → free.
+// Boot-state board (real ConstructionGoodsConfig values, CAV-041 scaffold
+// rate): TinyHouse (2x2, small) needs Bamboo 20 / Stone 4; MediumHouse (2x3,
+// bigger) needs Bamboo 30 / Stone 6 / Planks 6; the Bamboo plant resolves to
+// [] → free.
 
 function stockDouble(stock: (item: ItemIds) => number): jest.Mock {
   const spy = jest.fn(stock);
@@ -116,7 +117,7 @@ describe('usePrerequisiteGate (CAV-017 UG)', () => {
     view.unmount();
   });
 
-  it('T-UG-05: the per-poll stock memo — CountWorldStock once per DISTINCT item per poll (4: Bamboo/Stone/Wood/Steel)', () => {
+  it('T-UG-05: the per-poll stock memo — CountWorldStock once per DISTINCT item per poll (5: Bamboo/Stone/Wood/Steel/Brick)', () => {
     // Arrange
     const spy = stockDouble(() => 999);
     const { view } = mountHarness();
@@ -125,10 +126,11 @@ describe('usePrerequisiteGate (CAV-017 UG)', () => {
     (spy as jest.Mock).mockClear();
     act(() => { jest.advanceTimersByTime(BUILDING_GATE_POLL_MS); });
 
-    // Assert — 18 gated types resolve their rows against 4 distinct items
-    // total (small tier: Bamboo+Stone; bigger adds Wood; biggest adds Steel);
+    // Assert — 18 gated types resolve their rows against 5 distinct items
+    // total (small tier: Bamboo+Stone; bigger adds Wood; biggest adds Steel;
+    // CAV-040's exact overrides add Brick);
     // the memo caps the aggregate scans at one per item per poll.
-    expect(spy).toHaveBeenCalledTimes(4);
+    expect(spy).toHaveBeenCalledTimes(5);
     view.unmount();
   });
 

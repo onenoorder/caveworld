@@ -510,4 +510,49 @@ describe('Stoneworks production (CAV-028 WDK/PJ)', () => {
     expect(job.height).toBe(3);
     expect(job.width).toBe(5);
   });
+  it('TC-J7: SetProcessingFrame ignores frame paints below state 4 (the pre-completion guard)', () => {
+    // Arrange — a pre-completion Stoneworks with a bare mesh stub. Every
+    // public path gates frame painting on state 4 (AdvanceProcessingFrame
+    // returns before painting; Build's paint sits behind its own state-4
+    // check), so this guard is the defensive last line — pinned directly
+    // here (coverage by behavior, no istanbul-ignore).
+    const stoneworks = new Stoneworks(new Vector3(0, 0, 0));
+    stoneworks.state = 2;
+    (stoneworks as any).object = { material: {}, geometry: {} } as any;
+    stoneworks.processingFrame = 3;
+    const getBuildingTexture = jest.fn();
+    (TextureService as any).Instance = { GetBuildingTexture: getBuildingTexture };
+
+    // Act
+    (stoneworks as any).SetProcessingFrame(5);
+
+    // Assert — the guard returned early: no texture lookup, no mesh write,
+    // the counter untouched.
+    expect(getBuildingTexture).not.toHaveBeenCalled();
+    expect((stoneworks as any).object.material.map).toBeUndefined();
+    expect(stoneworks.processingFrame).toBe(3);
+  });
+
+  // CAV-034 (TC-U27): the Stoneworks OFF freeze — the same delivered D3
+  // composition as the Woodworks (no flag conjunct; the empty roster
+  // engages the existing worker-presence gate). Stocks hold still and the
+  // accumulator freezes with progress kept while OFF.
+  it('CAV-034 (TC-U27): OFF with the roster emptied - stocks unchanged, accumulator frozen with progress kept (AC3)', () => {
+    // Arrange — a built Stoneworks with one input stone; no worker (the
+    // post-release state); toggle OFF.
+    const stoneworks = makeStoneworks();
+    stoneworks.Tick(0.016);
+    stockStone(stoneworks);
+    stoneworks.SetOperational(false);
+    const frozenAt = stoneworks.processingElapsed;
+
+    // Act — long ticks under OFF.
+    stoneworks.Tick(SECONDS_PER_STONE);
+    stoneworks.Tick(SECONDS_PER_STONE);
+
+    // Assert — nothing consumed, nothing produced, accumulator untouched.
+    expect(InventoryService.Instance.Count(stoneworks, ItemIds.Stone)).toBe(1);
+    expect(InventoryService.Instance.Count(stoneworks, ItemIds.Brick)).toBe(0);
+    expect(stoneworks.processingElapsed).toBe(frozenAt);
+  });
 });

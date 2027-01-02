@@ -73,6 +73,15 @@
   cursor: pointer;
 }
 
+/* CAV-034 (UX design, gap note): the Working row's radio focus ring —
+   inline styles cannot express pseudo-classes, so this is the story's ONE
+   App.css rule. Cave-rim 1px outline, offset 2px; appears instantly (no
+   transition — the guide's no-animated-chrome rule). */
+input[type='radio']:focus-visible {
+  outline: 1px solid #5b3a1a;
+  outline-offset: 2px;
+}
+
 @keyframes App-logo-spin {
   from {
     transform: rotate(0deg);

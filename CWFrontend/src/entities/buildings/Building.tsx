@@ -18,6 +18,15 @@ abstract class Building implements IBuilding {
   buildProgress: number = 0;
   buildTotal: number;
   inventory: IInventory;
+  // CAV-034 (architecture D1): the operational gate lives on the base —
+  // the two flag readers (ProductionJob.CanAssign/ShouldRelease and the
+  // panel projection) hold IBuilding-typed references, so base placement
+  // is the only one reachable without per-family casts. Houses, storages,
+  // plants, and trees carry the dormant field harmlessly: data on every
+  // building ≠ control on every panel (visibility is the panel's
+  // canToggle projection, D5). Default true — nothing changes until the
+  // player toggles.
+  isOperational: boolean = true;
 
   constructor(name: string, position: THREE.Vector3, height: number, width: number, door: number) {
     this.position = position;
@@ -80,8 +89,28 @@ abstract class Building implements IBuilding {
     }
   }
 
-  IsBuild(): boolean {
+    IsBuild(): boolean {
     return this.buildProgress >= this.buildTotal;
+  }
+
+  // CAV-043: completion of the STANDARD Build() path — houses, factories,
+  // storages and plants complete at state 4, so the base answer is
+  // state === 4. Born-built MainHouse (state 4, buildProgress 0) answers
+  // true BY DESIGN: the question is "fully built?", and IsBuild() is NOT
+  // that answer — it is progress-based and stays false forever on
+  // MainHouse (the CAV-022 trap the InventoryService comments document).
+  // Identical to the panel's former raw `state === 4` check for every
+  // non-mine family: zero behavior change on this path.
+  IsFullyBuilt(): boolean {
+    return this.state === 4;
+  }
+
+  // CAV-034 (architecture D1): the single write path for the operational
+  // gate — the panel's SetBuildingOperational seam calls exactly this.
+  // Synchronous, side-effect-free (the release that follows a toggle-off
+  // is evaluated lazily at the dwarf's next goal boundary, never eagerly).
+  SetOperational(on: boolean): void {
+    this.isOperational = on;
   }
 
   Tick(delta: number): void {}

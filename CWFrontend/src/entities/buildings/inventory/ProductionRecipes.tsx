@@ -28,6 +28,7 @@ export const SECONDS_PER_INPUT_MINE = 30;
 export const OUTPUT_PER_INPUT_MINE = 3;
 export const SECONDS_PER_OUTPUT_DRIP_MINE = 10;
 export const MINE_START_THRESHOLD_LOGS = 21;
+export const MINE_LIFETIME_OUTPUT = 1024;
 
 // CAV-039: the steel mines' product-fixed numbers (Q2 resolved) - one Steel
 // consumed every 30 s, one Crystal/Mithril dripped every 15 s (2 ore per

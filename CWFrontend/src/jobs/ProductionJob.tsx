@@ -38,8 +38,30 @@ class ProductionJob extends Job {
     return super.Work(dwarf);
   }
 
+  // CAV-034 (architecture D2): the OFF assignment gate. JobService.Find
+  // already consults CanAssign in its dispatch funnel, so a false here
+  // hides the job from every idle dwarf with ZERO queue changes. The job
+  // is permanent (IsCompleted stays false below), so toggling back ON
+  // re-opens assignment automatically — no re-registration, no event.
+  // `?? true` keeps a building without the flag operational (the D1
+  // optional-typing contract).
+  CanAssign(_dwarf: IDwarf): boolean {
+    return this.building.isOperational ?? true;
+  }
+
+  // CAV-034 (architecture D4): the release trigger — evaluated LAZILY at
+  // every LifeGoal.WhatsNext boundary against the live flag, so a dwarf
+  // already mid-step finishes its step normally (the building's Tick clock
+  // is untouched by the toggle) and is released only at that boundary. An
+  // OFF→ON toggle landing before any boundary flips this back to false and
+  // the worker continues seamlessly.
+  ShouldRelease(_dwarf: IDwarf): boolean {
+    return !(this.building.isOperational ?? true);
+  }
+
   IsCompleted(): boolean {
-    return false;
+    const mine = this.building as { isMine?: boolean; depletedJobRetired?: boolean };
+    return mine.isMine === true && mine.depletedJobRetired === true;
   }
 }
 

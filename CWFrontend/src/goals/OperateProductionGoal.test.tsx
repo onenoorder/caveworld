@@ -522,11 +522,99 @@ describe('OperateProductionGoal mine latch awareness (CAV-030 OPG-M)', () => {
     InventoryService.Instance.Remove(mine, ItemIds.Log, 21);
     goal.Run(0.1);
 
-            // Assert - the latch broke the hold: the goal completes (control back to
+    // Assert - the latch broke the hold: the goal completes (control back to
     // WhatsNext, which re-decides fetch-toward-threshold instead of idling
     // inside). The flag itself intentionally stays set through the handback
     // (the same shape as the OPG-05c log-vanish handback).
     expect(goal.completed).toBe(true);
     expect(goal.subGoals.Size()).toBe(0);
+  });
+});
+
+// CAV-034 test design suite OPG-OFF (TC-U23..TC-U25; risk R1): the OFF
+// guards — the Activate top guard (no phase legs for an OFF building) and
+// the ShouldHoldAtDoor re-park refusal (no NEW park; a hold that BEGAN
+// before the toggle still finishes its step because the hold continuation
+// check is deliberately flag-free — the wedge design, architecture D3/D4).
+describe('OperateProductionGoal OFF guards (CAV-034 OPG-OFF)', () => {
+  beforeEach(() => {
+    JobService.Setup();
+    InventoryService.Setup();
+    EntityService.Setup({ add: jest.fn(), remove: jest.fn(), clear: jest.fn() } as any);
+    setupPathDouble();
+  });
+
+  it('OPG-OFF1 (TC-U23): Activate against an OFF building completes immediately - no legs, no wait window', () => {
+    // Arrange - a built Woodworks with processable stock, then OFF.
+    const woodworks = makeBuiltWoodworks();
+    InventoryService.Instance.Add(woodworks, ItemIds.Log, 2);
+    const dwarf = makeDwarf(7, 7);
+    const goal = new OperateProductionGoal(dwarf, woodworks, recipeOf(woodworks));
+    woodworks.SetOperational(false);
+
+    // Act - a real activate (goal.Run triggers Activate on the first frame).
+    goal.Run(0.016);
+
+    // Assert - the guard completed the goal before any phase decision: no
+    // sub-goals pushed, no bounded-wait hold armed (holdSeconds stays 0),
+    // completed hands control straight back to WhatsNext (which releases).
+    expect(goal.completed).toBe(true);
+    expect(goal.subGoals.Size()).toBe(0);
+    expect((goal as any).holdSeconds).toBe(0);
+  });
+
+  it('OPG-OFF2 (TC-U24): ShouldHoldAtDoor refuses a NEW park while OFF; a hold begun ON continues its step', () => {
+    // Arrange - a dwarf holding at the door of an ON building (1 input log).
+    const woodworks = makeBuiltWoodworks();
+    InventoryService.Instance.Add(woodworks, ItemIds.Log, 1);
+    const dwarf = makeDwarf(1, 0);
+    const goal = new OperateProductionGoal(dwarf, woodworks, recipeOf(woodworks));
+    goal.Run(0.1); // activate + push the walk
+    goal.Run(0.1); // walk drains → the hold engages
+    expect((goal as any).holding).toBe(true);
+
+    // Act - the toggle lands MID-HOLD (the hold began before OFF).
+    woodworks.SetOperational(false);
+    goal.Run(0.1);
+
+    // Assert - the in-flight hold is NOT flag-gated: it keeps running its
+    // step (completed stays false; the step completes at its own boundary).
+    expect((goal as any).holding).toBe(true);
+    expect(goal.completed).toBe(false);
+
+    // Act - the hold ends at its natural boundary (the log is consumed).
+    InventoryService.Instance.Remove(woodworks, ItemIds.Log, 1);
+    goal.Run(0.1);
+
+    // Assert - the boundary hands back; a NEW park is refused while OFF:
+    // a fresh Activate completes immediately instead of parking again.
+    expect(goal.completed).toBe(true);
+    const freshGoal = new OperateProductionGoal(dwarf, woodworks, recipeOf(woodworks));
+    freshGoal.Run(0.1);
+    expect(freshGoal.completed).toBe(true);
+    expect(freshGoal.subGoals.Size()).toBe(0);
+  });
+
+  it('OPG-OFF3 (TC-U25): wedge regression - a mid-hold OFF toggle finishes the step at the boundary, never parks forever (R1)', () => {
+    // Arrange - the dwarf holds at the door with 1 input log (the park that
+    // would wedge under a naive Tick-conjunct design).
+    const woodworks = makeBuiltWoodworks();
+    InventoryService.Instance.Add(woodworks, ItemIds.Log, 1);
+    const dwarf = makeDwarf(1, 0);
+    const goal = new OperateProductionGoal(dwarf, woodworks, recipeOf(woodworks));
+    goal.Run(0.1);
+    goal.Run(0.1);
+    expect((goal as any).holding).toBe(true);
+
+    // Act - OFF lands mid-hold; the boundary crosses when the input is
+    // consumed (the building's clock was never frozen by the toggle — D3).
+    woodworks.SetOperational(false);
+    InventoryService.Instance.Remove(woodworks, ItemIds.Log, 1);
+    goal.Run(0.1);
+
+    // Assert - the goal completes at the boundary (control back to
+    // WhatsNext → release): the dwarf is never parked indefinitely inside
+    // the OFF building.
+    expect(goal.completed).toBe(true);
   });
 });

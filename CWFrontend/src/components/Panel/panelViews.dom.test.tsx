@@ -26,7 +26,9 @@ function makeSlots(): SlotView[] {
 }
 
 function makeBuildingView(slots: SlotView[] = makeSlots(), state = 4): BuildingPanelView {
-  return { name: 'MainHouse', state, slots, isHouse: false, residents: [] };
+  // CAV-043: the fixture carries isBuilt explicitly — the DOM layer renders
+  // the projection's answer and never re-derives it from state.
+  return { name: 'MainHouse', state, isBuilt: state >= 4, slots, isHouse: false, residents: [] };
 }
 
 function makeDwarfView(overrides: Partial<DwarfPanelView> = {}): DwarfPanelView {
@@ -108,7 +110,26 @@ describe('BuildingInventoryView (BIV)', () => {
 
     // Assert
     expect(screen.getByText('Under construction')).toBeInTheDocument();
-    expect(screen.getByText('0/64')).toBeInTheDocument();
+        expect(screen.getByText('0/64')).toBeInTheDocument();
+  });
+
+  it('BIV-09 (CAV-043): the status row renders the projection — a built MINE view shows Built (state 6, isBuilt true), a mine at state 4 shows Under construction', () => {
+    // Arrange — the projection now carries the family answer; the DOM layer
+    // renders it verbatim. This is the regression the story fixes: a fully
+    // built mine used to hit the raw `state === 4` branch and show
+    // "Under construction".
+    const builtMineView = { ...makeBuildingView(makeSlots(), 6), isBuilt: true };
+    const midConstructionMineView = { ...makeBuildingView(makeSlots(), 4), isBuilt: false };
+
+    // Act + Assert — both channels: the label and the data attribute.
+    const first = render(<BuildingInventoryView view={builtMineView} />);
+    expect(screen.getByText('Built')).toBeInTheDocument();
+    expect(first.container.querySelector('[data-building-state]')!.getAttribute('data-building-state')).toBe('built');
+    first.unmount();
+
+    render(<BuildingInventoryView view={midConstructionMineView} />);
+    expect(screen.getByText('Under construction')).toBeInTheDocument();
+    expect(document.querySelector('[data-building-state]')!.getAttribute('data-building-state')).toBe('under-construction');
   });
 
   it('BIV-05: a 0-slot building renders the honest note row (plants)', () => {

@@ -1,16 +1,16 @@
 import React from 'react';
 import { useSelection } from './useSelection';
-import { GetBuildingPanelView, GetDwarfPanelView } from './panelViews';
+import { GetBuildingPanelView, GetDwarfJobTarget, GetDwarfPanelView, SetBuildingOperational } from './panelViews';
 import { BuildingInventoryView } from './BuildingInventoryView';
 import { DwarfCarriedView } from './DwarfCarriedView';
 import { InteractionService } from '_services/index';
-import { GetDwarfJobTarget } from './panelViews';
 
-// CAV-021 (UX design): the selection panel root — mounts ONLY while a
-// selection exists; hidden means absence (never display:none). Header = the
-// entity name (32px, aria-live polite so screen readers announce the swap);
-// body = the building slot rows or the dwarf carried rows. Dwarf Job/Home
-// actions route selection changes through InteractionService.
+// The panel mounts only while a selection exists. Its header announces the
+// selected entity, and its body shows building slots or dwarf details/actions.
+// CAV-034 (architecture D5): the contract gains exactly ONE write path —
+// the On/Off radio's change events flow through the single exported seam
+// helper. The panel component itself stays render-thin: it wires the
+// callback, it never touches services directly.
 
 const COLORS = {
   parchment: '#f4e8c8',
@@ -40,7 +40,9 @@ export function SelectionPanel(): JSX.Element | null {
         style={panelStyle}
       >
         <header className="panel__header" aria-live="polite" style={headerStyle}>{view.name}</header>
-        <BuildingInventoryView view={view} />
+        {/* CAV-034 (architecture D5): the write wiring — the panel's only
+            service-side write, through the pure seam helper. */}
+        <BuildingInventoryView view={view} onSetOperational={(on) => SetBuildingOperational(entity, on)} />
       </aside>
     );
   }

@@ -1,8 +1,23 @@
-import React from 'react';
+import React, { useId } from 'react';
 import { BuildingPanelView } from './panelViews';
 import { SlotStatus } from '_buildings/inventory/IInventory';
 import { STACK_SIZE_LIMIT } from '_buildings/inventory/IInventory';
 import { ItemIds } from '_utilities/Enums';
+
+// CAV-034 (UD3/render DOM contract): the Working row — the panel layer's
+// FIRST interactive control. Native radio pair (real form controls: the
+// browser exposes aria-checked, Tab/arrows/Space, one change per toggle —
+// clicking the checked option fires nothing, writes are idempotent by
+// construction). Zero JS keyboard code; the On/Off text is the visible,
+// non-color state channel; state flips arrive through the view on the
+// existing 100 ms selection poll. Comment-contract: first interactive
+// control in the panel layer, write goes through the single
+// SetBuildingOperational seam, keyboard is native.
+
+interface BuildingInventoryViewProps {
+  view: BuildingPanelView;
+  onSetOperational?: (on: boolean) => void;
+}
 
 // CAV-021 (UX design): the building panel body — one row per inventory slot
 // plus the status row. Thin render of the BuildingPanelView: no status logic
@@ -33,13 +48,52 @@ function fillHeight(count: number): number {
   return Math.min(count, STACK_SIZE_LIMIT) / STACK_SIZE_LIMIT * CELL_SIZE;
 }
 
-export function BuildingInventoryView({ view }: { view: BuildingPanelView }): JSX.Element {
+export function BuildingInventoryView({ view, onSetOperational }: BuildingInventoryViewProps): JSX.Element {
+  // CAV-034 (UD3): useId names the radio group per mounted-panel instance —
+  // only one panel exists at runtime, but jsdom tests mount several and a
+  // static name would merge their radios (checked-state interference).
+  const radioGroupName = useId();
+  const workingLabelId = `${radioGroupName}-working`;
   return (
     <ul className="panel__rows" data-testid="building-rows" style={{ listStyle: 'none', margin: 0, padding: 0, overflowY: 'auto' }}>
       {view.slots.length > 0 && (
-        <li className="row" data-building-state={view.state === 4 ? 'built' : 'under-construction'} style={rowStyle}>
+        <li className="row" data-building-state={view.isBuilt ? 'built' : 'under-construction'} style={rowStyle}>
           <span className="row__label" style={labelStyle}>Status</span>
-          <span className="row__value" style={valueStyle}>{view.state === 4 ? 'Built' : 'Under construction'}</span>
+          <span className="row__value" style={valueStyle}>{view.isBuilt ? 'Built' : 'Under construction'}</span>
+        </li>
+      )}
+      {view.canToggle && (
+        <li
+          className="row row--operational"
+          data-testid="operational-row"
+          data-operational={view.isOperational ? 'on' : 'off'}
+          style={rowStyle}
+        >
+          <span className="row__label" id={workingLabelId} style={labelStyle}>Working</span>
+          <div role="radiogroup" aria-labelledby={workingLabelId} style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 8 }}>
+            <label style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}>
+              <input
+                type="radio"
+                name={radioGroupName}
+                value="on"
+                checked={view.isOperational === true}
+                onChange={() => onSetOperational?.(true)}
+                style={radioStyle}
+              />
+              <span style={view.isOperational === true ? optionTextCheckedStyle : optionTextStyle}>On</span>
+            </label>
+            <label style={{ display: 'inline-flex', alignItems: 'center', cursor: 'pointer' }}>
+              <input
+                type="radio"
+                name={radioGroupName}
+                value="off"
+                checked={view.isOperational === false}
+                onChange={() => onSetOperational?.(false)}
+                style={radioStyle}
+              />
+              <span style={view.isOperational === false ? optionTextCheckedStyle : optionTextStyle}>Off</span>
+            </label>
+          </div>
         </li>
       )}
       {view.isHouse && (
@@ -121,6 +175,31 @@ const valueStyle: React.CSSProperties = {
   marginLeft: 'auto',
   color: COLORS.parchment,
   whiteSpace: 'nowrap',
+};
+
+// CAV-034 (UD3): the radio's on-palette accent (the checked dot renders in
+// parchment); font inherit + pointer cursor keep the control in the panel
+// register. `font: inherit` overrides the browser's form-control font.
+const radioStyle: React.CSSProperties = {
+  accentColor: COLORS.parchment,
+  font: 'inherit',
+  cursor: 'pointer',
+  margin: 0,
+};
+
+// UD3: the checked option's text is BOLD (Style Guide — bold is reserved
+// for the single currently-selected thing in a panel); unchecked text stays
+// parchment (readable = available), never parchment-dim (dim is the
+// disabled/hints register — an available choice must not look disabled).
+const optionTextStyle: React.CSSProperties = {
+  color: COLORS.parchment,
+  marginLeft: 4,
+};
+
+const optionTextCheckedStyle: React.CSSProperties = {
+  color: COLORS.parchment,
+  marginLeft: 4,
+  fontWeight: 'bold',
 };
 
 export default BuildingInventoryView;

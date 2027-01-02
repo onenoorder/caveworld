@@ -25,10 +25,22 @@ function setupServices() {
     RemoveBambooSection: jest.fn((field: BambooField, sectionId: number) =>
       field.RemoveSection(sectionId) !== null),
   };
-  (MapService as any).Instance = {
+    (MapService as any).Instance = {
     CanPlace: jest.fn(() => false),
     Free: jest.fn(),
-    paths: { ShortestUnweightedPath: jest.fn(() => []) },
+    // The test graph treats every section position as walkable so harvesting
+    // can route directly to the selected bamboo.
+    // The path double mirrors Graph.ShortestUnweightedPath for the on-target
+    // dwarf: a same-cell query yields the single-node path, never [].
+    paths: {
+      HasPosition: jest.fn(() => true),
+      ShortestUnweightedPath: jest.fn((from: Vector3, to: Vector3) =>
+        [from, to].map(position => ({
+          position: position.clone(),
+          EqualsPosition: (other: Vector3) =>
+            other.x === position.x && other.y === position.y,
+        }))),
+    },
   };
   JobService.Setup();
   InventoryService.Setup();
@@ -38,7 +50,7 @@ function setupServices() {
 function makeDwarf(
   carriedItem: ItemIds | null = null,
   carriedCount: number = 0,
-  position: Vector3 = new Vector3(11, 10, 0)
+  position: Vector3 = new Vector3(10, 10, 0)
 ): IDwarf {
   return {
     position,
@@ -127,13 +139,13 @@ describe('Bamboo field harvesting', () => {
     field.Tick(320);
     const job = JobService.Instance.jobs[0] as BambooHarvestJob;
     const dwarf = makeDwarf();
-        const storage = new SmallStorageHouse(new Vector3(11, 10, 0));
+    const goal = job.Work(dwarf) as BambooHarvestGoal;
+    const storage = new SmallStorageHouse(goal.target.clone());
     storage.state = 4;
-    // CAV-037: the haul walk parks at the door cell; pin the door to the
-    // harvester's cell (11,10) so the mocked-path store leg completes there.
+    // Keep the storage door on the harvest target so this test isolates
+    // harvesting and depositing from travel-path behavior.
     storage.door = 0;
     EntityService.Instance.buildings.push(storage);
-    const goal = job.Work(dwarf) as BambooHarvestGoal;
     const sectionId = goal.sectionId;
 
     goal.Run(0);

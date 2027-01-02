@@ -17,8 +17,16 @@ export class DeconstructScaffoldGoal extends Goal {
     return 'Idle';
   }
 
-  Run(delta: number): Vector3 {
+    Run(delta: number): Vector3 {
     let returnValue = super.Run(delta);
+
+    // CAV-035 (test design S-03): a completed leaf never re-fires —
+    // RemoveScaffold must run exactly once per scaffold. The composite pops
+    // a completed leaf before it can run again; this guard keeps direct
+    // repeated Run calls (double tick, test harness) equally safe.
+    if (this.completed) {
+      return returnValue;
+    }
 
     this.lastAction += delta;
     if (this.lastAction > 0.2) {

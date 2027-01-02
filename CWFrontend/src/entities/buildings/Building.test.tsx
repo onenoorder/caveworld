@@ -165,9 +165,29 @@ describe('Building inventory attach point (CAV-022 BLD)', () => {
     expect(house.state).toBe(2);
     house.Build(10);
     expect(house.state).toBe(3);
-    house.Build(10);
+        house.Build(10);
     expect(house.state).toBe(4);
     expect(house.IsBuild()).toBe(true);
+  });
+
+  it('BLD-09 (CAV-043): IsFullyBuilt answers the family completion question — born-built MainHouse true, mid-construction false, completed state 4 true', () => {
+    // Arrange — the R1 trap building: MainHouse is born state 4 with
+    // buildProgress 0, so IsBuild() stays false forever; IsFullyBuilt must
+    // still answer true BY DESIGN (it reads the state, not the progress).
+    const mainHouse = new MainHouse(new Vector3(0, 0, 0));
+    const house = new TinyHouse(new Vector3(0, 0, 0));
+
+    // Act + Assert — the base (state-4) answer covers every non-mine family.
+    expect(mainHouse.state).toBe(4);
+    expect(mainHouse.IsBuild()).toBe(false);
+    expect(mainHouse.IsFullyBuilt()).toBe(true);
+
+    house.Build(10); // buildTotal 40: one third through — state 1, mid-construction
+    expect(house.state).toBe(1);
+    expect(house.IsFullyBuilt()).toBe(false);
+
+    house.state = 4; // the standard completion state (BLD-06 pins the path)
+    expect(house.IsFullyBuilt()).toBe(true);
   });
 });
 
@@ -225,9 +245,21 @@ describe('Building base methods (coverage gate)', () => {
     building.BuildObject();
 
     // Act + Assert — no exceptions; base contract is inert.
-    building.Tick(1);
+        building.Tick(1);
     building.Destroy();
     expect(true).toBe(true);
+  });
+
+  it('BLD-08 (CAV-034 TC-U13): the operational flag defaults On and SetOperational flips it (D1)', () => {
+    // Arrange — the base Building via a concrete subclass.
+    const building = new TestBuilding('TinyHouse');
+
+    // Act + Assert — default On; the single write path flips both ways.
+    expect(building.isOperational).toBe(true);
+    building.SetOperational(false);
+    expect(building.isOperational).toBe(false);
+    building.SetOperational(true);
+    expect(building.isOperational).toBe(true);
   });
 });
 

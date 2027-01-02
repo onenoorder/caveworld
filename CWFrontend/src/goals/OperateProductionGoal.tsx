@@ -66,6 +66,10 @@ export class OperateProductionGoal extends CompositeGoal {
   // latch means "parking here produces nothing" (the below-threshold
   // stuck-worker bug this amendment removes).
   private IsProductionEngaged(): boolean {
+    if ((this.building as Mine).depleted === true) {
+      return false;
+    }
+
     const threshold = GetStartThreshold(this.recipe);
     if (threshold <= 1) {
       return true;
@@ -89,6 +93,16 @@ export class OperateProductionGoal extends CompositeGoal {
   Activate(): void {
     super.Activate();
 
+    // CAV-034 (architecture D4): defensive top guard — a goal activating
+    // against a building that went OFF completes immediately, handing
+    // control back to WhatsNext, whose release branch detaches the dwarf.
+    // No phase legs are pushed for an OFF building (no haul, no fetch, no
+    // re-park).
+    if (!(this.building.isOperational ?? true)) {
+      this.completed = true;
+      return;
+    }
+
     const service = InventoryService.Instance;
     const inputItem = this.recipe.inputItem;
     const outputItem = this.recipe.outputItem;
@@ -110,10 +124,12 @@ export class OperateProductionGoal extends CompositeGoal {
     const inputStock = service.Count(this.building, inputItem);
     const inputRoom = service.CanAccept(this.building, inputItem, DWARF_CARRY_LIMIT);
     const outputStock = service.Count(this.building, outputItem);
+    const depleted = (this.building as Mine).depleted === true;
 
     // Phase 1 — haul: the output cannot fit the next log's planks, or it
     // still holds planks that must move while nothing can be processed.
-    const mustHaul = outputRoomForNextYield < this.recipe.outputPerInput ||
+    const mustHaul = depleted ||
+      outputRoomForNextYield < this.recipe.outputPerInput ||
       (outputStock > 0 && inputStock === 0 && inputRoom === 0);
 
     if (mustHaul && outputStock > 0) {
@@ -125,8 +141,16 @@ export class OperateProductionGoal extends CompositeGoal {
       return;
     }
 
+    if (depleted && inputStock > 0) {
+      this.subGoals.Push(new StoreCarriedGoodsGoal(this.dwarf));
+      this.subGoals.Push(new WithdrawGoodsGoal(this.dwarf, this.building, inputItem, DWARF_CARRY_LIMIT, doorCell));
+      this.subGoals.Push(new FollowPathGoal(this.dwarf, MapService.Instance.paths.ShortestUnweightedPath(from, doorCell)));
+      this.completed = false;
+      return;
+    }
+
     // Phase 2 — fetch: input has room and some building holds stock.
-    if (inputRoom > 0 && FindNearestStorageWithStock(inputItem, this.dwarf.position)) {
+    if (!depleted && inputRoom > 0 && FindNearestStorageWithStock(inputItem, this.dwarf.position)) {
       const tripQty = Math.min(DWARF_CARRY_LIMIT, inputRoom);
       // LIFO: the deposit-at-door leg runs last, the collect trip first.
       this.subGoals.Push(new DepositGoodsGoal(this.dwarf, this.building, inputItem, doorCell));
@@ -215,6 +239,13 @@ export class OperateProductionGoal extends CompositeGoal {
   // True when the walk drained with the dwarf at the door cell and the
   // processing preconditions hold — the hold phase of the process cycle.
   private ShouldHoldAtDoor(): boolean {
+    // CAV-034 (architecture D4): a building that went OFF refuses any NEW
+    // park (the guard runs before the stock checks) — a hold that BEGAN
+    // before the toggle still finishes its step, because the hold
+    // continuation check in Run is deliberately left flag-free.
+    if (!(this.building.isOperational ?? true)) {
+      return false;
+    }
     const service = InventoryService.Instance;
     const atDoor = this.dwarf.position.x === this.DoorCell().x &&
       this.dwarf.position.y === this.DoorCell().y;

@@ -43,10 +43,23 @@ services:
       # The validator-cured launch flags make the browser boot and render
       # (slow WebGL stalls remain possible; spec windows are generous).
       ELECTRON_EXTRA_LAUNCH_ARGS: "--disable-gpu --disable-dev-shm-usage --in-process-gpu"
+      # per-spec junit file (cypress.config.ts reads SPEC_NAME)
+      SPEC_NAME: ""
     shm_size: '512m'
-    command: cypress run
-    deploy:
-      resources:
-        limits:
-          cpus: '2'
-          memory: 2G
+    # One fresh Cypress/Electron process PER SPEC (CAV-034, 2026-12-31):
+    # under the software-GL workaround a single Electron session degrades
+    # run-long — after ~30 page navigations each boot exceeds the page-load
+    # budget (runs 2/3: green early specs, then wall-clock timeouts, 1h55m
+    # total). A fresh process boots in well under 80 s (measured, uncapped
+    # single-spec diagnostic). The loop CONTINUES past a failing spec (a
+    # known master-debt spec must not mask the rest) and aggregates: the
+    # exit code fails only if at least one spec failed. Each spec writes
+    # its own junit file via SPEC_NAME (config-level, not CLI — the config
+    # file overrides CLI reporter options).
+    command: sh -c "fail=0; for f in cypress/e2e/*.cy.ts; do name=$$(basename \"$$f\" .cy.ts); SPEC_NAME=$$name cypress run --spec \"$$f\" || fail=1; done; exit $$fail"
+    # No CPU/memory caps on the runner (CAV-034, 2026-12-31): the software-GL
+    # workaround makes Electron decode/upload 1407 textures per page boot on
+    # CPU; under container caps boots degraded run-long (2 cores ~3 min each,
+    # 6 cores still degrading past 180 s by the last specs — the shared
+    # desktop is idle during a validation run, and the uncapped diagnostic
+    # boot on this host completes in well under 80 s). nginx keeps its cap.

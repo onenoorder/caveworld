@@ -6,16 +6,19 @@ import { IGoal } from '_goals/index';
 import { ItemIds } from '_utilities/Enums';
 import { Inventory } from '_buildings/inventory/Inventory';
 import { IInventory } from '_buildings/inventory/IInventory';
-import { GetBuildingGoodsRequirements, GoodsRequirement, StagingSlotCount, CountItem } from '_buildings/inventory/ConstructionGoodsConfig';
+import { GetBuildingGoodsRequirements, GoodsRequirement, StagingSlotCount, CountItem, SCAFFOLD_BAMBOO_PER_CELL } from '_buildings/inventory/ConstructionGoodsConfig';
 
 class BuildingConstructionJob extends Job {
   building: IBuilding;
   constructScaffoldTask?: ConstructScaffoldTask;
   deconstructScaffoldTask?: DeconstructScaffoldTask;
+  constructBuildingTasks: ConstructBuildingTask[] = [];
   isMine: boolean;
 
   // CAV-023 (architecture D2): the goods surface of this story. Requirements
-  // are computed once in the ctor from (name, width, height); staging is a
+      // CAV-041: the scaffolding Bamboo rate (SCAFFOLD_BAMBOO_PER_CELL = 4 per
+  // cell; the deconstruct refund is 2 per cell) lives in ConstructionGoodsConfig.
+  // Requirements computed once in the ctor from (name, width, height); staging is a
   // plain Inventory domain object owned by the job (NOT the building — the
   // CAV-022 built-state gate on InventoryService.Add is never widened; the
   // only writer is DepositToInventory). Unconfigured types (mines, MainHouse)
@@ -42,7 +45,9 @@ class BuildingConstructionJob extends Job {
     }
 
     for (let count = 0; count <= building.height * building.width; count++) {
-      this.tasks.Push(new ConstructBuildingTask(this.building));
+      const task = new ConstructBuildingTask(this.building);
+      this.constructBuildingTasks.push(task);
+      this.tasks.Push(task);
     }
 
     if (deconstructScaffoldTask) {
@@ -57,8 +62,8 @@ class BuildingConstructionJob extends Job {
   // so only the remaining tier materials are required.
   AreGoodsStaged(): boolean {
     for (const requirement of this.requirements) {
-      const scaffoldBamboo = this.scaffoldGoodsConsumed && requirement.itemType === ItemIds.Bamboo
-        ? this.building.width * this.building.height
+            const scaffoldBamboo = this.scaffoldGoodsConsumed && requirement.itemType === ItemIds.Bamboo
+        ? SCAFFOLD_BAMBOO_PER_CELL * this.building.width * this.building.height
         : 0;
       if (CountItem(this.staging, requirement.itemType) < requirement.count - scaffoldBamboo) {
         return false;
@@ -68,8 +73,9 @@ class BuildingConstructionJob extends Job {
   }
 
   // CAV-023 (architecture D8): scaffold consumption — a one-shot at the
-  // scaffold→construct phase transition: exactly the w×h scaffolding Bamboo
-  // leaves staging (it becomes embodied in the placed scaffolding); the tier
+  // scaffold→construct phase transition: exactly the scaffolding Bamboo rate
+  // leaves staging (it becomes embodied in the placed scaffolding; the rate
+  // is SCAFFOLD_BAMBOO_PER_CELL per cell, CAV-041); the tier
   // materials — including the tier's own Bamboo — stay for construction. The
   // transition is observed where the phase is already observed (the Work
   // override); the flag makes it fire exactly once even across repeated Work
@@ -84,10 +90,15 @@ class BuildingConstructionJob extends Job {
     if (!bamboo || bamboo.count <= 0)
       return;
 
-    this.staging.Remove(ItemIds.Bamboo, this.building.width * this.building.height);
+    this.staging.Remove(ItemIds.Bamboo, SCAFFOLD_BAMBOO_PER_CELL * this.building.width * this.building.height);
   }
 
   Work(dwarf: IDwarf): IGoal | null {
+    const deconstructionGoal = this.deconstructScaffoldTask?.goal;
+    if (deconstructionGoal && deconstructionGoal.dwarf !== dwarf) {
+      return null;
+    }
+
     // CAV-023 (architecture D6): defense-in-depth — while goods are missing
     // no Work call can hand out a construction goal. IsFull() (below) already
     // makes the job invisible to JobService.Find, so a dispatched dwarf never
@@ -100,6 +111,13 @@ class BuildingConstructionJob extends Job {
 
     if (this.constructScaffoldTask?.IsCompleted()) {
       this.ConsumeScaffoldGoods();
+      if (this.tasks.Peek() === this.deconstructScaffoldTask
+        && this.constructBuildingTasks.some(task => !task.IsCompleted())) {
+        return null;
+      }
+      if (this.tasks.Peek() === this.deconstructScaffoldTask) {
+        this.AssignDeconstructionWorker(dwarf);
+      }
       return super.Work(dwarf);
     } else if (!this.constructScaffoldTask?.IsActivate()) {
       return super.Work(dwarf);
@@ -124,9 +142,33 @@ class BuildingConstructionJob extends Job {
 
     if (this.isMine)
       return super.IsFull();
+    const deconstructionPending = this.constructScaffoldTask?.IsCompleted() === true
+      && this.deconstructScaffoldTask !== undefined
+      && (this.tasks.Peek() === this.deconstructScaffoldTask || this.deconstructScaffoldTask.goal !== null);
     return this.constructScaffoldTask?.IsActivate() === true
+      || deconstructionPending
       || this.deconstructScaffoldTask?.IsActivate() === true
       || super.IsFull();
+  }
+
+  private AssignDeconstructionWorker(dwarf: IDwarf): void {
+    this.dwarfsLimit = 1;
+
+    for (const assignedDwarf of this.dwarfs.slice()) {
+      if (assignedDwarf === dwarf) {
+        continue;
+      }
+
+      this.Release(assignedDwarf);
+      if (assignedDwarf.job === this) {
+        assignedDwarf.job = null;
+      }
+    }
+
+    if (!this.dwarfs.includes(dwarf)) {
+      this.AddDwarf(dwarf);
+    }
+    dwarf.job = this;
   }
 }
 

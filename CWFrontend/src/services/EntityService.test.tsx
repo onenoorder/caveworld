@@ -772,9 +772,9 @@ describe('EntityService (CAV-002)', () => {
       const buildJob = (service.constructions[0] as any).job as BuildingConstructionJob;
       expect(prepJobs[0].buildJob).toBe(buildJob);
       expect(prepJobs[0].staging).toBe(buildJob.staging);
-      // The legs cover the TinyHouse requirement (Bamboo 8 + Stone 4 →
-      // ceil(8/6) + ceil(4/6) = 2 + 1 = 3 legs).
-      expect(prepJobs[0].tasks.Size()).toBe(3);
+            // The legs cover the TinyHouse requirement (Bamboo 20 + Stone 4 →
+      // ceil(20/6) + ceil(4/6) = 4 + 1 = 5 legs, CAV-041 scaffold rate).
+      expect(prepJobs[0].tasks.Size()).toBe(5);
     });
 
     it('ENT-02: MainHouse at boot never gains a prep job (unconfigured name)', () => {
@@ -821,18 +821,18 @@ describe('EntityService (CAV-002)', () => {
       service.TryAddBuilding(new MainHouse(new Vector3(10, 10, 0)));
       service.TryAddBuilding(new SmallHouse(new Vector3(20, 20, 0)));
 
-      // Assert — SmallHouse (3×3 = 9 + tier 4 = 13 Bamboo → ceil(13/6) = 3
-      // legs; Stone 4 → 1 leg): every task writes the same staging the build
-      // job gates on.
+      // Assert — SmallHouse (scaffolding 4/cell × 9 = 36 + tier 4 = 40 Bamboo
+            // → ceil(40/6) = 7 legs (CAV-041); Stone 4 → 1 leg): every task writes
+      // the same staging the build job gates on.
       const prepJob = JobService.Instance.jobs.find(j => j instanceof GoodsPrepJob) as GoodsPrepJob;
       expect(prepJob).toBeDefined();
       expect(prepJob.buildJob.building.name).toBe('SmallHouse');
       expect(prepJob.requirements).toEqual([
-        { itemType: ItemIds.Bamboo, count: 13 },
+        { itemType: ItemIds.Bamboo, count: 40 },
         { itemType: ItemIds.Stone, count: 4 },
       ]);
-      expect(prepJob.staging.slotCount).toBe(2); // ceil(13/64) + ceil(4/64)
-      expect(prepJob.tasks.Size()).toBe(4);
+      expect(prepJob.staging.slotCount).toBe(2); // ceil(40/64) + ceil(4/64)
+      expect(prepJob.tasks.Size()).toBe(8);
     });
   });
 

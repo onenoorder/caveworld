@@ -128,12 +128,13 @@ class TreeForest extends Building implements IPlant {
     return !this.IsAbsorbed && this.harvestJob !== null && this.harvestJob.id === jobId;
   }
 
-  GetHarvestTarget(sectionId: number): Vector3 {
+    GetHarvestTarget(sectionId: number): Vector3 {
     const forest = this.Resolve();
     const section = forest.FindSection(sectionId);
     if (!section)
       throw new Error(`Tree section ${sectionId} no longer belongs to its forest`);
-    return section.position.clone().add(new Vector3(1, 0, 0));
+
+    return section.position.clone();
   }
 
   IsConnectedTo(other: TreeForest): boolean {
@@ -241,7 +242,7 @@ class TreeForest extends Building implements IPlant {
     super.Destroy();
   }
 
-  private Resolve(): TreeForest {
+    private Resolve(): TreeForest {
     return this.absorbedInto ? this.absorbedInto.Resolve() : this;
   }
 
@@ -311,8 +312,10 @@ class TreeForest extends Building implements IPlant {
     if (slots <= 0)
       return;
 
+    // Reserve only sections whose own harvest position is on the walk graph.
     const selected = this.SortForHarvest(mature.filter(section =>
-      section.reservedJobId === null)).slice(0, slots);
+      section.reservedJobId === null &&
+      MapService.Instance.paths.HasPosition(section.position))).slice(0, slots);
     if (selected.length === 0)
       return;
 

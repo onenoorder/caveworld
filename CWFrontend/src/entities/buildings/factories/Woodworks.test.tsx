@@ -426,4 +426,119 @@ describe('Woodworks production (CAV-027 WDK/PJ)', () => {
     expect(job.height).toBe(3);
     expect(job.width).toBe(5);
   });
+  it('PJ-04: SetProcessingFrame ignores frame paints below state 4 (the pre-completion guard)', () => {
+    // Arrange — a pre-completion Woodworks with a bare mesh stub. Every
+    // public path gates frame painting on state 4 (AdvanceProcessingFrame
+    // returns before painting; Build's paint sits behind its own state-4
+    // check), so this guard is the defensive last line — pinned directly
+    // here (coverage by behavior, no istanbul-ignore).
+    const woodworks = new Woodworks(new Vector3(0, 0, 0));
+    woodworks.state = 2;
+    (woodworks as any).object = { material: {}, geometry: {} } as any;
+    woodworks.processingFrame = 3;
+    const getBuildingTexture = jest.fn();
+    (TextureService as any).Instance = { GetBuildingTexture: getBuildingTexture };
+
+    // Act
+    (woodworks as any).SetProcessingFrame(5);
+
+    // Assert — the guard returned early: no texture lookup, no mesh write,
+    // the counter untouched.
+    expect(getBuildingTexture).not.toHaveBeenCalled();
+    expect((woodworks as any).object.material.map).toBeUndefined();
+    expect(woodworks.processingFrame).toBe(3);
+  });
+
+  // CAV-034 (architecture D3): the OFF freeze is DELIVERED, not added —
+  // no flag conjunct exists in the Tick. The gate chain (assignment
+  // blocked + release empties `dwarfs`) hands the freeze to the existing
+  // worker-presence gate. These tests assert that delivered behavior with
+  // an empty roster under OFF (TC-U26/TC-U29/TC-U30).
+  describe('Woodworks OFF freeze (CAV-034, delivered by D3 composition)', () => {
+    beforeEach(() => {
+      JobService.Setup();
+      InventoryService.Setup();
+    });
+
+    it('CAV-034 (TC-U30): OFF mid-accumulator does NOT freeze the clock - the next tick completes the boundary, then the gate freezes', () => {
+      // Arrange — worker inside, one input log, 29 s banked (the 0.016 s
+      // registration tick carries no delta: the roster is still empty).
+      const woodworks = makeWoodworks();
+      woodworks.Tick(0.016);
+      const job = JobService.Instance.jobs[0] as ProductionJob;
+      job.AddDwarf(makeDwarf(0, 0));
+      stockLog(woodworks);
+      woodworks.Tick(29);
+      expect(woodworks.processingElapsed).toBeCloseTo(29, 3);
+
+      // Act — the toggle lands mid-step; the flag has no Tick conjunct
+      // (D3), so the roster is still populated and the boundary fires.
+      woodworks.SetOperational(false);
+      woodworks.Tick(1);
+
+      // Assert — input consumed, output added: the in-progress step
+      // completed normally (AC5 — exactly what a naive flag conjunct
+      // would have wedged).
+      expect(InventoryService.Instance.Count(woodworks, ItemIds.Log)).toBe(0);
+      expect(InventoryService.Instance.Count(woodworks, ItemIds.Planks)).toBe(4);
+
+      // Act/Assert — once the release path empties the roster (the
+      // boundary is where the dwarf detaches), the same gate freezes:
+      // further ticks consume nothing and the remainder is kept.
+      woodworks.Tick(60);
+      expect(InventoryService.Instance.Count(woodworks, ItemIds.Log)).toBe(0);
+      expect(InventoryService.Instance.Count(woodworks, ItemIds.Planks)).toBe(4);
+    });
+
+    it('CAV-034 (TC-U26): OFF with the roster emptied - no input consumed, no output added, accumulator frozen (AC3)', () => {
+      // Arrange — one log stocked; the roster empties (assignment blocked
+      // by the gate + release at the boundary — the empty-roster state the
+      // release path produces).
+      const woodworks = makeWoodworks();
+      woodworks.Tick(0.016);
+      stockLog(woodworks);
+      woodworks.SetOperational(false);
+
+      // Act — long ticks under OFF.
+      woodworks.Tick(SECONDS_PER_LOG);
+      woodworks.Tick(SECONDS_PER_LOG);
+
+      // Assert — stocks hold still; the WDK-07 shape is the OFF freeze.
+      expect(InventoryService.Instance.Count(woodworks, ItemIds.Log)).toBe(1);
+      expect(InventoryService.Instance.Count(woodworks, ItemIds.Planks)).toBe(0);
+    });
+
+    it('CAV-034 (TC-U29): freeze → resume continues from the kept accumulator - no reset, no duplication (AC4)', () => {
+      // Arrange — bank 20 s of the 30 s log; then OFF freezes the clock.
+      const woodworks = makeWoodworks();
+      woodworks.Tick(0.016);
+      const job = JobService.Instance.jobs[0] as ProductionJob;
+      const worker = makeDwarf(0, 0);
+      job.AddDwarf(worker);
+      stockLog(woodworks);
+      woodworks.Tick(20);
+      const frozenAt = woodworks.processingElapsed;
+      expect(frozenAt).toBeGreaterThan(0);
+
+      // Act — OFF: the boundary release empties the roster and the clock
+      // freezes on the kept value.
+      woodworks.SetOperational(false);
+      job.Release(worker);
+      woodworks.Tick(60);
+      expect(woodworks.processingElapsed).toBe(frozenAt);
+
+      // Act — ON + the worker re-enters the reopened slot (the dispatch
+      // shape): accumulation resumes from the kept value; 10 s more
+      // crosses the 30 s boundary exactly once.
+      woodworks.SetOperational(true);
+      job.AddDwarf(worker);
+      woodworks.Tick(10);
+
+      // Assert — exactly one log completed across freeze and resume: no
+      // loss (the banked 20 s still counted), no duplication.
+      expect(woodworks.processingElapsed).toBeCloseTo(0, 3);
+      expect(InventoryService.Instance.Count(woodworks, ItemIds.Log)).toBe(0);
+      expect(InventoryService.Instance.Count(woodworks, ItemIds.Planks)).toBe(4);
+    });
+  });
 });

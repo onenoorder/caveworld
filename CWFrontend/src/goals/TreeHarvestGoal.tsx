@@ -22,16 +22,28 @@ export class TreeHarvestGoal extends CompositeGoal {
     this.target = forest.GetHarvestTarget(sectionId);
   }
 
-  Activate(): void {
+    Activate(): void {
     super.Activate();
 
     const from = this.dwarf.position.clone();
     from.x = Math.floor(from.x);
     from.y = Math.floor(from.y);
     from.z = 0;
-    this.subGoals.Push(new FollowPathGoal(
-      this.dwarf,
-      MapService.Instance.paths.ShortestUnweightedPath(from, this.target)));
+    const path = MapService.Instance.paths.ShortestUnweightedPath(from, this.target);
+
+    // CAV-038: an empty path means the target (or the dwarf's own cell)
+    // is disconnected from the walk graph. Pushing no sub-goal completed the
+    // FollowPathGoal instantly and the else-branch of Run re-Activated this
+    // goal every frame — the livelock. Skip the task instead and release the
+    // forest's reservations so it can re-plan on its next Tick.
+    if (path.length === 0) {
+      this.completed = true;
+      if (this.forest.IsHarvestJobActive(this.jobId))
+        this.forest.CancelHarvestJob();
+      return;
+    }
+
+    this.subGoals.Push(new FollowPathGoal(this.dwarf, path));
     this.completed = false;
   }
 

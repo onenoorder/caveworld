@@ -45,6 +45,25 @@ abstract class Job implements IJob {
     this.dwarfs.push(dwarf);
   }
 
+  // CAV-034 (architecture D4): the release seam. The base verdict is
+  // ALWAYS false — no existing job ever releases, so every pre-existing
+  // behavior stays byte-identical; only ProductionJob overrides this.
+  ShouldRelease(_dwarf: IDwarf): boolean {
+    return false;
+  }
+
+  // Splice the dwarf out of the roster — the House.Remove/Storage.Remove/
+  // Factory.Remove splice precedent. Deliberately no-op-safe: releasing an
+  // absent dwarf (or a second call) is a silent nothing, which makes the
+  // boundary-release path idempotent for free (rapid toggling, D4
+  // corollary 8).
+  Release(dwarf: IDwarf): void {
+    const index = this.dwarfs.indexOf(dwarf, 0);
+    if (index > -1) {
+      this.dwarfs.splice(index, 1);
+    }
+  }
+
   Tick(delta: number): void {}
 
   Work(dwarf: IDwarf): IGoal | null {

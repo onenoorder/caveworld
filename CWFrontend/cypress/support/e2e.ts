@@ -5,6 +5,41 @@
 // exposed by World's constructor; a spec-side import of game modules would
 // create a second module graph with its own (unset) service singletons.
 
+// CAV-034 (test-stack fix, 2026-12-31): the app installs `window.__cw` only
+// AFTER the async texture preload resolves (GameComponent.startGame →
+// `new World()`), while `cy.visit` resolves on the document load event —
+// every spec that read the hook straight after a visit raced the boot and
+// failed under CPU pressure (the 2026-12-30 container run: 40/40 tests with
+// `Cannot read properties of undefined (reading 'services')`, all ten specs,
+// including the three landed before this story; the same run uncapped boots
+// in seconds). Overriding `visit` HERE makes the wait deterministic for
+// every spec — existing and future — without touching them: after the page
+// loads, poll until the hook exists (retried up to the page-load budget).
+Cypress.Commands.overwrite('visit', (originalFn: any, url: any, options?: any) => {
+  return originalFn(url, options).then(() => {
+    cy.window({ timeout: 180000 }).should((win: any) => {
+      expect(win.__cw, 'game booted (window.__cw installed)').to.not.be.undefined;
+    });
+  });
+});
+
+// CAV-034 (2027-01-01): under the software-GL workaround this host's Electron
+// GPU process can crash mid-test (`GPU process exited ... exit_code=512`, the
+// documented compose-file failure). The lost WebGL context then makes the
+// APP's renderer throw an uncaught `Failed to execute 'shaderSource' on
+// 'WebGL2RenderingContext': parameter 1 is not of type 'WebGLShader'` on the
+// next mesh it compiles (Three.js program acquisition). That exception is
+// render-path fallout of the environment — the simulation services and the
+// DOM (what these specs assert) keep working — but Cypress fails the test on
+// ANY uncaught app exception. Let exactly this context-loss class through
+// unhandled; every other uncaught exception stays fatal.
+Cypress.on('uncaught:exception', (err: Error) => {
+  if (err.message.includes('WebGLShader') || err.message.includes('WebGL context')) {
+    return false;
+  }
+  return true;
+});
+
 // Resolve the projected screen position of a grid cell centre through the live
 // camera (the world itself is never mutated by the specs).
 export function cellScreenPosition(x: number, y: number): Cypress.Chainable<{ x: number; y: number }> {
@@ -37,13 +72,19 @@ function triggerAtCell(event: string, x: number, y: number): void {
       const rect = $container[0].getBoundingClientRect();
       cy.wrap($container).trigger('mousemove', px - rect.left, py - rect.top, { eventConstructor: 'MouseEvent' });
       if (event === 'click') {
-        // The game's armed-click handlers read placementPreview.canPlace,
+                // The game's armed-click handlers read placementPreview.canPlace,
         // which only World.tick refreshes (PlacementService.SetPosition per
         // RAF frame). Under RAF starvation the click would otherwise land on
         // a stale cell/canPlace pair and be silently swallowed. Poll until a
         // tick has consumed THIS hover: the preview's position mirrors
         // selectedCell offset by its own width/2, height/2.
-        cy.window({ timeout: 30000 }).should((win: any) => {
+        // 90 s (not the 30 s default): under the software-GL workaround the
+        // Electron presenter stalls for tens of seconds (SwiftShader
+        // "GPU stall due to ReadPixels" bursts, CAV-034 2027-01-01), and a
+        // stalled presenter fires no rAF — the preview freezes at the last
+        // consumed cell until the stall clears. Same busy-host budget
+        // family as the 300 s pageLoadTimeout.
+        cy.window({ timeout: 90000 }).should((win: any) => {
           const preview = win.__cw.services.PlacementService.Instance.placementPreview;
           const cellX = preview.position.x - preview.width / 2;
           const cellY = preview.position.y - preview.height / 2;
